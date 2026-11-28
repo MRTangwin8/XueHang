@@ -47,7 +47,8 @@ if (p.demoData) {
   })
   if (p.keepDemoPasswords) {
     // 公开演示站：允许只读账号 demo 试用排课（可在「业务规则 → 演示」关闭）
-    const value = JSON.stringify({ readOnlyCanSchedule: true })
+    // 并开启班课按周自动续排，演示站一直有未来 8 周的课
+    const value = JSON.stringify({ readOnlyCanSchedule: true, classAutoExtendWeeks: 8 })
     await prisma.setting.upsert({ where: { key: 'rules' }, create: { key: 'rules', value }, update: { value } })
     console.log('已写入演示数据，演示账号保留公开密码（jw01、t01 等 123456，只读账号 demo / demo123456）。只用于公开演示站！')
   } else {

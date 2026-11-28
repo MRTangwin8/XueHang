@@ -38,6 +38,8 @@ model Student {
   targetMajor      String?
   targetDegree     String? /// 学部 | 修士 | 博士 | 研究生
   researchTheme    String?
+  /// 自定义档案字段的值（JSON：{ 字段代码: 值 }），字段定义见「成绩与档案设置 → 档案字段」
+  customFields     String?
 
   // ---- 负责人 ----
   salesId           Int?

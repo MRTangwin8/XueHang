@@ -91,12 +91,35 @@ const fieldConfSchema = z.object({
 })
 export type FieldConf = z.infer<typeof fieldConfSchema>
 
+/** 自定义档案字段：机构自己添加的字段（值存在 Student.customFields） */
+export const CUSTOM_FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'boolean'] as const
+export const customFieldSchema = z
+  .object({
+    /** 字段代码：保存后不要再改（学员已填的值按代码保存） */
+    key: z.string().trim().regex(/^[a-z][a-z0-9_]{0,29}$/, '字段代码只能是小写字母开头的字母、数字、下划线（最多 30 位）'),
+    label: z.string().trim().min(1, '请填写字段名称').max(30),
+    type: z.enum(CUSTOM_FIELD_TYPES),
+    /** 下拉选项（type = select） */
+    options: z.array(z.string().trim().min(1).max(50)).max(50).default([]),
+    /** 显示在档案的哪一栏：basic 基本信息 / education 院校信息 */
+    section: z.enum(['basic', 'education']).default('basic'),
+    required: z.boolean().default(false),
+    hidden: z.boolean().default(false),
+  })
+  .refine((f) => f.type !== 'select' || f.options.length > 0, { message: '下拉字段至少需要一个选项', path: ['options'] })
+export type CustomField = z.infer<typeof customFieldSchema>
+
 export const eduSchema = z
   .object({
     preset: z.string().trim().max(30).optional(),
     examTypes: z.array(examTypeSchema).max(50),
     gradeTemplates: z.array(gradeTemplateSchema).max(50),
     profileFields: z.partialRecord(z.enum(PROFILE_FIELDS), fieldConfSchema).default({}),
+    customFields: z.array(customFieldSchema).max(50).default([]),
+  })
+  .refine((c) => new Set(c.customFields.map((f) => f.key)).size === c.customFields.length, {
+    message: '自定义字段代码不能重复',
+    path: ['customFields'],
   })
   .refine((c) => new Set(c.examTypes.map((e) => e.code.toUpperCase())).size === c.examTypes.length, {
     message: '考试类型代码不能重复',
@@ -114,7 +137,7 @@ export type EduConfig = z.infer<typeof eduSchema>
 
 /** 未保存配置时使用默认行业模板 */
 export function defaultEdu(): EduConfig {
-  return { preset: DEFAULT_PRESET, ...structuredClone(findPreset(DEFAULT_PRESET)!.edu) }
+  return { preset: DEFAULT_PRESET, customFields: [], ...structuredClone(findPreset(DEFAULT_PRESET)!.edu) }
 }
 const defaults = defaultEdu
 
@@ -127,6 +150,7 @@ function apply(saved: unknown) {
   EDU.examTypes = next.examTypes
   EDU.gradeTemplates = next.gradeTemplates
   EDU.profileFields = next.profileFields
+  EDU.customFields = next.customFields
 }
 
 export async function loadEdu() {
@@ -175,6 +199,61 @@ export const findExamType = (c: string) => EDU.examTypes.find((e) => e.code === 
 /** 字段配置（含默认：最终学历、语言学校默认必填） */
 export function fieldConf(f: ProfileField): FieldConf {
   return EDU.profileFields[f] ?? {}
+}
+
+/**
+ * 校验并规整自定义字段的值：只保留已定义的字段，按类型转换，检查必填与下拉选项。
+ * 已删除或隐藏的字段：保留学员原来的值（old），不会因为改了设置而丢数据。
+ */
+export function cleanCustomFields(raw: unknown, old: Record<string, unknown> = {}): Record<string, string | number | boolean> {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const out: Record<string, string | number | boolean> = {}
+  // 先保留旧值中当前表单不会提交的字段（已删除 / 已隐藏）
+  const active = new Set(EDU.customFields.filter((f) => !f.hidden).map((f) => f.key))
+  for (const [k, v] of Object.entries(old)) if (!active.has(k) && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) out[k] = v
+  for (const f of EDU.customFields) {
+    if (f.hidden) continue
+    let v = input[f.key]
+    if (typeof v === 'string') v = v.trim()
+    const empty = v === undefined || v === null || v === '' || (f.type === 'boolean' && v === false && f.required)
+    if (empty) {
+      if (f.required) throw badRequest(`${f.label}为必填项`)
+      continue
+    }
+    switch (f.type) {
+      case 'number': {
+        const n = typeof v === 'number' ? v : Number(v)
+        if (!Number.isFinite(n)) throw badRequest(`${f.label}必须是数字`)
+        out[f.key] = n
+        break
+      }
+      case 'boolean':
+        out[f.key] = v === true || v === 'true' || v === 1 || v === '1'
+        break
+      case 'date':
+        if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw badRequest(`${f.label}的日期格式应为 YYYY-MM-DD`)
+        out[f.key] = v
+        break
+      case 'select':
+        if (typeof v !== 'string' || !f.options.includes(v)) throw badRequest(`${f.label}不在可选范围内`)
+        out[f.key] = v
+        break
+      default:
+        if (typeof v !== 'string') v = String(v)
+        out[f.key] = (v as string).slice(0, f.type === 'textarea' ? 3000 : 200)
+    }
+  }
+  return out
+}
+
+export function parseCustomFields(json: string | null | undefined): Record<string, string | number | boolean> {
+  if (!json) return {}
+  try {
+    const v = JSON.parse(json)
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  } catch {
+    return {}
+  }
 }
 
 /** 按总分算法计算总分；没有任何分数时返回 null */

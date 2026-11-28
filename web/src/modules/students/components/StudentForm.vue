@@ -12,6 +12,7 @@ import UserSelect from '@/components/UserSelect.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import ExamFields from './ExamFields.vue'
+import CustomFieldInputs from './CustomFieldInputs.vue'
 import { PROFILE_FIELDS, useEdu, type ProfileField } from '@/utils/edu'
 import { emptyAdmission, studentsApi, type StudentFormModel } from '../api'
 
@@ -184,6 +185,7 @@ defineExpose({ validate })
             </el-select>
           </el-form-item>
         </el-col>
+        <CustomFieldInputs v-model="form.customFields" section="basic" />
       </el-row>
     </section>
     <!-- ============ 院校信息 ============ -->
@@ -240,6 +242,7 @@ defineExpose({ validate })
             <el-input v-model="form.researchTheme" />
           </el-form-item>
         </el-col>
+        <CustomFieldInputs v-model="form.customFields" section="education" />
         <el-col :xs="24" :sm="12" :md="8">
           <el-form-item :label="t('students.messages.assignedTeacher')">
             <UserSelect v-model="form.mainTeacherId" identity="TEACHER" :placeholder="t('students.messages.selectTeacher')" style="width: 100%" />

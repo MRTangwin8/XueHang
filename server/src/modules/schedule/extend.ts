@@ -1,0 +1,123 @@
+/**
+ * 班课按周自动续排：对每个「进行中」的班课，按它最近四周的上课规律（星期、时间、教室、老师）
+ * 往后补齐课次，保证未来 N 周都有课。
+ *
+ * - 只处理班课（VIP 课时包涉及课时账本，不自动续排）；状态改为「已结课」的班课不再续排。
+ * - 只往今天之后补，不补过去的空档；同一班课在同一时刻已有课次时跳过（重复运行不会重复排）。
+ * - 与已有课次在教室或老师上冲突的时段直接跳过，不强制排入。
+ * - 班课设置了起止日期且结束日期早于续排到的日期时，把结束日期顺延到最后一节课。
+ *
+ * 调用方：后台「业务规则 → 排课看板 → 班课按周自动续排」（定时任务），以及命令行
+ *   node --import tsx scripts/extend-classes.ts --weeks 12
+ */
+import { prisma } from '../../lib/prisma'
+import { DEFAULT_TZ, dayjs } from '../../lib/time'
+import { findConflicts, localParts, round2, zoned } from './service'
+
+export interface ExtendResult {
+  classes: number
+  created: number
+  skippedConflicts: number
+}
+
+interface Pattern {
+  weekday: number
+  startTime: string
+  endTime: string
+  roomId: number | null
+  teacherId: number | null
+  hours: number
+  title: string
+  /** 该规律最近一次上课的日期（校区时区） */
+  lastDate: string
+}
+
+export async function extendWeeklyClasses(weeks: number, log: (msg: string) => void = () => undefined): Promise<ExtendResult> {
+  const result: ExtendResult = { classes: 0, created: 0, skippedConflicts: 0 }
+  if (weeks <= 0) return result
+  const groups = await prisma.classGroup.findMany({
+    where: { deletedAt: null, status: 'ACTIVE' },
+    select: { id: true, name: true, campusId: true, endDate: true, campus: { select: { timezone: true, deletedAt: true } } },
+  })
+  for (const g of groups) {
+    if (g.campus.deletedAt) continue
+    const tz = g.campus.timezone || DEFAULT_TZ
+    const latest = await prisma.session.findFirst({
+      where: { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' } },
+      orderBy: { startAt: 'desc' },
+      select: { startAt: true },
+    })
+    if (!latest) continue
+    // 最近四周的课次 → 每周固定的上课规律
+    const recent = await prisma.session.findMany({
+      where: { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: new Date(latest.startAt.getTime() - 27 * 86_400_000), lte: latest.startAt } },
+      orderBy: { startAt: 'asc' },
+      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true },
+    })
+    const patterns = new Map<string, Pattern>()
+    for (const s of recent) {
+      const a = localParts(s.startAt, tz)
+      const b = localParts(s.endAt, tz)
+      if (a.date !== b.date) continue // 跨天的课次不按周续排
+      const key = [a.weekday, a.time, b.time, s.roomId ?? '', s.teacherId ?? ''].join('|')
+      patterns.set(key, {
+        weekday: a.weekday, startTime: a.time, endTime: b.time, roomId: s.roomId, teacherId: s.teacherId,
+        hours: s.hours, title: s.title || g.name, lastDate: a.date,
+      })
+    }
+    if (!patterns.size) continue
+
+    const today = dayjs().tz(tz).format('YYYY-MM-DD')
+    const horizon = dayjs.utc(today).add(weeks * 7, 'day')
+    const planned: { pattern: Pattern; startAt: Date; endAt: Date }[] = []
+    for (const p of patterns.values()) {
+      let d = dayjs.utc(p.lastDate).add(7, 'day')
+      while (d.format('YYYY-MM-DD') < today) d = d.add(7, 'day')
+      for (; !d.isAfter(horizon); d = d.add(7, 'day')) {
+        const date = d.format('YYYY-MM-DD')
+        planned.push({ pattern: p, startAt: zoned(date, p.startTime, tz), endAt: zoned(date, p.endTime, tz) })
+      }
+    }
+    if (!planned.length) continue
+
+    let made = 0
+    let lastEnd: Date | null = null
+    await prisma.$transaction(async (tx) => {
+      // 已有课次（同一班课同一开始时刻）不重复排
+      const existing = await tx.session.findMany({
+        where: { classGroupId: g.id, status: { not: 'CANCELLED' }, startAt: { in: planned.map((x) => x.startAt) } },
+        select: { startAt: true },
+      })
+      const taken = new Set(existing.map((s) => s.startAt.getTime()))
+      const todo = planned.filter((x) => !taken.has(x.startAt.getTime()))
+      const conflicts = await findConflicts(tx, todo.map((x) => ({ roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, startAt: x.startAt, endAt: x.endAt })))
+      // 同一批之间也可能互相冲突（两个规律落在同一教室同一时段）：按时间顺序逐个占用
+      const busy: { roomId: number | null; teacherId: number | null; start: number; end: number }[] = []
+      const order = todo.map((x, i) => ({ x, c: conflicts[i] })).sort((a, b) => a.x.startAt.getTime() - b.x.startAt.getTime())
+      for (const { x, c } of order) {
+        const s = x.startAt.getTime(), e = x.endAt.getTime()
+        const clash = busy.some((o) => o.start < e && s < o.end && ((x.pattern.roomId && o.roomId === x.pattern.roomId) || (x.pattern.teacherId && o.teacherId === x.pattern.teacherId)))
+        if (c.length || clash) {
+          result.skippedConflicts++
+          continue
+        }
+        busy.push({ roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, start: s, end: e })
+        await tx.session.create({
+          data: {
+            campusId: g.campusId, kind: 'CLASS', title: x.pattern.title, roomId: x.pattern.roomId, teacherId: x.pattern.teacherId,
+            classGroupId: g.id, startAt: x.startAt, endAt: x.endAt, hours: round2(x.pattern.hours), status: 'SCHEDULED', note: '按周自动续排',
+          },
+        })
+        made++
+        if (!lastEnd || x.endAt > lastEnd) lastEnd = x.endAt
+      }
+      if (lastEnd && g.endDate && g.endDate < lastEnd) await tx.classGroup.update({ where: { id: g.id }, data: { endDate: lastEnd } })
+    })
+    if (made) {
+      result.classes++
+      result.created += made
+      log(`「${g.name}」续排 ${made} 节`)
+    }
+  }
+  return result
+}

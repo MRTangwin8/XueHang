@@ -22,6 +22,7 @@ export const rulesSchema = z
     vipStudentConfirm: z.boolean(),
     vipRecordRequired: z.boolean(),
     sessionRoomRequired: z.boolean(),
+    classAutoExtendWeeks: int(0, 26),
     interviewCancelLockHours: int(0, 168),
     interviewConfirmText: z.string().trim().max(200),
     documentEditHours: int(0, 720),

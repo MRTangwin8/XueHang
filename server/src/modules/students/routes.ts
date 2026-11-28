@@ -1,4 +1,4 @@
-import { parseScores } from '../../lib/educonfig'
+import { cleanCustomFields, parseCustomFields, parseScores } from '../../lib/educonfig'
 import type { FastifyInstance } from 'fastify'
 import { generatePassword, hashPassword } from '../../lib/password'
 import { z } from 'zod'
@@ -252,6 +252,7 @@ export default async function (app: FastifyInstance) {
     return {
       ...rest,
       exams: rest.exams.map((e) => ({ ...e, scores: parseScores(e.scores) })),
+      customFields: parseCustomFields(rest.customFields),
       hasPortalPassword: !!_pw,
       packageName: latest[0]?.package?.name ?? null,
       classMode: latest[0]?.classMode ?? null,
@@ -292,7 +293,7 @@ export default async function (app: FastifyInstance) {
           const studentNo = await nextStudentNo(tx)
           const s = await tx.student.create({
             data: {
-              ...profileData(input),
+              ...profileData(input, cleanCustomFields(input.customFields)),
               salesId: input.salesId === undefined ? me.id : input.salesId,
               studentNo,
               portalPasswordHash: hash,
@@ -324,7 +325,7 @@ export default async function (app: FastifyInstance) {
     if (input.campusId !== s.campusId) assertCampus(me, input.campusId, '无权把学员转到其他校区')
     const { exams, admissions } = await validateStudentInput(input)
     await prisma.$transaction(async (tx) => {
-      await tx.student.update({ where: { id }, data: profileData(input) })
+      await tx.student.update({ where: { id }, data: profileData(input, cleanCustomFields(input.customFields, parseCustomFields(s.customFields))) })
       await replaceExamsAndAdmissions(tx, id, exams, admissions)
     })
     await audit(req, 'update', 'Student', id, { name: input.name })

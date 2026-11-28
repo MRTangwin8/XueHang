@@ -28,7 +28,7 @@ const groups = [
   { name: 'print', fields: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'] },
   { name: 'money', fields: ['wageCurrency'] },
   { name: 'student', fields: ['maxAdmissions'] },
-  { name: 'board', fields: ['sessionRoomRequired', 'boardStartHour', 'boardEndHour'] },
+  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'boardStartHour', 'boardEndHour'] },
   { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
   { name: 'numbering', fields: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'] },
   { name: 'login', fields: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'] },
@@ -53,6 +53,7 @@ const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
   portalModules: { kind: 'checks' }, printFileTypes: { kind: 'checks' }, portalGradeShowRank: { kind: 'switch' }, portalGradeShowAverage: { kind: 'switch' },
   portalGradeShowBest: { kind: 'switch' }, timetableExportTitle: { kind: 'line', max: 60 }, timetableExportFooter: { kind: 'line', max: 120 },
   timetableExportShowTeacher: { kind: 'switch' }, timetableExportShowRoom: { kind: 'switch' },
+  classAutoExtendWeeks: { min: 0, max: 26 },
   loginLockEnabled: { kind: 'switch' }, vipRecordRequired: { kind: 'switch' }, sessionRoomRequired: { kind: 'switch' },
 }
 
@@ -249,6 +250,7 @@ const version = useVersion()
               <div v-if="['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'printFileTypes', 'timetableExportTitle', 'timetableExportFooter'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`, PLACEHOLDERS) }}</div>
               <div v-if="key === 'loginLockEnabled'" class="field-hint">{{ t('system.rules.loginLockEnabledHint') }}</div>
               <div v-if="key === 'vipRecordRequired'" class="field-hint">{{ t('system.rules.vipRecordRequiredHint') }}</div>
+              <div v-if="key === 'classAutoExtendWeeks'" class="field-hint">{{ t('system.rules.classAutoExtendWeeksHint') }}</div>
               <div v-if="key === 'sessionRoomRequired'" class="field-hint">{{ t('system.rules.sessionRoomRequiredHint') }}</div>
               <div v-if="group.name === 'numbering' && key === 'orderNoPrefix'" class="field-hint">{{ t('system.rules.numberingHint') }}</div>
             </div>

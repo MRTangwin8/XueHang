@@ -75,6 +75,8 @@ export const studentSchema = z.object({
 
   exams: z.array(examSchema).default([]),
   admissions: z.array(admissionSchema).default([]),
+  /** 自定义档案字段：{ 字段代码: 值 }，按「档案字段」设置校验 */
+  customFields: z.record(z.string(), z.unknown()).optional(),
 })
 
 export type StudentInput = z.infer<typeof studentSchema>
@@ -183,9 +185,9 @@ export async function validateStudentInput(input: StudentInput) {
 }
 
 /** 档案字段（不含 exams / admissions） */
-export function profileData(input: StudentInput) {
-  const { exams: _e, admissions: _a, ...rest } = input
-  return rest
+export function profileData(input: StudentInput, customFields: Record<string, unknown>) {
+  const { exams: _e, admissions: _a, customFields: _c, ...rest } = input
+  return { ...rest, customFields: Object.keys(customFields).length ? JSON.stringify(customFields) : null }
 }
 
 export async function replaceExamsAndAdmissions(

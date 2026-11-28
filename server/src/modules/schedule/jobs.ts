@@ -9,6 +9,7 @@ import { notifyStudent } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { RULES } from '../../dict'
 import { confirmSession } from './service'
+import { extendWeeklyClasses } from './extend'
 
 const INTERVAL_MS = 10 * 60_000
 
@@ -58,4 +59,21 @@ export default function (app: FastifyInstance) {
   }
   void tick()
   setInterval(tick, INTERVAL_MS).unref()
+
+  // 班课按周自动续排（业务规则 → 排课看板）：启动后跑一次，之后每 30 分钟检查一次（已排过的不会重复排）
+  let extending = false
+  const extendTick = async () => {
+    if (extending || RULES.classAutoExtendWeeks <= 0) return
+    extending = true
+    try {
+      const r = await extendWeeklyClasses(RULES.classAutoExtendWeeks, (m) => app.log.info(m))
+      if (r.created) app.log.info(`班课自动续排：${r.classes} 个班课共 ${r.created} 节（跳过冲突 ${r.skippedConflicts}）`)
+    } catch (e) {
+      app.log.error(e, '班课自动续排失败')
+    } finally {
+      extending = false
+    }
+  }
+  setTimeout(extendTick, 30_000).unref()
+  setInterval(extendTick, 30 * 60_000).unref()
 }

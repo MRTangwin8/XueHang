@@ -54,11 +54,25 @@ export const PROFILE_FIELDS = [
 export type ProfileField = (typeof PROFILE_FIELDS)[number]
 export const NO_REQUIRED: ProfileField[] = ['exams', 'admissions', 'gender']
 
+/** 自定义档案字段（机构自己添加） */
+export type CustomFieldType = 'text' | 'textarea' | 'number' | 'date' | 'select' | 'boolean'
+export const CUSTOM_FIELD_TYPES: CustomFieldType[] = ['text', 'textarea', 'number', 'date', 'select', 'boolean']
+export interface CustomField {
+  key: string
+  label: string
+  type: CustomFieldType
+  options: string[]
+  section: 'basic' | 'education'
+  required: boolean
+  hidden: boolean
+}
+
 export interface EduConfig {
   preset?: string
   examTypes: ExamTypeDef[]
   gradeTemplates: GradeTemplate[]
   profileFields: Partial<Record<ProfileField, FieldConf>>
+  customFields?: CustomField[]
 }
 
 /** 字段默认名称（i18n key） */
@@ -118,6 +132,8 @@ export function useEdu() {
     show: (f: ProfileField) => !field(f).hidden,
     required: (f: ProfileField) => !field(f).hidden && !!field(f).required && !NO_REQUIRED.includes(f),
     label: (f: ProfileField) => (field(f).label ? localName(field(f).label) : t(FIELD_LABEL_KEYS[f])),
+    /** 某一栏中显示的自定义字段（按设置顺序） */
+    customFields: (section: 'basic' | 'education') => (conf().customFields ?? []).filter((f) => !f.hidden && f.section === section),
   }
 }
 
@@ -138,3 +154,10 @@ export function fullMark(subjects: SubjectDef[], mode: TotalMode, scoreMax?: num
 }
 
 export const passLine = (s: SubjectDef) => (s.pass ?? null) != null ? Number(s.pass) : Math.round(s.max * 0.6 * 100) / 100
+
+/** 自定义字段的值 → 显示文字 */
+export function customFieldText(f: CustomField, v: unknown): string {
+  if (v === undefined || v === null || v === '') return ''
+  if (f.type === 'boolean') return v ? t('common.yes') : t('common.no')
+  return String(v)
+}

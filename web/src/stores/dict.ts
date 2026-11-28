@@ -26,6 +26,7 @@ export interface Rules {
   vipStudentConfirm: boolean
   vipRecordRequired: boolean
   sessionRoomRequired: boolean
+  classAutoExtendWeeks: number
   interviewCancelLockHours: number
   /** 自定义预约确认提示，空 = 默认文案 */
   interviewConfirmText: string

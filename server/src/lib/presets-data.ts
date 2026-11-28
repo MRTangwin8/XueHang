@@ -9,7 +9,7 @@ export interface Preset {
   id: string
   name: string
   description: string
-  edu: Omit<EduConfig, 'preset'>
+  edu: Omit<EduConfig, 'preset' | 'customFields'>
   dicts: Partial<Record<EditableDictKey, string[]>>
   /** 教授课程：分类 → 课程名 */
   subjects: Record<string, string[]>

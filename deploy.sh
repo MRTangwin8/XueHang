@@ -17,6 +17,8 @@
 #   ./deploy.sh token           查看安装码
 #   ./deploy.sh logs            查看运行日志
 #   ./deploy.sh backup          把 ./data 打包备份到 ./backups/
+#   ./deploy.sh extend-classes [周数]
+#                               按每个进行中班课最近的上课规律，把课次续排到未来 N 周（默认 12）
 #   ./deploy.sh stop            停止
 #   ./deploy.sh restart         重启
 #   ./deploy.sh update          升级到最新版本：用官方镜像时拉取新镜像；否则拉取最新代码并重新构建
@@ -130,6 +132,8 @@ EOF
     elif [ -z "$DOMAIN" ]; then echo; say "服务只监听本机 127.0.0.1:$PORT。下一步：配置 Nginx / IIS 反向代理并启用 HTTPS（docs/部署指南.md 第 A4 节）。"; fi
     ;;
   token) show_token ;;
+  extend-classes)
+    "${DC[@]}" exec -T app sh -c "cd /app/server && node --import tsx scripts/extend-classes.ts --weeks ${2:-12}" ;;
   logs) "${DC[@]}" ${PROFILE[@]+"${PROFILE[@]}"} logs -f --tail=200 ;;
   stop) "${DC[@]}" ${PROFILE[@]+"${PROFILE[@]}"} stop ;;
   restart) "${DC[@]}" ${PROFILE[@]+"${PROFILE[@]}"} restart ;;
@@ -151,5 +155,5 @@ EOF
     say "拉取最新代码…"
     git pull --ff-only
     exec "$0" up ;;
-  *) sed -n '2,24p' "$0"; exit 1 ;;
+  *) sed -n '2,26p' "$0"; exit 1 ;;
 esac

@@ -122,6 +122,8 @@ export const DEFAULT_RULES = {
   boardEndHour: 22,
   /** 排课时必须选择教室（关闭后允许不分配教室，如线上课、外出活动） */
   sessionRoomRequired: true,
+  /** 班课按周自动续排：保持未来多少周有课（0 = 关闭）。按每个进行中班课最近四周的规律往后补课次 */
+  classAutoExtendWeeks: 0,
   // ---- 客户公海 ----
   /** 是否自动回收长期未跟进的客户到公海 */
   customerRecycleEnabled: false,

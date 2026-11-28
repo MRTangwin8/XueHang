@@ -52,7 +52,7 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   Notice: ['content'],
   SharedFile: ['description'],
   WageClaim: ['content', 'reviewNote'],
-  Student: ['address', 'researchTheme', 'note'],
+  Student: ['address', 'researchTheme', 'note', 'customFields'],
   StudentExam: ['note', 'scores'],
   Assessment: ['subjects', 'note'],
   AssessmentScore: ['scores', 'comment'],

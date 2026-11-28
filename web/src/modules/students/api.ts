@@ -55,6 +55,8 @@ export interface Admission {
 }
 
 export interface StudentDetail {
+  /** 自定义档案字段的值 */
+  customFields?: Record<string, string | number | boolean>
   id: number
   studentNo: string
   name: string
@@ -184,6 +186,8 @@ export interface StudentFormModel {
   mainTeacherId: number | null
   contractTeacherId: number | null
   note: string
+  /** 自定义档案字段：{ 字段代码: 值 } */
+  customFields: Record<string, string | number | boolean | null>
   /** 考试类型代码 → 各回成绩（按回数顺序） */
   exams: Record<string, ExamEntry[]>
   admissions: Admission[]
@@ -199,6 +203,7 @@ export function emptyStudentForm(): StudentFormModel {
     education: null, graduatedSchool: '', graduatedMajor: '', graduatedAt: null, languageSchool: '', subjectCategory: null,
     targetUniversity: '', targetMajor: '', targetDegree: null, researchTheme: '',
     salesId: null, mainTeacherId: null, contractTeacherId: null, note: '',
+    customFields: {},
     exams: {},
     admissions: [],
   }
@@ -218,7 +223,7 @@ export function studentFormFromDetail(x: StudentDetail): StudentFormModel {
     education: x.education, graduatedSchool: s(x.graduatedSchool), graduatedMajor: s(x.graduatedMajor), graduatedAt: d(x.graduatedAt),
     languageSchool: x.languageSchool, subjectCategory: x.subjectCategory, targetUniversity: s(x.targetUniversity), targetMajor: s(x.targetMajor),
     targetDegree: x.targetDegree, researchTheme: s(x.researchTheme), salesId: x.salesId, mainTeacherId: x.mainTeacherId,
-    contractTeacherId: x.contractTeacherId, note: s(x.note),
+    contractTeacherId: x.contractTeacherId, note: s(x.note), customFields: { ...(x.customFields ?? {}) },
   })
   for (const e of [...x.exams].sort((p, q) => (p.attempt ?? 0) - (q.attempt ?? 0) || (p.id ?? 0) - (q.id ?? 0))) {
     const list = (f.exams[e.examType] ??= [])

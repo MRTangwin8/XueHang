@@ -15,7 +15,7 @@ import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
 import StudentForm from '../components/StudentForm.vue'
 import StudentGrades from '@/modules/grades/components/StudentGrades.vue'
 import MyTimetable from '@/modules/schedule/views/portal/MyTimetable.vue'
-import { computeTotal, localName, useEdu, type ExamTypeDef } from '@/utils/edu'
+import { computeTotal, localName, useEdu, type ExamTypeDef, customFieldText } from '@/utils/edu'
 import { examSessionLabel, studentFormFromDetail, studentPayload, studentsApi, type Exam, type StudentDetail, type StudentFormModel } from '../api'
 
 const { t } = useI18n()
@@ -230,6 +230,9 @@ function onMore(cmd: string) {
               <el-descriptions-item v-if="edu.show('organization')" :label="edu.label('organization')">{{ s.organization?.name }}</el-descriptions-item>
               <el-descriptions-item v-if="s.leftAt" :label="t('students.messages.leavingDate')">{{ fmtDate(s.leftAt) }}</el-descriptions-item>
               <el-descriptions-item v-if="s.customer" :label="t('students.messages.sourceCustomer')">{{ s.customer.name }}</el-descriptions-item>
+              <el-descriptions-item v-for="f in edu.customFields('basic')" :key="f.key" :label="f.label" :span="f.type === 'textarea' && !isMobile ? 3 : 1">
+                <span class="preserve">{{ customFieldText(f, s.customFields?.[f.key]) }}</span>
+              </el-descriptions-item>
             </el-descriptions>
             <h3 class="page-title sec">{{ t('students.messages.educationInformation') }}</h3>
             <el-descriptions :column="isMobile ? 1 : 3" border size="small">
@@ -245,6 +248,9 @@ function onMore(cmd: string) {
               <el-descriptions-item v-if="edu.show('targetMajor')" :label="edu.label('targetMajor')">{{ s.targetMajor }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('targetDegree')" :label="edu.label('targetDegree')">{{ dict.label('targetDegrees', s.targetDegree) }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('researchTheme')" :label="edu.label('researchTheme')" :span="isMobile ? 1 : 3">{{ s.researchTheme }}</el-descriptions-item>
+              <el-descriptions-item v-for="f in edu.customFields('education')" :key="f.key" :label="f.label" :span="f.type === 'textarea' && !isMobile ? 3 : 1">
+                <span class="preserve">{{ customFieldText(f, s.customFields?.[f.key]) }}</span>
+              </el-descriptions-item>
               <el-descriptions-item :label="t('students.messages.assignedTeacher')">{{ s.mainTeacher?.name }}</el-descriptions-item>
               <el-descriptions-item :label="t('students.messages.contractTeacher')">{{ s.contractTeacher?.name }}</el-descriptions-item>
               <el-descriptions-item :label="t('students.messages.salesAdvisor')">{{ s.sales?.name }}</el-descriptions-item>
@@ -468,6 +474,7 @@ function onMore(cmd: string) {
 </template>
 
 <style scoped>
+.preserve { white-space: pre-wrap; }
 .head-card { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .avatar {
   width: 56px;

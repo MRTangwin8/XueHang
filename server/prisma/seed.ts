@@ -32,6 +32,8 @@ async function main() {
   const now = dayjs()
   const at = (dayOffset: number, hm: string, tz: string) =>
     dayjs.tz(`${now.tz(tz).add(dayOffset, 'day').format('YYYY-MM-DD')} ${hm}`, tz).toDate()
+  /** 班课排到今天之后多少天（12 周）；之后由「班课按周自动续排」接着补 */
+  const CLASS_FUTURE_DAYS = 84
   const pw = await bcrypt.hash('123456', 10)
   const adminPw = await bcrypt.hash('admin123', 10)
   const demoPw = await bcrypt.hash('demo123456', 10)
@@ -370,19 +372,19 @@ async function main() {
     const group = await prisma.classGroup.create({
       data: { campusId: campus.id, name: course.name, subject: course.subject, teacherId: teacher.id,
         defaultRoomId: course.roomId, productId: singles[classIndex].id, startDate: at(-14, '00:00', campus.timezone),
-        endDate: at(21, '23:59', campus.timezone), note: '虚构演示班课，按校区当地时间排课',
+        endDate: at(CLASS_FUTURE_DAYS, '23:59', campus.timezone), note: '虚构演示班课，按校区当地时间排课',
         createdAt: at(-15, '09:00', campus.timezone),
         students: { create: members.map((student) => ({ studentId: student.id, joinedAt: at(-15, '10:00', campus.timezone) })) } },
     })
     classes.push({ ...course, group, members })
     const series = await prisma.sessionSeries.create({
       data: { startDate: now.tz(campus.timezone).subtract(14, 'day').format('YYYY-MM-DD'),
-        endDate: now.tz(campus.timezone).add(21, 'day').format('YYYY-MM-DD'), weekdays: course.weekdays.join(','),
+        endDate: now.tz(campus.timezone).add(CLASS_FUTURE_DAYS, 'day').format('YYYY-MM-DD'), weekdays: course.weekdays.join(','),
         startTime: course.startTime, endTime: course.endTime, timezone: campus.timezone, createdById,
         createdAt: at(-15, '09:00', campus.timezone) },
     })
     let lessonRecorded = false
-    for (let dayOffset = -14; dayOffset <= 21; dayOffset++) {
+    for (let dayOffset = -14; dayOffset <= CLASS_FUTURE_DAYS; dayOffset++) {
       const weekday = ((now.tz(campus.timezone).add(dayOffset, 'day').day() + 6) % 7) + 1
       if (!course.weekdays.includes(weekday)) continue
       const startAt = at(dayOffset, course.startTime, campus.timezone)

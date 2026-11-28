@@ -9,7 +9,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDict } from '@/stores/dict'
 import { useDialogWidth } from '@/utils/format'
-import { FIELD_LABEL_KEYS, NO_REQUIRED, PROFILE_FIELDS, localName, type EduConfig, type ExamTypeDef, type GradeTemplate, type ProfileField } from '@/utils/edu'
+import { CUSTOM_FIELD_TYPES, FIELD_LABEL_KEYS, NO_REQUIRED, PROFILE_FIELDS, localName, type CustomField, type EduConfig, type ExamTypeDef, type GradeTemplate, type ProfileField } from '@/utils/edu'
 import SubjectEditor from '../components/SubjectEditor.vue'
 import { gradesApi, type PresetSummary } from '../api'
 
@@ -119,6 +119,23 @@ const fieldRows = PROFILE_FIELDS.map((f) => f) as unknown as Record<string, unkn
 function fieldConf(f: ProfileField) {
   const pf = conf.value!.profileFields
   return (pf[f] ??= {})
+}
+
+// ---------- 自定义字段 ----------
+const customList = () => (conf.value!.customFields ??= [])
+function addCustom() {
+  // 字段代码自动生成，保存后不再改变（学员已填写的值按代码保存）
+  customList().push({ key: `c_${Date.now().toString(36)}`, label: '', type: 'text', options: [], section: 'basic', required: false, hidden: false })
+}
+function moveCustom(i: number, step: number) {
+  const list = customList()
+  const j = i + step
+  if (j < 0 || j >= list.length) return
+  ;[list[i], list[j]] = [list[j], list[i]]
+}
+async function removeCustom(i: number, f: CustomField) {
+  await ElMessageBox.confirm(t('grades.settings.customDeleteConfirm', { name: f.label || f.key }), t('common.confirmTitle'), { type: 'warning' })
+  customList().splice(i, 1)
 }
 
 async function resetDefaults() {
@@ -307,6 +324,51 @@ async function resetDefaults() {
               </template>
             </el-table-column>
           </el-table>
+
+          <!-- 自定义字段 -->
+          <h3 class="page-title custom-title">{{ t('grades.settings.customFields') }}</h3>
+          <p class="muted intro">{{ t('grades.settings.customFieldsIntro') }}</p>
+          <el-table :data="conf?.customFields ?? []" size="small" :empty-text="t('grades.settings.customEmpty')">
+            <el-table-column :label="t('grades.settings.customLabel')" min-width="150">
+              <template #default="{ row }: any"><el-input v-model="row.label" size="small" maxlength="30" :placeholder="t('grades.settings.customLabelPh')" /></template>
+            </el-table-column>
+            <el-table-column :label="t('grades.settings.customType')" width="130">
+              <template #default="{ row }: any">
+                <el-select v-model="row.type" size="small">
+                  <el-option v-for="ty in CUSTOM_FIELD_TYPES" :key="ty" :value="ty" :label="t(`grades.settings.customTypes.${ty}`)" />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('grades.settings.customOptions')" min-width="200">
+              <template #default="{ row }: any">
+                <el-select v-if="row.type === 'select'" v-model="row.options" size="small" multiple filterable allow-create default-first-option
+                  :reserve-keyword="false" :placeholder="t('grades.settings.customOptionsPh')" style="width: 100%" />
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('grades.settings.customSection')" width="120">
+              <template #default="{ row }: any">
+                <el-select v-model="row.section" size="small">
+                  <el-option value="basic" :label="t('students.messages.basicInformation')" />
+                  <el-option value="education" :label="t('students.messages.educationInformation')" />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('grades.settings.visible')" width="70" align="center">
+              <template #default="{ row }: any"><el-switch :model-value="!row.hidden" size="small" @update:model-value="(v) => (row.hidden = !v)" /></template>
+            </el-table-column>
+            <el-table-column :label="t('grades.settings.required')" width="70" align="center">
+              <template #default="{ row }: any"><el-switch v-model="row.required" size="small" :disabled="row.hidden" /></template>
+            </el-table-column>
+            <el-table-column width="120" align="right">
+              <template #default="{ row, $index }: any">
+                <el-button link icon="ArrowUp" :disabled="$index === 0" @click="moveCustom($index, -1)" />
+                <el-button link icon="ArrowDown" :disabled="$index === (conf?.customFields?.length ?? 0) - 1" @click="moveCustom($index, 1)" />
+                <el-button link type="danger" icon="Delete" @click="removeCustom($index, row)" />
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-button class="add-custom" icon="Plus" @click="addCustom">{{ t('grades.settings.customAdd') }}</el-button>
         </el-tab-pane>
       </el-tabs>
     </div>
@@ -325,6 +387,8 @@ async function resetDefaults() {
 </template>
 
 <style scoped>
+.custom-title { margin-top: 28px; }
+.add-custom { margin-top: 12px; }
 .intro { margin: 0 0 12px; }
 .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .preset { border: 1px solid var(--xh-border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }

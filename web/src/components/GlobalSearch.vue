@@ -38,7 +38,7 @@ const RULE_GROUPS: Record<string, string[]> = {
   print: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'],
   money: ['wageCurrency'],
   student: ['maxAdmissions'],
-  board: ['sessionRoomRequired', 'boardStartHour', 'boardEndHour'],
+  board: ['sessionRoomRequired', 'classAutoExtendWeeks', 'boardStartHour', 'boardEndHour'],
   customer: ['customerRecycleEnabled', 'customerRecycleDays'],
   numbering: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'],
   login: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'],
