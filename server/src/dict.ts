@@ -7,6 +7,8 @@ type Opt = { value: string; label: string; color?: string }
 const opts = (pairs: [string, string, string?][]): Opt[] => pairs.map(([value, label, color]) => ({ value, label, color }))
 
 export const DICTS = {
+  residenceStatuses: ['留学', '家族滞在', '定住者', '永住者', '日本人の配偶者等', 'その他'],
+  guardianRelations: opts([['FATHER', '父'], ['MOTHER', '母'], ['OTHER', '其他']]),
   // ---- 通用 ----
   genders: opts([['M', '男'], ['F', '女']]),
   currencies: opts([['JPY', '日元'], ['CNY', '人民币']]),
@@ -57,7 +59,7 @@ export const DICTS = {
   docStatuses: opts([['SUBMITTED', '待分配', 'danger'], ['ASSIGNED', '批改中', 'warning'], ['RETURNED', '已返还', 'success']]),
   printColorModes: opts([['BW', '黑白单面'], ['COLOR', '彩色单面']]),
   printStatuses: opts([['PENDING', '待打印', 'warning'], ['PRINTED', '可领取', 'success'], ['PICKED_UP', '已领取', 'info'], ['CANCELLED', '已取消', 'info']]),
-  wageCategories: ['授课', '办公', '面谈', '文书', '其他'],
+  wageCategories: ['授课', '办公', '面谈', '文书', '交通费', '其他'],
 
   // ---- 成绩管理 ----
   assessmentKinds: ['小测', '单元测验', 'EJU 模考', 'JLPT 模考', '校内考试', '其他'],
@@ -68,8 +70,8 @@ export const DICTS = {
 export const PRINT_TYPE_EXTS: Record<string, string[]> = {
   pdf: ['.pdf'], jpg: ['.jpg', '.jpeg'], png: ['.png'], word: ['.doc', '.docx'], excel: ['.xls', '.xlsx'], ppt: ['.ppt', '.pptx'],
 }
-export const PORTAL_HOME_SECTIONS = ['today', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as const
-export const PORTAL_MODULES = ['timetable', 'grades', 'vip', 'interviews', 'documents', 'prints'] as const
+export const PORTAL_HOME_SECTIONS = ['today', 'homework', 'makeup', 'surveys', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as const
+export const PORTAL_MODULES = ['timetable', 'course', 'homework', 'grades', 'quiz', 'survey', 'reports', 'vip', 'interviews', 'documents', 'prints', 'applications', 'admissions'] as const
 
 export type DictKey = keyof typeof DICTS
 
@@ -124,6 +126,41 @@ export const DEFAULT_RULES = {
   sessionRoomRequired: true,
   /** 班课按周自动续排：保持未来多少周有课（0 = 关闭）。按每个进行中班课最近四周的规律往后补课次 */
   classAutoExtendWeeks: 0,
+  /** 老师在「我的课表」里签到 / 签退（工资可按实际授课时长计算） */
+  teacherCheckIn: false,
+  /** 学生自助签到：老师在班课课次上「开启学生签到」，学生在学生端输入滚动口令或扫码 */
+  studentCheckIn: true,
+  /** 上课开始多少分钟后签到记为迟到 */
+  studentCheckInLateMinutes: 10,
+  /** 只允许这些网络签到（IP 或 CIDR，逗号 / 换行分隔；空 = 不限制）。不通过公共接口返回 */
+  studentCheckInIps: '',
+  // ---- 学期制教务（专门学校 / 大学院预科 / 小型大学） ----
+  /** 总开关：学期、时间割、选课、成绩 / GPA。关闭时相关菜单、学生端入口、接口和后台任务全部停用 */
+  academicEnabled: false,
+  residenceEnabled: false, residencePortal: true, residenceRemindDays: [90, 60, 30],
+  residenceUnitMinutes: 45, residenceLeaveCounts: false, residenceLateRule: 0,
+  residenceIncludeVip: false, residenceThreshold: 80, residenceLowMonths: 2,
+  guardianEnabled: false, guardianMinorCanOptOut: false, guardianLinkDays: 30,
+  /** 每学期默认学分上限（0 = 不限；学期上可单独设置） */
+  academicCreditCap: 0,
+  // ---- 缺席补课 ----
+  /** 哪些点名状态的学员可以看这节课的补课内容（ABSENT 缺席 / LEAVE 请假 / LATE 迟到 / EARLY_LEAVE 早退） */
+  makeupStatuses: ['ABSENT'] as string[],
+  /** 补课在课后多少天内显示在学生端待办里（过期后历史仍可查） */
+  makeupDays: 14,
+  // ---- 学员预警 ----
+  /** 是否计算学员预警（担当老师收到提醒） */
+  alertEnabled: true,
+  /** 同一班课连续缺席几次提醒（请假、未点名、取消的课跳过） */
+  alertAbsenceStreak: 2,
+  /** 统计窗口内逾期未交几份作业提醒 */
+  alertOverdueCount: 2,
+  /** 出勤率低于多少（%）提醒；0 = 不提醒 */
+  alertLowRate: 80,
+  /** 统计窗口内至少已点名几节课才判断出勤率 */
+  alertLowRateMin: 5,
+  /** 统计窗口（天）：缺席、作业逾期、出勤率都只看最近这些天 */
+  alertWindowDays: 30,
   // ---- 客户公海 ----
   /** 是否自动回收长期未跟进的客户到公海 */
   customerRecycleEnabled: false,
@@ -146,15 +183,17 @@ export const DEFAULT_RULES = {
   sessionDays: 3,
   // ---- 学生端 ----
   /** 学生端开放的功能（首页、通知、资料始终开放）：timetable 我的课表 / grades 我的成绩 / vip 我的课时 / interviews 面谈预约 / documents 文书修改 / prints 资料打印 */
-  portalModules: ['timetable', 'grades', 'vip', 'interviews', 'documents', 'prints'] as string[],
+  portalModules: [...PORTAL_MODULES] as string[],
   /** 学生端首页显示的板块及先后顺序：today 今日课程 / grade 最近成绩 / vip 我的课时 / notices 通知 / interviews 面谈 / documents 文书 / prints 打印 */
-  portalHomeSections: ['today', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as string[],
+  portalHomeSections: ['today', 'homework', 'makeup', 'surveys', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as string[],
   /** 学生端首页欢迎语（空 = 默认文案；可用 {name} 学生姓名） */
   portalWelcomeTitle: '',
   portalWelcomeText: '',
   /** 首页欢迎卡片上是否显示「资料下载」按钮 */
   portalHomeShowFiles: true,
   /** 学生端「我的成绩」是否显示名次 / 平均分 / 最好得分率 */
+  /** 学生端「练习测验」里的自由练习与错题重练（只抽「开放自由练习」的题） */
+  portalQuizPractice: true,
   portalGradeShowRank: true,
   portalGradeShowAverage: true,
   portalGradeShowBest: true,
@@ -178,6 +217,7 @@ export const RULES: Rules = structuredClone(DEFAULT_RULES)
 
 /** 可在后台维护的下拉选项（纯选项，业务逻辑不依赖具体取值）。状态类字典不在此列 */
 export const EDITABLE_DICTS = [
+  'residenceStatuses',
   'educations', 'subjectCategories', 'targetDegrees', 'visaStatuses',
   'customerSources', 'followMethods', 'organizationTypes',
   'paymentKinds', 'paymentMethods', 'discountReasons',

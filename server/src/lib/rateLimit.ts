@@ -21,7 +21,7 @@ const store = new Map<string, Entry>()
 /** 「业务规则 → 登录安全」关闭了失败锁定：不计数、不锁定，并清掉已有的锁定记录 */
 function disabled(): boolean {
   if (RULES.loginLockEnabled !== false) return false
-  if (store.size) store.clear()
+  store.clear()
   return true
 }
 /** 锁定关闭时返回的「剩余次数」：足够大，登录失败提示里不会出现「再错 N 次将锁定」 */
@@ -99,8 +99,26 @@ export function recordSuccess(account: string) {
   store.delete(`a:${account}`)
 }
 
+// 独立滑动窗口：先占位，验证成功时只归还自己的名额，保留同一出口其他人的失败记录。
+const publicWindow = 15 * 60_000
+const publicAttempts = new Map<string, { at: number }[]>()
+export function reservePublicLink(ip: string) {
+  const now = Date.now()
+  const bucket = publicAttempts.get(ip) ?? []
+  while (bucket.length && bucket[0]!.at <= now - publicWindow) bucket.shift()
+  if (bucket.length >= 30) throw new AppError(429, '链接验证失败次数过多，请稍后再试', 'TOO_MANY_ATTEMPTS')
+  const attempt = { at: now }
+  bucket.push(attempt)
+  publicAttempts.set(ip, bucket)
+  return () => {
+    const i = bucket.indexOf(attempt)
+    if (i >= 0) bucket.splice(i, 1)
+  }
+}
+
 // 定期清理过期条目，防止内存增长
 setInterval(() => {
   const now = Date.now()
+  for (const [ip, bucket] of publicAttempts) if (!bucket.length || bucket.at(-1)!.at <= now - publicWindow) publicAttempts.delete(ip)
   for (const [k, e] of store) if (now - e.first > WINDOW_MS() && e.lockedUntil < now) store.delete(k)
 }, 5 * 60_000).unref()

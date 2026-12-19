@@ -10,7 +10,7 @@ interface NotifyOpts {
  * 「站内提醒同时发邮件」开启时，异步发送邮件：不阻塞业务、失败只记日志。
  * 收件人需在档案中填写邮箱；邮件为纯文本，附系统内链接（需配置系统访问地址）。
  */
-async function mailIfEnabled(email: string | null | undefined, title: string, opts: NotifyOpts) {
+export async function mailIfEnabled(email: string | null | undefined, title: string, opts: NotifyOpts) {
   try {
     if (!email) return
     const s = await getSmtp()

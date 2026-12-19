@@ -6,9 +6,8 @@ import { pageArgs, pageQuery, paged, parse, zId, zIdParam, zOptStr } from '../..
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { notifyUser } from '../../lib/notify'
-import { dayjs, DEFAULT_TZ } from '../../lib/time'
 import { inCampus, perm, scopeWhere, staff } from '../../plugins/auth'
-import { campusLimit, can, canViewCustomer, dayRange, editableCustomer, loadCustomer, zFlag, zOptDay, zOptId } from './util'
+import { campusLimit, can, canViewCustomer, dayRange, editableCustomer, followDue, loadCustomer, zFlag, zOptDay, zOptId } from './util'
 
 const listQuery = pageQuery.extend({
   scope: z.enum(['mine', 'pool', 'all']).default('mine'),
@@ -94,10 +93,7 @@ export default async function (app: FastifyInstance) {
     if (q.campusId) and.push({ campusId: q.campusId })
     const created = dayRange(q.from, q.to)
     if (created) and.push({ createdAt: created })
-    if (q.nextFollowDue) {
-      const end = dayjs().tz(DEFAULT_TZ).add(1, 'day').startOf('day').toDate()
-      and.push({ nextFollowAt: { lt: end }, status: { in: ['NEW', 'FOLLOWING'] } })
-    }
+    if (q.nextFollowDue) and.push(followDue())
     const where: Prisma.CustomerWhereInput = { AND: and }
     const orderBy: Prisma.CustomerOrderByWithRelationInput[] =
       q.sort === 'id' ? [{ id: 'desc' }] : [{ [q.sort]: { sort: q.sort === 'nextFollowAt' ? 'asc' : 'desc', nulls: 'last' } }, { id: 'desc' }]

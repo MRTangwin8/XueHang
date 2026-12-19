@@ -45,7 +45,7 @@ export interface FieldConf {
 }
 
 export const PROFILE_FIELDS = [
-  'nameAlt', 'gender', 'birthday', 'phone', 'phoneCn', 'wechat', 'qq', 'email', 'address', 'visaStatus',
+  'nameAlt', 'gender', 'birthday', 'nationality', 'phone', 'phoneCn', 'wechat', 'qq', 'email', 'address', 'visaStatus',
   'emergency', 'arrivedAt', 'enrollTerm', 'channel', 'organization',
   'education', 'graduatedSchool', 'graduatedMajor', 'graduatedAt', 'languageSchool', 'subjectCategory',
   'targetUniversity', 'targetMajor', 'targetDegree', 'researchTheme',
@@ -86,6 +86,7 @@ export const FIELD_LABEL_KEYS: Record<ProfileField, string> = {
   qq: 'grades.field.qq',
   email: 'students.messages.email',
   address: 'students.messages.address',
+  nationality: 'res.nationality',
   visaStatus: 'students.messages.visa',
   emergency: 'students.messages.emergencyContact',
   arrivedAt: 'students.messages.arrivalInJapan',

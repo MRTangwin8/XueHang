@@ -14,6 +14,11 @@ export const zOptId = z.preprocess((v) => (v === '' || v == null ? undefined : v
 /** 校区时区今天 YYYY-MM-DD */
 export const todayStr = () => dayjs().tz(DEFAULT_TZ).format('YYYY-MM-DD')
 
+export const followDue = (): Prisma.CustomerWhereInput => ({
+  nextFollowAt: { lt: dayjs().tz(DEFAULT_TZ).add(1, 'day').startOf('day').toDate() },
+  status: { in: ['NEW', 'FOLLOWING'] },
+})
+
 /** 日期区间 [from 00:00, to+1 00:00)（校区时区），返回 Prisma DateTime 过滤 */
 export function dayRange(from?: string, to?: string): Prisma.DateTimeFilter | undefined {
   if (!from && !to) return undefined

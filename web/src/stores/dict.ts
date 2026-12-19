@@ -21,12 +21,35 @@ export interface DictOption {
 
 /** 业务规则常量（与 server/src/dict.ts RULES 一致） */
 export interface Rules {
+  residenceEnabled: boolean
+  residencePortal: boolean
+  residenceUnitMinutes: number
+  residenceThreshold: number
+  residenceRemindDays: number[]
+  residenceLateRule: number
+  residenceIncludeVip: boolean
+  residenceLeaveCounts: boolean
+  residenceLowMonths: number
+  guardianEnabled: boolean
+  guardianMinorCanOptOut: boolean
+  guardianLinkDays: number
   vipAutoConfirmEnabled: boolean
   vipAutoConfirmHours: number
   vipStudentConfirm: boolean
   vipRecordRequired: boolean
   sessionRoomRequired: boolean
   classAutoExtendWeeks: number
+  teacherCheckIn: boolean
+  /** 学生自助签到（口令 / 二维码） */
+  studentCheckIn: boolean
+  studentCheckInLateMinutes: number
+  /** 学员预警 */
+  alertEnabled: boolean
+  alertAbsenceStreak: number
+  alertOverdueCount: number
+  alertLowRate: number
+  alertLowRateMin: number
+  alertWindowDays: number
   interviewCancelLockHours: number
   /** 自定义预约确认提示，空 = 默认文案 */
   interviewConfirmText: string
@@ -57,6 +80,7 @@ export interface Rules {
   portalWelcomeTitle: string
   portalWelcomeText: string
   portalHomeShowFiles: boolean
+  portalQuizPractice: boolean
   portalGradeShowRank: boolean
   portalGradeShowAverage: boolean
   portalGradeShowBest: boolean

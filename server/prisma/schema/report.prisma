@@ -1,0 +1,32 @@
+// ============================================================
+// 双语学习报告：按所选期间统计，生成时存快照；发布后冻结，撤回后才能修改
+// ============================================================
+
+model LearningReport {
+  id            Int       @id @default(autoincrement())
+  studentId     Int
+  student       Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  campusId      Int
+  title         String?
+  fromDate      DateTime
+  toDate        DateTime
+  /// 两种语言，逗号分隔（如 zh-CN,ja）；第一种为主语言
+  langs         String
+  /// 统计快照 JSON（字典值保存原始代码，前端按两种语言渲染）
+  data          String?
+  /// 评语 JSON：{ [分项]: { [语言]: 文字 } }
+  comments      String?
+  /// 写进报告的面谈「下一步行动」等（老师勾选）JSON
+  include       String?
+  /// DRAFT 草稿 | PUBLISHED 已发布（学生端可见）
+  status        String    @default("DRAFT")
+  publishedAt   DateTime?
+  publishedById Int?
+  createdById   Int
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  @@index([studentId, status])
+  @@index([campusId])
+}

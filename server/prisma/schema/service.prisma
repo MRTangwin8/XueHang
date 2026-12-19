@@ -46,6 +46,8 @@ model InterviewRecord {
   math          String? /// 数学
   targetSchools String? /// 志望校和专业
   guidance      String? /// 进学指导建议
+  nextAction    String? /// 下一步行动
+  nextActionDue DateTime? /// 下一步行动的期限
   content       String? /// 其他记录
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -110,6 +112,9 @@ model Notice {
   id          Int       @id @default(autoincrement())
   campusId    Int? /// 为空 = 全部校区
   campus      Campus?   @relation(fields: [campusId], references: [id])
+  /// 课程公告：只给该班课当前在班的学员（为空 = 按校区和受众的普通公告）
+  classGroupId Int?
+  classGroup   ClassGroup? @relation(fields: [classGroupId], references: [id])
   title       String
   content     String /// HTML
   audience    String    @default("STAFF") /// STAFF | STUDENT | ALL
@@ -117,9 +122,13 @@ model Notice {
   authorId    Int?
   author      User?     @relation(fields: [authorId], references: [id])
   publishedAt DateTime  @default(now())
+  dispatchedAt DateTime? /// 课程公告提醒已派发时间
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
+
+  @@index([classGroupId])
+  @@index([dispatchedAt, publishedAt])
 }
 
 model SharedFile {
@@ -156,6 +165,12 @@ model WageClaim {
   content      String
   sessionId    Int?
   session      Session?  @relation(fields: [sessionId], references: [id])
+  /// MANUAL 本人申报 | AUTO 上课后按工资规则自动生成 | ADJUST 已通过的记录因课次变更产生的差额
+  source       String    @default("MANUAL")
+  /// 自动生成记录的唯一键（session:课次:老师 / transport:老师:日期），防止重复生成；驳回后也保留，不会再次生成
+  autoKey      String?   @unique
+  /// 计算说明（命中的规则、时长、人数、单价）
+  calcNote     String?
   status       String    @default("PENDING") /// PENDING | APPROVED | REJECTED
   reviewerId   Int?
   reviewer     User?     @relation("WageReviewer", fields: [reviewerId], references: [id])

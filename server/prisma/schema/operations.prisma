@@ -1,0 +1,39 @@
+/// 试听不加入正式点名名单，不扣课时。时间、教室、停课状态随原课次。
+model TrialBooking {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id])
+  sessionId  Int
+  session    Session  @relation(fields: [sessionId], references: [id])
+  status     String   @default("BOOKED") /// BOOKED | ATTENDED | ABSENT | CANCELLED
+  note       String?
+  userId     Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([customerId, sessionId])
+  @@index([sessionId, status])
+}
+
+model RenewalContact {
+  id           Int        @id @default(autoincrement())
+  vipPackageId Int
+  vipPackage   VipPackage @relation(fields: [vipPackageId], references: [id])
+  userId       Int
+  status       String     /// CONTACTED | RENEWED | DECLINED
+  nextDate     String?    /// YYYY-MM-DD
+  note         String
+  createdAt    DateTime   @default(now())
+
+  @@index([vipPackageId, id])
+}
+
+model OrderInstallment {
+  id      Int    @id @default(autoincrement())
+  orderId Int
+  order   Order  @relation(fields: [orderId], references: [id])
+  dueDate String /// YYYY-MM-DD
+  amount  Int
+
+  @@unique([orderId, dueDate])
+}

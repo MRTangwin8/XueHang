@@ -22,17 +22,21 @@ const dicts = ref<(EditableDict & { savedValues: string[]; newValue: string })[]
 const months = Array.from({ length: 12 }, (_, i) => i + 1)
 
 const groups = [
+  { name: 'residence', fields: ['residenceEnabled','residencePortal','residenceRemindDays','residenceUnitMinutes','residenceLeaveCounts','residenceLateRule','residenceIncludeVip','residenceThreshold','residenceLowMonths'] },
+  { name: 'guardian', fields: ['guardianEnabled','guardianMinorCanOptOut','guardianLinkDays'] },
   { name: 'vip', fields: ['vipAutoConfirmEnabled', 'vipAutoConfirmHours', 'vipStudentConfirm', 'vipRecordRequired'] },
   { name: 'interview', fields: ['interviewCancelLockHours', 'interviewConfirmText'] },
   { name: 'document', fields: ['documentEditHours', 'documentMaxEdits', 'documentReturnDays', 'documentRulesText'] },
   { name: 'print', fields: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'] },
   { name: 'money', fields: ['wageCurrency'] },
   { name: 'student', fields: ['maxAdmissions'] },
-  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'boardStartHour', 'boardEndHour'] },
+  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'] },
+  { name: 'learning', fields: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'] },
+  { name: 'academic', fields: ['academicEnabled', 'academicCreditCap'] },
   { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
   { name: 'numbering', fields: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'] },
   { name: 'login', fields: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'] },
-  { name: 'portal', fields: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'] },
+  { name: 'portal', fields: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalQuizPractice', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'] },
   { name: 'timetable', fields: ['timetableExportTitle', 'timetableExportFooter', 'timetableExportShowTeacher', 'timetableExportShowRoom'] },
   { name: 'demo', fields: ['readOnlyCanSchedule'] },
 ] as const
@@ -49,21 +53,37 @@ const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
   loginMaxFailures: { min: 3, max: 20 }, loginIpMaxFailures: { min: 5, max: 200 }, loginLockMinutes: { min: 1, max: 1440 },
   sessionDays: { min: 1, max: 30 },
   printCurrency: { kind: 'currency' }, wageCurrency: { kind: 'currency' }, readOnlyCanSchedule: { kind: 'switch' },
-  portalHomeSections: { kind: 'sections' }, portalWelcomeTitle: { kind: 'line', max: 60 }, portalWelcomeText: { kind: 'line', max: 200 }, portalHomeShowFiles: { kind: 'switch' },
+  portalHomeSections: { kind: 'sections' }, portalWelcomeTitle: { kind: 'line', max: 60 }, portalWelcomeText: { kind: 'line', max: 200 }, portalHomeShowFiles: { kind: 'switch' }, portalQuizPractice: { kind: 'switch' },
   portalModules: { kind: 'checks' }, printFileTypes: { kind: 'checks' }, portalGradeShowRank: { kind: 'switch' }, portalGradeShowAverage: { kind: 'switch' },
   portalGradeShowBest: { kind: 'switch' }, timetableExportTitle: { kind: 'line', max: 60 }, timetableExportFooter: { kind: 'line', max: 120 },
   timetableExportShowTeacher: { kind: 'switch' }, timetableExportShowRoom: { kind: 'switch' },
   classAutoExtendWeeks: { min: 0, max: 26 },
-  loginLockEnabled: { kind: 'switch' }, vipRecordRequired: { kind: 'switch' }, sessionRoomRequired: { kind: 'switch' },
+  loginLockEnabled: { kind: 'switch' }, vipRecordRequired: { kind: 'switch' }, sessionRoomRequired: { kind: 'switch' }, teacherCheckIn: { kind: 'switch' },
+  studentCheckIn: { kind: 'switch' }, studentCheckInLateMinutes: { min: 0, max: 120 }, studentCheckInIps: { kind: 'line', max: 1000 },
+  makeupStatuses: { kind: 'checks' }, makeupDays: { min: 1, max: 90 },
+  residenceEnabled:{kind:'switch'}, residencePortal:{kind:'switch'}, residenceRemindDays:{kind:'days'}, residenceUnitMinutes:{min:1,max:240},
+  residenceLeaveCounts:{kind:'switch'}, residenceLateRule:{min:0,max:100}, residenceIncludeVip:{kind:'switch'}, residenceThreshold:{min:0,max:100}, residenceLowMonths:{min:1,max:36},
+  guardianEnabled:{kind:'switch'}, guardianMinorCanOptOut:{kind:'switch'}, guardianLinkDays:{min:1,max:365},
+  academicEnabled: { kind: 'switch' }, academicCreditCap: { min: 0, max: 200 },
+  alertEnabled: { kind: 'switch' }, alertAbsenceStreak: { min: 2, max: 10 }, alertOverdueCount: { min: 1, max: 20 }, alertLowRate: { min: 0, max: 100 },
+  alertLowRateMin: { min: 1, max: 50 }, alertWindowDays: { min: 7, max: 120 },
 }
+/** 跟随开关禁用的字段 */
+const disabledBy = (key: string) =>
+  (key === 'vipAutoConfirmHours' && !form.vipAutoConfirmEnabled) || (key === 'customerRecycleDays' && !form.customerRecycleEnabled)
+  || (['studentCheckInLateMinutes', 'studentCheckInIps'].includes(key) && !form.studentCheckIn)
+  || (key.startsWith('alert') && key !== 'alertEnabled' && !form.alertEnabled)
+  || (key === 'alertLowRateMin' && !form.alertLowRate)
 
 const defaultText = (key: string) => {
   if (specs[key]?.kind === 'currency') return currencyName(String(defaults.value?.[key as keyof ExtendedRules] ?? 'JPY'))
   const value = defaults.value?.[key as keyof ExtendedRules]
   if (specs[key]?.kind === 'sections') return (value as unknown as string[] | undefined ?? []).map((v) => t(sectionTitle(v))).join(' → ')
   if (specs[key]?.kind === 'checks') return ((value as unknown as string[] | undefined) ?? []).map((v) => checkLabel(key, v)).join(' / ')
+  if (key === 'residenceRemindDays' && Array.isArray(value)) return value.join(', ')
   if (Array.isArray(value)) return value.map((m) => t('system.rules.month', { n: m })).join(', ')
   if (typeof value === 'boolean') return t(value ? 'common.yes' : 'common.no')
+  if (value === '' && key === 'studentCheckInIps') return t('system.rules.noIpLimit')
   if (value === '') return t('system.rules.useLocalizedDefault')
   return String(value ?? '')
 }
@@ -88,11 +108,15 @@ function moveHome(k: string, step: number) {
 
 /** 多选项规则：学生端功能、打印文件类型 */
 const PORTAL_TITLES: Record<string, string> = {
-  timetable: 'schedule.menu.myTimetable', grades: 'grades.menu.myGrades', vip: 'schedule.menu.myHours',
-  interviews: 'service.text.consultationBookings', documents: 'service.text.documentRevision', prints: 'service.text.printing',
+  admissions: 'admission.mine',
+  timetable: 'schedule.menu.myTimetable', course: 'course.menu.portal', homework: 'homework.menu.portal', grades: 'grades.menu.myGrades', quiz: 'quiz.menu.portal', survey: 'survey.menu.portal', reports: 'report.menu.portal', vip: 'schedule.menu.myHours',
+  interviews: 'service.text.consultationBookings', documents: 'service.text.documentRevision', prints: 'service.text.printing', applications: 'application.menu.portal',
 }
-const checkOptions = (key: string): string[] => (key === 'portalModules' ? [...PORTAL_MODULES] : Object.keys(PRINT_TYPE_LABEL))
-const checkLabel = (key: string, v: string) => (key === 'portalModules' ? t(PORTAL_TITLES[v] ?? v) : PRINT_TYPE_LABEL[v] ?? v)
+const MAKEUP_STATUSES = ['ABSENT', 'LEAVE', 'LATE', 'EARLY_LEAVE'] as const
+const checkOptions = (key: string): string[] =>
+  key === 'portalModules' ? [...PORTAL_MODULES] : key === 'makeupStatuses' ? [...MAKEUP_STATUSES] : Object.keys(PRINT_TYPE_LABEL)
+const checkLabel = (key: string, v: string) =>
+  key === 'portalModules' ? t(PORTAL_TITLES[v] ?? v) : key === 'makeupStatuses' ? dict.label('attendanceStatuses', v) : PRINT_TYPE_LABEL[v] ?? v
 
 /** 提示文字里要原样显示的占位符（否则会被 i18n 当成变量吃掉） */
 const PLACEHOLDERS = { name: '{name}', studentNo: '{studentNo}', from: '{from}', to: '{to}', site: '{site}' }
@@ -133,6 +157,7 @@ async function load() {
 
 async function saveRules() {
   if (form.boardEndHour <= form.boardStartHour) return ElMessage.warning(t('system.rules.boardRangeError'))
+  if (!(form as unknown as { makeupStatuses?: string[] }).makeupStatuses?.length) return ElMessage.warning(t('makeup.rules.makeupStatusesRequired'))
   saving.value = true
   try {
     const result = await rulesApi.save(form)
@@ -202,13 +227,16 @@ const version = useVersion()
             :label="t(`system.rules.groups.${group.name}`)"
           >
           <el-alert v-if="group.name === 'login'" :title="t('system.rules.newLoginHint')" type="warning" :closable="false" show-icon />
+          <el-alert v-if="group.name === 'guardian' || group.name === 'residence'" :title="t('res.' + group.name + 'Hint')" :closable="false" show-icon />
           <div class="rule-grid">
             <div v-for="key in group.fields" :key="key" class="rule-item">
-              <div class="rule-label">{{ t(`system.rules.fields.${key}`) }}</div>
+              <div class="rule-label">{{ t(key === 'makeupStatuses' || key === 'makeupDays' ? `makeup.rules.${key}` : `system.rules.fields.${key}`) }}</div>
               <el-switch v-if="specs[key].kind === 'switch'" v-model="(form as any)[key]" />
+              <el-select v-else-if="key === 'residenceRemindDays'" v-model="form.residenceRemindDays" multiple filterable allow-create default-first-option :multiple-limit="12">
+                <el-option v-for="n in [7,14,30,60,90,120,180]" :key="n" :value="n" :label="String(n)" />
+              </el-select>
               <el-input-number v-else-if="!specs[key].kind" v-model="(form as any)[key]" :min="specs[key].min" :max="specs[key].max"
-                :disabled="(key === 'vipAutoConfirmHours' && !form.vipAutoConfirmEnabled)
-                  || (key === 'customerRecycleDays' && !form.customerRecycleEnabled)" />
+                :disabled="disabledBy(key)" />
               <el-select v-else-if="specs[key].kind === 'currency'" v-model="(form as any)[key]" filterable allow-create default-first-option
                 :placeholder="t('system.rules.currencyPh')" style="width: 220px">
                 <el-option value="JPY" :label="currencyName('JPY')" />
@@ -228,7 +256,7 @@ const version = useVersion()
                 </div>
               </div>
               <el-input v-else-if="specs[key].kind === 'line'" v-model="(form as any)[key]" :maxlength="specs[key].max" show-word-limit clearable
-                :placeholder="t('system.rules.useLocalizedDefault')" />
+                :disabled="disabledBy(key)" :placeholder="key === 'studentCheckInIps' ? t('system.rules.studentCheckInIpsPh') : t('system.rules.useLocalizedDefault')" />
               <el-time-select v-else-if="specs[key].kind === 'time'" v-model="(form as any)[key]" start="00:00" step="00:15" end="23:45" />
               <el-checkbox-group v-else-if="specs[key].kind === 'months'" v-model="(form as any)[key]" class="month-grid">
                 <el-checkbox-button v-for="month in months" :key="month" :value="month">{{ t('system.rules.month', { n: month }) }}</el-checkbox-button>
@@ -251,7 +279,11 @@ const version = useVersion()
               <div v-if="key === 'loginLockEnabled'" class="field-hint">{{ t('system.rules.loginLockEnabledHint') }}</div>
               <div v-if="key === 'vipRecordRequired'" class="field-hint">{{ t('system.rules.vipRecordRequiredHint') }}</div>
               <div v-if="key === 'classAutoExtendWeeks'" class="field-hint">{{ t('system.rules.classAutoExtendWeeksHint') }}</div>
+              <div v-if="key === 'teacherCheckIn'" class="field-hint">{{ t('system.rules.teacherCheckInHint') }}</div>
+              <div v-if="['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'alertEnabled', 'alertLowRate'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
+              <div v-if="key === 'makeupStatuses' || key === 'makeupDays'" class="field-hint">{{ t(`makeup.rules.${key}Hint`) }}</div>
               <div v-if="key === 'sessionRoomRequired'" class="field-hint">{{ t('system.rules.sessionRoomRequiredHint') }}</div>
+              <div v-if="key === 'academicEnabled' || key === 'academicCreditCap'" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
               <div v-if="group.name === 'numbering' && key === 'orderNoPrefix'" class="field-hint">{{ t('system.rules.numberingHint') }}</div>
             </div>
           </div>

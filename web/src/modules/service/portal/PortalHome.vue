@@ -12,6 +12,9 @@ import PortalSurface from './components/PortalSurface.vue'
 import HomeToday from './components/HomeToday.vue'
 import HomeGrade from './components/HomeGrade.vue'
 import HomeVip from './components/HomeVip.vue'
+import HomeDue from '@/modules/homework/portal/HomeDue.vue'
+import HomeMakeup from '@/modules/makeup/portal/HomeMakeup.vue'
+import SurveyList from '@/modules/survey/SurveyList.vue'
 
 const { t: tr } = useI18n()
 const auth = useAuth()
@@ -60,6 +63,9 @@ const sections = computed(() => homeSections())
       <div v-loading="loading" class="home-grid">
         <template v-for="key in sections" :key="key">
           <HomeToday v-if="key === 'today'" class="wide" />
+          <HomeDue v-else-if="key === 'homework'" class="half" />
+          <HomeMakeup v-else-if="key === 'makeup'" class="half" />
+          <SurveyList v-else-if="key === 'surveys'" class="half" home />
           <HomeGrade v-else-if="key === 'grade'" class="half" />
           <HomeVip v-else-if="key === 'vip'" class="half" />
         <section v-else-if="key === 'notices'" class="page-card wide">
@@ -68,7 +74,8 @@ const sections = computed(() => homeSections())
             <router-link to="/portal/notices">{{ tr('service.text.more') }}</router-link>
           </div>
           <router-link v-for="n in data?.notices" :key="n.id" :to="`/portal/notices/${n.id}`" class="list-link">
-            <el-tag v-if="n.pinned" size="small">{{ tr('service.text.pinned') }}</el-tag>
+            <el-tag v-if="n.pinned" size="small" style="margin-right: 6px">{{ tr('service.text.pinned') }}</el-tag>
+            <el-tag v-if="n.classGroup" size="small" type="info" effect="plain" style="margin-right: 6px">{{ n.classGroup.name }}</el-tag>
             {{ n.title }}
             <div class="meta">{{ fmtDateTime(n.publishedAt) }}</div>
           </router-link>

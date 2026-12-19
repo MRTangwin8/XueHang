@@ -1,0 +1,114 @@
+// ============================================================
+// 作业：老师在课次（班课 / VIP）或班课上布置，学生在学生端提交，老师批改返还
+//
+// - 发布时固化应交名单（AssignmentTarget），之后插班 / 退班不改历史统计；可单独免交或延期
+// - 每次提交（含退回后重交）都是一条新的 Submission（version 递增），最新一条为当前状态
+// - 作业相关文件存 uploads/hw/，按 HomeworkFile 逐个文件鉴权（不走「登录即可访问」的普通上传地址）
+// ============================================================
+
+model Assignment {
+  id            Int       @id @default(autoincrement())
+  campusId      Int
+  /// 布置时所在的课次（从课次布置时有值）；课次删除后置空，作业保留
+  sessionId     Int?
+  session       Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  classGroupId  Int?
+  vipPackageId  Int?
+  /// 负责批改的老师（默认课次的任课老师）
+  teacherId     Int?
+  title         String
+  body          String?
+  /// 附件 JSON：[{ url, name, size }]
+  attachments   String?
+  dueAt         DateTime
+  /// 截止后是否还能提交（标记为迟交）
+  allowLate     Boolean   @default(true)
+  /// 批改前是否可以修改已提交的内容（退回重交不受此限制）
+  allowResubmit Boolean   @default(true)
+  /// 提交方式：any 文字或文件 | text 只要文字 | file 只要文件
+  submitType    String    @default("any")
+  /// 满分；空 = 不打分，只写评语
+  maxScore      Int?
+  status        String    @default("DRAFT") /// DRAFT 草稿 | PUBLISHED 已发布 | CLOSED 已结束（不再接收提交）
+  publishedAt   DateTime?
+  /// 最近一次手动催交时间（限制频率）
+  remindedAt    DateTime?
+  /// 截止前自动提醒已发送
+  dueRemindedAt DateTime?
+  /// 成绩已转入「成绩管理」的考试
+  assessmentId  Int?
+  createdById   Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  targets     AssignmentTarget[]
+  submissions Submission[]
+
+  @@index([sessionId])
+  @@index([classGroupId])
+  @@index([teacherId])
+  @@index([status, dueAt])
+}
+
+/// 应交名单（发布时生成）
+model AssignmentTarget {
+  id           Int        @id @default(autoincrement())
+  assignmentId Int
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId    Int
+  student      Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// 免交（不计入应交人数）
+  exempt       Boolean    @default(false)
+  /// 个人截止时间（延期）；空 = 按作业的截止时间
+  dueAt        DateTime?
+  createdAt    DateTime   @default(now())
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId])
+}
+
+/// 一次提交（重交时新增一条，version 递增）
+model Submission {
+  id            Int        @id @default(autoincrement())
+  assignmentId  Int
+  assignment    Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId     Int
+  student       Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  version       Int        @default(1)
+  text          String?
+  /// 提交的文件 JSON：[{ url, name, size }]
+  files         String?
+  submittedAt   DateTime   @default(now())
+  late          Boolean    @default(false)
+  status        String     @default("SUBMITTED") /// SUBMITTED 待批改 | GRADED 已批改 | RETURNED 退回重交
+  score         Int?
+  feedback      String?
+  /// 老师返还的批改文件 JSON：[{ url, name, size }]
+  feedbackFiles String?
+  gradedById    Int?
+  gradedAt      DateTime?
+
+  @@unique([assignmentId, studentId, version])
+  @@index([studentId])
+  @@index([assignmentId, status])
+}
+
+/// 作业相关的上传文件（逐个文件鉴权用）
+model HomeworkFile {
+  id           Int      @id @default(autoincrement())
+  url          String   @unique
+  name         String
+  size         Int
+  /// 上传人：学生或教职工（二选一）
+  studentId    Int?
+  userId       Int?
+  /// 用途：ATTACHMENT 作业附件 | SUBMISSION 学生提交 | FEEDBACK 批改返还；空 = 已上传、还没用上
+  role         String?
+  assignmentId Int?
+  submissionId Int?
+  createdAt    DateTime @default(now())
+
+  @@index([assignmentId])
+  @@index([submissionId])
+}

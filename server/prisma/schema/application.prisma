@@ -1,0 +1,84 @@
+// ============================================================
+// 各种申请（通用审批流）：在学证明、成绩证明、休学 / 复学 / 退学、公欠、追试、地址变更等
+// 不受学期制总开关限制；附件和办理结果存 uploads/app/，逐个文件鉴权
+// ============================================================
+
+/// 申请类型（后台配置）
+model ApplicationType {
+  id          Int       @id @default(autoincrement())
+  /// 适用校区；空 = 全部校区
+  campusId    Int?
+  name        String
+  description String?
+  /// 表单字段 JSON（与学员档案自定义字段的定义格式相同）
+  fields      String    @default("[]")
+  /// 必须上传附件
+  needFile    Boolean   @default(false)
+  /// 审批流程：ONE 教务审批 | TWO 担当老师 → 教务（学员没有担当老师时直接到教务）
+  flow        String    @default("ONE")
+  /// 学生端可申请；预置类型默认停用
+  active      Boolean   @default(false)
+  /// 预置类型代码（如 ENROLLMENT_CERT）；自定义类型为空
+  preset      String?
+  sort        Int       @default(50)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  applications Application[]
+}
+
+/// 学生提交的申请
+model Application {
+  id           Int             @id @default(autoincrement())
+  typeId       Int
+  type         ApplicationType @relation(fields: [typeId], references: [id])
+  studentId    Int
+  student      Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  campusId     Int
+  /// 提交时冻结的类型定义 JSON：{ name, fields, needFile, flow }（之后改类型不影响已提交的申请）
+  typeSnapshot String
+  /// 表单内容 JSON
+  data         String
+  /// 附件 JSON：[{ name, url }]
+  files        String?
+  /// SUBMITTED 审批中 | RETURNED 退回补充 | APPROVED 已同意（办理中）| REJECTED 已驳回 | DONE 已办结 | CANCELLED 已撤回
+  status       String          @default("SUBMITTED")
+  /// 当前步骤：1 担当老师 | 2 教务
+  step         Int             @default(2)
+  /// 第 1 步的审批人（提交时按学员的担当老师确定并冻结）
+  approverId   Int?
+  /// 退回补充后重新提交会加 1
+  version      Int             @default(1)
+  resultNote   String?
+  /// 办理结果文件 JSON：[{ name, url }]（如证明书 PDF）
+  resultFiles  String?
+  submittedAt  DateTime        @default(now())
+  decidedAt    DateTime?
+  doneAt       DateTime?
+  updatedAt    DateTime        @updatedAt
+
+  logs ApplicationLog[]
+
+  @@index([studentId])
+  @@index([campusId, status])
+  @@index([approverId, status])
+}
+
+/// 申请的处理记录
+model ApplicationLog {
+  id            Int         @id @default(autoincrement())
+  applicationId Int
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// SUBMIT | RESUBMIT | APPROVE | REJECT | RETURN | DONE | CANCEL | COMMENT
+  action        String
+  step          Int?
+  note          String?
+  /// 退回补充前的表单内容和附件（保留旧版本）JSON
+  prevData      String?
+  byUserId      Int?
+  byStudent     Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+
+  @@index([applicationId])
+}

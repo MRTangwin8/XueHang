@@ -23,8 +23,12 @@ const search = ref(query.value)
 const loading = ref(false)
 const failed = ref(false)
 const total = ref(0)
-const notices = ref<Pick<Notice, 'id' | 'title' | 'pinned' | 'publishedAt' | 'audience'>[]>([])
+const notices = ref<Pick<Notice, 'id' | 'title' | 'pinned' | 'publishedAt' | 'audience' | 'classGroupId' | 'classGroup'>[]>([])
 const files = ref<SharedFile[]>([])
+const classGroupId = computed(() => {
+  const value = Number(route.query.classGroupId)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
 const downloading = ref<number | null>(null)
 let sequence = 0
 onBeforeUnmount(() => sequence++)
@@ -36,7 +40,8 @@ async function load() {
     const params = {
       q: query.value || undefined,
       page: page.value,
-      pageSize: 12
+      pageSize: 12,
+      ...(props.mode === 'notices' && classGroupId.value ? { classGroupId: classGroupId.value } : {}),
     }
     if (props.mode === 'notices') {
       const result = await portalApi.notices(params)
@@ -87,7 +92,7 @@ async function download(f: SharedFile) {
     downloading.value = null
   }
 }
-watch(() => [query.value, page.value, props.mode], () => {
+watch(() => [query.value, page.value, classGroupId.value, props.mode], () => {
   search.value = query.value
   void load()
 }, { immediate: true })
@@ -114,7 +119,8 @@ watch(() => [query.value, page.value, props.mode], () => {
       <template v-if="mode === 'notices'">
         <router-link v-for="n in notices" :key="n.id" :to="`/portal/notices/${n.id}`" class="list-link">
           <div>
-            <el-tag v-if="n.pinned" size="small">{{ tr('service.text.pinned') }}</el-tag>
+            <el-tag v-if="n.pinned" size="small" style="margin-right: 6px">{{ tr('service.text.pinned') }}</el-tag>
+            <el-tag v-if="n.classGroup" size="small" type="info" effect="plain" style="margin-right: 6px">{{ n.classGroup.name }}</el-tag>
             {{ n.title }}
           </div>
           <div class="meta">{{ fmtDateTime(n.publishedAt) }}</div>

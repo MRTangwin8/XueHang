@@ -8,10 +8,17 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DictTag from '@/components/DictTag.vue'
 import { useIsMobile } from '@/utils/format'
-import { fmtDateTime, fmtMonthDay } from '@/utils/time'
+import { dayjs, fmtDateTime, fmtMonthDay, fmtTime, toApi, tz } from '@/utils/time'
+import { useAuth } from '@/stores/auth'
+import { useDict } from '@/stores/dict'
 import { scheduleApi, type EditScope, type SessionDetail } from '../api'
+import { canCheckIn, canCheckOut } from '../utils-check'
 import { weekdayLabel, CONFIRMED_BY, KIND_LABEL, kindStyle, timeRange } from '../utils'
 import SessionDialog from './SessionDialog.vue'
+import SessionHomework from '@/modules/homework/components/SessionHomework.vue'
+import MakeupPanel from '@/modules/makeup/components/MakeupPanel.vue'
+import RollCallDialog from '@/modules/service/components/RollCallDialog.vue'
+import CheckinDialog from '@/modules/learning/components/CheckinDialog.vue'
 
 const { t } = useI18n()
 
@@ -93,6 +100,67 @@ async function doCancel() {
   }
 }
 
+// ---------------- 签到 / 签退 ----------------
+const auth = useAuth()
+const checkOn = computed(() => !!useDict().rules?.teacherCheckIn)
+const mine = computed(() => !!s.value && s.value.teacherId === auth.me?.id)
+const canFixCheck = computed(() => !!s.value?.canEdit && auth.can('schedule.edit') && s.value.status !== 'CANCELLED')
+const checkText = computed(() => {
+  const v = s.value
+  if (!v?.checkInAt) return ''
+  const mins = v.checkOutAt ? Math.round((new Date(v.checkOutAt).getTime() - new Date(v.checkInAt).getTime()) / 60_000) : 0
+  return `${fmtTime(v.checkInAt)} – ${v.checkOutAt ? fmtTime(v.checkOutAt) : t('schedule.check.notOut')}${mins ? `（${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}m）` : ''}`
+})
+async function doCheck(kind: 'in' | 'out') {
+  if (!s.value) return
+  busy.value = true
+  try {
+    if (kind === 'in') await scheduleApi.checkIn(s.value.id)
+    else await scheduleApi.checkOut(s.value.id)
+    ElMessage.success(kind === 'in' ? t('schedule.check.inDone') : t('schedule.check.outDone'))
+    await changed()
+  } finally {
+    busy.value = false
+  }
+}
+// ---------------- 班课：学生自助签到 / 点名 ----------------
+const canAttend = computed(() => {
+  const v = s.value
+  return !!v && v.kind === 'CLASS' && !!v.classGroup && v.status !== 'CANCELLED' && auth.can('attendance.manage') && (mine.value || auth.can('schedule.edit'))
+})
+const inCheckinWindow = computed(() => {
+  const v = s.value
+  if (!v) return false
+  const now = Date.now()
+  return now >= new Date(v.startAt).getTime() - 30 * 60_000 && now <= new Date(v.endAt).getTime() + 15 * 60_000
+})
+const studentCheckOn = computed(() => !!useDict().rules?.studentCheckIn)
+const checkinOpen = ref(false)
+const rollCallId = ref<number | null>(null)
+
+const fixOpen = ref(false)
+const fix = reactive({ date: '', in: '', out: '' })
+function openFix() {
+  const v = s.value!
+  Object.assign(fix, { date: tz(v.checkInAt ?? v.startAt).format('YYYY-MM-DD'), in: v.checkInAt ? fmtTime(v.checkInAt) : fmtTime(v.startAt), out: v.checkOutAt ? fmtTime(v.checkOutAt) : fmtTime(v.endAt) })
+  fixOpen.value = true
+}
+async function saveFix(clear = false) {
+  if (!s.value) return
+  let inAt: string | null = null
+  let outAt: string | null = null
+  if (!clear) {
+    if (!fix.in) return ElMessage.warning(t('schedule.check.needIn'))
+    inAt = toApi(fix.date, fix.in)
+    // 签退时刻早于签到：视为第二天
+    outAt = fix.out ? toApi(fix.out <= fix.in ? dayjs(fix.date).add(1, 'day').format('YYYY-MM-DD') : fix.date, fix.out) : null
+  }
+  await scheduleApi.setCheck(s.value.id, { checkInAt: inAt, checkOutAt: outAt })
+  ElMessage.success(t('common.saved'))
+  fixOpen.value = false
+  await changed()
+}
+
 async function saveRecord() {
   if (!s.value) return
   if (!rec.content.trim()) return ElMessage.warning(t('schedule.pleaseEnterTheLessonContent'))
@@ -134,6 +202,19 @@ async function saveRecord() {
           }}</el-button>
         </div>
 
+        <!-- 老师本人签到 / 签退 -->
+        <div v-if="checkOn && mine && (canCheckIn(s) || canCheckOut(s))" class="check-bar">
+          <el-button v-if="canCheckIn(s)" type="success" icon="Clock" :loading="busy" @click="doCheck('in')">{{ t('schedule.check.in') }}</el-button>
+          <el-button v-else type="warning" icon="Clock" :loading="busy" @click="doCheck('out')">{{ t('schedule.check.out') }}</el-button>
+          <span class="muted">{{ canCheckIn(s) ? t('schedule.check.inHint') : t('schedule.check.outHint') }}</span>
+        </div>
+
+        <!-- 班课：学生自助签到、点名 -->
+        <div v-if="canAttend && (inCheckinWindow || started)" class="check-bar">
+          <el-button v-if="studentCheckOn && inCheckinWindow" type="primary" icon="Iphone" @click="checkinOpen = true">{{ t('learning.checkin.button') }}</el-button>
+          <el-button icon="Finished" @click="rollCallId = s.id">{{ t('service.text.takeAttendance') }}</el-button>
+        </div>
+
         <el-descriptions :column="1" size="small" class="desc">
           <el-descriptions-item :label="t('common.campus')">{{ s.campus.name }}</el-descriptions-item>
           <el-descriptions-item :label="t('schedule.room')">{{ s.room?.name ?? '—' }}</el-descriptions-item>
@@ -155,6 +236,10 @@ async function saveRecord() {
           }} · {{
             CONFIRMED_BY[s.confirmedBy ?? ''] ?? s.confirmedBy
           }}</el-descriptions-item>
+          <el-descriptions-item v-if="s.checkInAt || (checkOn && canFixCheck && s.status !== 'SCHEDULED') || (canFixCheck && s.checkInAt)" :label="t('schedule.check.label')">
+            {{ checkText || t('schedule.check.none') }}
+            <el-button v-if="canFixCheck" link type="primary" size="small" class="fix-btn" @click="openFix">{{ s.checkInAt ? t('common.edit') : t('schedule.check.add') }}</el-button>
+          </el-descriptions-item>
           <el-descriptions-item v-if="s.note" :label="t('common.remark')"><span class="pre">{{ s.note }}</span></el-descriptions-item>
         </el-descriptions>
 
@@ -211,10 +296,28 @@ async function saveRecord() {
           </template>
           <el-empty v-else :description="t('schedule.noLessonRecord')" :image-size="60" />
         </div>
+        <MakeupPanel v-if="s.kind === 'CLASS' && s.status !== 'CANCELLED'" :session-id="s.id" />
+        <SessionHomework v-if="s.kind !== 'OTHER' && auth.can(['homework.own', 'homework.manage'])" :session-id="s.id" :start-at="s.startAt" />
       </template>
     </div>
 
     <SessionDialog v-model="editVisible" :session="s" @saved="changed" />
+
+    <el-dialog v-model="fixOpen" :title="t('schedule.check.fixTitle')" width="min(400px, 94%)" append-to-body>
+      <el-form label-position="top">
+        <el-form-item :label="t('schedule.check.date')"><el-date-picker v-model="fix.date" type="date" value-format="YYYY-MM-DD" :clearable="false" /></el-form-item>
+        <div class="fix-row">
+          <el-form-item :label="t('schedule.check.inTime')"><el-time-picker v-model="fix.in" format="HH:mm" value-format="HH:mm" /></el-form-item>
+          <el-form-item :label="t('schedule.check.outTime')"><el-time-picker v-model="fix.out" format="HH:mm" value-format="HH:mm" /></el-form-item>
+        </div>
+        <div class="muted">{{ t('schedule.check.fixHint') }}</div>
+      </el-form>
+      <template #footer>
+        <el-button v-if="s?.checkInAt" type="danger" plain @click="saveFix(true)">{{ t('schedule.check.clear') }}</el-button>
+        <el-button @click="fixOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="saveFix()">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="cancelVisible"
@@ -252,6 +355,8 @@ async function saveRecord() {
       </template>
     </el-dialog>
   </el-drawer>
+  <CheckinDialog v-model="checkinOpen" :session-id="s?.id ?? null" @review="rollCallId = s?.id ?? null" />
+  <RollCallDialog :session-id="rollCallId" @close="rollCallId = null" @saved="changed" />
 </template>
 
 <style scoped>
@@ -283,6 +388,10 @@ async function saveRecord() {
 .rec-block label { font-size: 12px; color: var(--xh-text-2); }
 .rec-block p { margin-top: 2px; line-height: 1.6; }
 .rec-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.check-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--xh-border); }
+.fix-btn { margin-left: 6px; }
+.fix-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fix-row .el-date-editor { width: 100%; }
 @media (max-width: 767px) {
   .hero { margin: -20px -20px 0; padding-left: 16px; padding-right: 16px; }
   .actions .el-button { flex: 1 1 calc(50% - 4px); }

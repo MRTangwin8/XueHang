@@ -1,4 +1,6 @@
 import { cleanCustomFields, parseCustomFields, parseScores } from '../../lib/educonfig'
+import { RULES } from '../../dict'
+import { alertStudentWhere } from '../learning/service'
 import type { FastifyInstance } from 'fastify'
 import { generatePassword, hashPassword } from '../../lib/password'
 import { z } from 'zod'
@@ -6,7 +8,7 @@ import { Prisma } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zId } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
-import { assertCampus, invalidatePrincipal, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
+import { assertCampus, inCampus, invalidatePrincipal, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
 import { canEditCustomer, canViewCustomer } from '../crm/util'
 import { audit } from '../../lib/audit'
 import { DICTS } from '../../dict'
@@ -166,9 +168,18 @@ export default async function (app: FastifyInstance) {
       )
 
     const showMoney = scope !== 'teacher' && (hasPerm(me, 'order.view') || hasPerm(me, 'order.all'))
+    // 学员预警标记：只给能看学习概况的范围（担当 / 签约老师、数据范围内的教务），销售视角不显示
+    const alertMap = new Map<number, string[]>()
+    if (RULES.alertEnabled && scope !== 'sales' && rows.length) {
+      const aw = alertStudentWhere(me)
+      if (aw) {
+        const alerts = await prisma.studentAlert.findMany({ where: { resolvedAt: null, studentId: { in: rows.map((r) => r.id) }, student: aw }, select: { studentId: true, kind: true } })
+        for (const a of alerts) (alertMap.get(a.studentId) ?? alertMap.set(a.studentId, []).get(a.studentId)!).push(a.kind)
+      }
+    }
     const items = rows.map(({ orders, ...s }) => {
       const o = orders[0]
-      const base = { ...s, packageName: o?.package?.name ?? null, packageId: o?.package?.id ?? null, classMode: o?.classMode ?? null }
+      const base = { ...s, packageName: o?.package?.name ?? null, packageId: o?.package?.id ?? null, classMode: o?.classMode ?? null, alerts: alertMap.get(s.id) ?? [] }
       if (!showMoney || !o) return base
       return {
         ...base,
@@ -249,8 +260,10 @@ export default async function (app: FastifyInstance) {
       { total: 0, used: 0, pending: 0 },
     )
     const { portalPasswordHash: _pw, orders: latest, classLinks, ...rest } = s
+    const canReadVisa = !s.deletedAt && inCampus(me, s.campusId) && (hasPerm(me, 'residence.view') || hasPerm(me, 'residence.manage'))
     return {
       ...rest,
+      ...(RULES.residenceEnabled ? { visaStatus: canReadVisa ? (await prisma.residenceInfo.findUnique({ where: { studentId: id }, select: { status: true } }))?.status ?? null : undefined } : {}),
       exams: rest.exams.map((e) => ({ ...e, scores: parseScores(e.scores) })),
       customFields: parseCustomFields(rest.customFields),
       hasPortalPassword: !!_pw,
@@ -359,9 +372,12 @@ export default async function (app: FastifyInstance) {
     const s = await loadStudentOr404(id)
     assertCanView(me, s)
     const leaving = body.status === 'LEFT' || body.status === 'GRADUATED'
-    await prisma.student.update({
-      where: { id },
-      data: { status: body.status, leftAt: leaving ? (body.leftAt ?? new Date()) : null },
+    await prisma.$transaction(async tx => {
+      await tx.student.update({
+        where: { id },
+        data: { status: body.status, leftAt: leaving ? (body.leftAt ?? new Date()) : null },
+      })
+      if (leaving) await tx.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } })
     })
     await audit(req, 'status', 'Student', id, { from: s.status, to: body.status })
     return { ok: true }
@@ -373,7 +389,10 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const s = await loadStudentOr404(id)
     if (!studentAccess(me, s).byAll) throw forbidden('无权删除该学员')
-    await prisma.student.update({ where: { id }, data: { deletedAt: new Date() } })
+    await prisma.$transaction([
+      prisma.student.update({ where: { id }, data: { deletedAt: new Date() } }),
+      prisma.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ])
     await audit(req, 'delete', 'Student', id, { name: s.name, studentNo: s.studentNo })
     return { ok: true }
   })

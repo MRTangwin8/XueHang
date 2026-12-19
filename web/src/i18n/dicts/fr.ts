@@ -1,4 +1,6 @@
 export default {
+  guardianRelations: {"FATHER":"Père","MOTHER":"Mère","OTHER":"Autre"},
+  residenceStatuses: {"留学":"Étudiant","家族滞在":"Séjour familial","定住者":"Résident de longue durée","永住者":"Résident permanent","日本人の配偶者等":"Conjoint ou enfant de Japonais","その他":"Autre"},
   "genders": {
     "M": "Homme",
     "F": "Femme"
@@ -275,6 +277,7 @@ export default {
   },
   "wageCategories": {
     "授课": "Enseignement",
+    "交通费": "Transport",
     "办公": "Travail administratif",
     "面谈": "Entretien de conseil",
     "文书": "Dossiers de candidature",

@@ -12,6 +12,7 @@ import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
+import BatchImport from '@/components/BatchImport.vue'
 import { useAuth } from '@/stores/auth'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
 import { fmtDate, fmtDateTime, tz } from '@/utils/time'
@@ -281,6 +282,7 @@ const emptyText = computed(() => (f.deleted ? t('crm.messages.theRecycleBinIsEmp
             t('crm.messages.bulkAssign', { v1: selected.length ? `（${selected.length}）` : '' })
         }}
         </el-button>
+        <BatchImport v-if="isMine && canCreate" kind="customers" @done="load" />
         <el-button v-if="canCreate && !f.deleted" type="primary" icon="Plus" @click="formOpen = true">{{ t('crm.messages.newCustomer') }}</el-button>
       </div>
 

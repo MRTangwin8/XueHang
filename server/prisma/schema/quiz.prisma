@@ -1,0 +1,204 @@
+// ============================================================
+// 题库与在线测验
+//   Question / QuestionGroup：题库（题目与阅读 / 听力共用材料）
+//   Paper / PaperItem / PaperTarget：测验（组卷、指派给班级 / 学员、对外公开链接）
+//   QuizAttempt / QuizAttemptItem：作答。开始作答时把每道题当时的内容存成快照，
+//   之后修改题目不会影响已有的作答和统计。判分只在服务端进行。
+// ============================================================
+
+/// 题目
+model Question {
+  id          Int            @id @default(autoincrement())
+  type        String /// single 单选 | multi 多选 | judge 判断 | order 排序 | fill 填空 | essay 主观题（人工批改）
+  stem        String /// 题干：纯文本，允许 <u> <b> 和换行
+  options     String? /// JSON：[{ id, text }]（填空题为空）
+  answer      String /// JSON：选项 id 数组（排序题为正确顺序）；填空题为可接受答案数组；主观题为参考答案（可空数组）
+  explanation String?
+  subject     String? /// 科目，如 EJU日语 / JLPT
+  level       String? /// 等级 / 难度档，如 N1
+  tags        String? /// 其他标签，逗号分隔（如 文法, 敬語）
+  difficulty  Int            @default(3) /// 1–5
+  groupId     Int?
+  group       QuestionGroup? @relation(fields: [groupId], references: [id])
+  imageUrl    String?
+  audioUrl    String?
+  source      String? /// 出处，如「JLPT N1 2010年7月 問題1 第1题」
+  /// 开放给学生端「自由练习」抽题（默认不开放，避免考试题提前泄露）
+  practiceOpen Boolean @default(false)
+  createdById Int?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+
+  paperItems PaperItem[]
+
+  @@index([subject, level])
+  @@index([groupId])
+}
+
+/// 共用材料：阅读文章 / 听力音频，多道题共用
+model QuestionGroup {
+  id          Int        @id @default(autoincrement())
+  title       String
+  content     String? /// 文章正文（允许 <u> <b> 和换行）
+  imageUrl    String?
+  audioUrl    String?
+  subject     String?
+  level       String?
+  createdById Int?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+  questions   Question[]
+}
+
+/// 测验（试卷）
+model Paper {
+  id               Int       @id @default(autoincrement())
+  title            String
+  description      String?
+  campusId         Int? /// 所属校区（数据范围）；空 = 全部校区
+  status           String    @default("DRAFT") /// DRAFT 草稿 | PUBLISHED 已发布 | CLOSED 已结束
+  timeLimitMin     Int? /// 限时（分钟）；空 = 不限时
+  maxAttempts      Int       @default(1) /// 内部学员可作答次数；0 = 不限
+  openAt           DateTime?
+  closeAt          DateTime?
+  shuffleQuestions Boolean   @default(false) /// 打乱题目顺序（共用材料的题目整体移动）
+  shuffleOptions   Boolean   @default(false)
+  showAnswers      String    @default("submit") /// submit 交卷后 | close 截止后 | never 不公布（只显示得分）
+  passScore        Int?
+  assignAll        Boolean   @default(false) /// 指派给（所属校区的）全部在籍学员
+  publicEnabled    Boolean   @default(false) /// 开放公开链接（不登录即可作答）
+  publicToken      String?   @unique
+  publicContact    String    @default("optional") /// 公开作答时联系方式：none 不收集 | optional 选填 | required 必填
+  publicConsent    String? /// 收集个人信息时显示的说明（空 = 默认文案）
+  /// 公开作答者留了联系方式时自动登记为 CRM 客户线索（按联系方式去重）
+  publicToLead     Boolean   @default(false)
+  /// 随机抽题规则（JSON）：[{ subject, level, tag, type, count, points }]，与固定题目一起组成试卷
+  drawRules        String?
+  /// 每段音频最多播放次数；空 = 不限
+  audioPlays       Int?
+  /// 已转入「成绩管理」的考试 id（按校区可能有多个，逗号分隔）
+  assessmentIds    String?
+  /// 练习模式（即时反馈）：学生逐题核对，核对后锁题。强制交卷后公布、不能开公开链接、不能转入成绩、不计入成绩册
+  practiceMode     Boolean   @default(false)
+  createdById      Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  items    PaperItem[]
+  targets  PaperTarget[]
+  attempts  QuizAttempt[]
+  overrides QuizOverride[]
+
+  @@index([status])
+}
+
+model PaperItem {
+  id         Int      @id @default(autoincrement())
+  paperId    Int
+  paper      Paper    @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  questionId Int
+  question   Question @relation(fields: [questionId], references: [id])
+  sort       Int      @default(0)
+  points     Int      @default(1)
+
+  @@unique([paperId, questionId])
+}
+
+/// 测验指派对象：班课或单个学员
+model PaperTarget {
+  id           Int   @id @default(autoincrement())
+  paperId      Int
+  paper        Paper @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  classGroupId Int?
+  studentId    Int?
+
+  @@index([paperId])
+  @@index([classGroupId])
+  @@index([studentId])
+}
+
+/// 一次作答（内部学员或公开链接的访客）
+model QuizAttempt {
+  id           Int               @id @default(autoincrement())
+  /// PAPER 测验 | PRACTICE 自由练习 | REVIEW 错题重练（练习类没有测验，paperId 为空）
+  kind         String            @default("PAPER")
+  paperId      Int?
+  paper        Paper?            @relation(fields: [paperId], references: [id])
+  /// 练习的名称（测验作答用测验名称）
+  title        String?
+  studentId    Int?
+  student      Student?          @relation(fields: [studentId], references: [id])
+  guestName    String?
+  guestContact String?
+  /// 公开作答的访问凭证（只存 SHA-256；原文只在开始作答时返回给浏览器一次）
+  accessHash   String?           @unique
+  status       String            @default("IN_PROGRESS") /// IN_PROGRESS | SUBMITTED
+  startedAt    DateTime          @default(now())
+  deadlineAt   DateTime?
+  submittedAt  DateTime?
+  score        Int               @default(0)
+  maxScore     Int               @default(0)
+  correctCount Int               @default(0)
+  total        Int               @default(0)
+  /// 有主观题尚未批改
+  needsGrading Boolean           @default(false)
+  /// 逐题核对（开始作答时从测验的练习模式或自由练习的选择复制，之后不变）
+  instantFeedback Boolean        @default(false)
+  /// 音频已播放次数 JSON：{ 题目或材料: 次数 }
+  audioPlays   String?
+  /// 公开作答转成的 CRM 客户
+  customerId   Int?
+  ip           String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  items        QuizAttemptItem[]
+
+  @@index([paperId, studentId])
+  @@index([studentId, kind])
+  @@index([status, deadlineAt])
+}
+
+/// 作答明细：每题一行，snapshot 为开始作答时的题目内容
+model QuizAttemptItem {
+  id         Int         @id @default(autoincrement())
+  attemptId  Int
+  attempt    QuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId Int
+  sort       Int
+  points     Int
+  snapshot   String /// JSON：{ type, stem, options, answer, explanation, imageUrl, audioUrl, group }
+  answer     String? /// JSON：学生的作答
+  correct    Boolean?
+  score      Int         @default(0)
+  answeredAt DateTime?
+  /// 即时反馈：核对时间。非空 = 已锁定，之后保存 / 交卷都不能改这一题
+  checkedAt  DateTime?
+  /// 主观题批改
+  gradedAt   DateTime?
+  gradedById Int?
+  feedback   String?
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+}
+
+/// 个别学员的测验特殊安排（第三版四期）：延长截止、增加作答次数、限时测验加时
+model QuizOverride {
+  id            Int       @id @default(autoincrement())
+  paperId       Int
+  paper         Paper     @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  studentId     Int
+  student       Student   @relation(fields: [studentId], references: [id])
+  closeAt       DateTime? /// 个人截止时间；空 = 按测验的截止时间
+  extraAttempts Int       @default(0) /// 在测验的作答次数之外再加几次（测验不限次数时无意义）
+  extraMinutes  Int       @default(0) /// 限时测验额外加几分钟
+  note          String? /// 原因（如：病假补考、合理照顾）
+  createdById   Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([paperId, studentId])
+}

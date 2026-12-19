@@ -1,0 +1,42 @@
+model GuardianContact {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  slot Int
+  name String
+  relation String
+  email String
+  language String
+  monthly Boolean @default(true)
+  low Boolean @default(false)
+  expiry Boolean @default(false)
+  status String @default("ACTIVE")
+  createdById Int
+  createdAt DateTime @default(now())
+  links GuardianLink[]
+  @@unique([studentId, slot])
+  @@unique([studentId, email])
+}
+
+model GuardianLink {
+  id Int @id @default(autoincrement())
+  contactId Int
+  contact GuardianContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tokenHash String @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  lastViewedAt DateTime?
+  viewCount Int @default(0)
+  createdAt DateTime @default(now())
+  month String?
+  @@unique([contactId, month])
+}
+
+model PrivacySetting {
+  studentId Int @id
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  attendance Boolean @default(true)
+  grades Boolean @default(true)
+  reports Boolean @default(true)
+  residence Boolean @default(true)
+}

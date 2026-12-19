@@ -56,6 +56,7 @@ export default {
     "crm": "顧客管理",
     "students": "学生管理",
     "schedule": "教務管理",
+    "academic": "学期・履修",
     "service": "学習サポート",
     "hr": "人事管理",
     "system": "システム設定"

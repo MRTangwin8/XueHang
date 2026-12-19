@@ -294,7 +294,7 @@ onMounted(async () => {
         <div class="page-card">
           <h3 class="page-title">{{ tr('service.text.byStudent') }}</h3>
           <el-alert type="info" :closable="false" show-icon class="formula">
-            {{ tr('service.text.attendanceRateSessionsAttendedTotalSessions100AttendedSessions') }}
+            {{ tr('service.text.attendanceFormula') }}
           </el-alert>
           <el-table :data="stats?.students ?? []" size="small">
             <el-table-column :label="tr('auth.studentNo')" prop="studentNo" width="110" />

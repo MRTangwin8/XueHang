@@ -7,6 +7,7 @@ import { parse, zId, zIdParam } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, hasPerm, perm, staff, type StaffPrincipal } from '../../plugins/auth'
 import { audit } from '../../lib/audit'
+import { syncWageLater } from '../service/wage-rules'
 import { RULES } from '../../dict'
 import {
   adjustHours, assertRange, campusTz, canEditSession, cancelSession, confirmSession, durationHours, expandDates,
@@ -453,6 +454,8 @@ export default async function (app: FastifyInstance) {
     })
     const { scope: _s, force: _f, ...detail } = b
     await audit(req, 'update', 'Session', id, { scope: b.scope, ...detail, updated: result.updated, forced: result.forced || undefined })
+    // 已确认课次修正了 VIP 课时：自动生成的工资跟着重算
+    if (result.hoursDelta) syncWageLater([id], app.log)
     return result
   })
 
@@ -489,6 +492,8 @@ export default async function (app: FastifyInstance) {
       return { cancelled: ids.length, skipped: all.length - ids.length, ids, confirmed: false, hours: round2(hours) }
     })
     await audit(req, result.confirmed ? 'deleteConfirmed' : 'cancel', 'Session', id, { scope: b.scope, reason: b.reason, cancelled: result.cancelled, ids: result.ids, releasedHours: result.hours })
+    // 删除已确认的课次：作废 / 冲回自动生成的工资
+    if (result.confirmed) syncWageLater(result.ids, app.log)
     return { cancelled: result.cancelled, skipped: result.skipped, releasedHours: result.hours }
   })
 
@@ -506,6 +511,63 @@ export default async function (app: FastifyInstance) {
       if (!(await confirmSession(tx, id, 'STAFF'))) throw conflict('课次状态已变化，请刷新后重试')
     })
     await audit(req, 'confirm', 'Session', id)
+    syncWageLater([id], app.log)
+    return { ok: true }
+  })
+
+  // ======================= 签到 / 签退（工资可按实际授课时长计算） =======================
+  /** 老师本人：上课前 1 小时起可签到，下课后 6 小时内可签退 */
+  app.post('/sessions/:id/check-in', { preHandler: viewPerm }, async (req) => {
+    const me = staff(req)
+    const { id } = parse(zIdParam, req.params)
+    const s = await prisma.session.findUnique({ where: { id } })
+    if (!s) throw notFound('课次不存在')
+    if (!RULES.teacherCheckIn) throw forbidden('未开启老师签到签退（业务规则）')
+    if (s.teacherId !== me.id) throw forbidden('只能为自己的课签到')
+    if (s.status === 'CANCELLED') throw badRequest('课次已取消')
+    if (s.checkInAt) throw badRequest('已经签到过了')
+    const now = new Date()
+    if (now.getTime() < s.startAt.getTime() - 60 * 60_000) throw badRequest('上课前 1 小时内才能签到')
+    if (now > s.endAt) throw badRequest('课程已结束，不能再签到；如需补登请联系教务')
+    const r = await prisma.session.updateMany({ where: { id, checkInAt: null }, data: { checkInAt: now } })
+    if (!r.count) throw conflict('已经签到过了')
+    await audit(req, 'checkIn', 'Session', id)
+    syncWageLater([id], app.log)
+    return { checkInAt: now }
+  })
+  app.post('/sessions/:id/check-out', { preHandler: viewPerm }, async (req) => {
+    const me = staff(req)
+    const { id } = parse(zIdParam, req.params)
+    const s = await prisma.session.findUnique({ where: { id } })
+    if (!s) throw notFound('课次不存在')
+    if (!RULES.teacherCheckIn) throw forbidden('未开启老师签到签退（业务规则）')
+    if (s.teacherId !== me.id) throw forbidden('只能为自己的课签退')
+    if (s.status === 'CANCELLED') throw badRequest('课次已取消')
+    if (!s.checkInAt) throw badRequest('还没有签到')
+    if (s.checkOutAt) throw badRequest('已经签退过了')
+    const now = new Date()
+    if (now.getTime() > s.endAt.getTime() + 6 * 3_600_000) throw badRequest('已超过签退时间（下课后 6 小时内）；如需补登请联系教务')
+    const r = await prisma.session.updateMany({ where: { id, checkOutAt: null }, data: { checkOutAt: now } })
+    if (!r.count) throw conflict('已经签退过了')
+    await audit(req, 'checkOut', 'Session', id)
+    syncWageLater([id], app.log)
+    return { checkOutAt: now }
+  })
+  /** 教务补登 / 修改签到签退时间（需要排课编辑权限，老师本人不能改） */
+  app.put('/sessions/:id/check', { preHandler: perm('schedule.edit') }, async (req) => {
+    const me = staff(req)
+    const { id } = parse(zIdParam, req.params)
+    const b = parse(z.object({ checkInAt: z.coerce.date().nullable(), checkOutAt: z.coerce.date().nullable() }), req.body)
+    const s = await prisma.session.findUnique({ where: { id } })
+    if (!s) throw notFound('课次不存在')
+    if (!canEditSession(me, s)) throw forbidden()
+    if (b.checkOutAt && !b.checkInAt) throw badRequest('请先填写签到时间')
+    if (b.checkInAt && b.checkOutAt && b.checkOutAt <= b.checkInAt) throw badRequest('签退时间必须晚于签到时间')
+    if (b.checkInAt && b.checkOutAt && b.checkOutAt.getTime() - b.checkInAt.getTime() > 16 * 3_600_000) throw badRequest('签到签退相差不能超过 16 小时')
+    if (b.checkInAt && Math.abs(b.checkInAt.getTime() - s.startAt.getTime()) > 12 * 3_600_000) throw badRequest('签到时间与上课时间相差太远，请检查日期')
+    await prisma.session.update({ where: { id }, data: { checkInAt: b.checkInAt, checkOutAt: b.checkOutAt } })
+    await audit(req, 'check', 'Session', id, { checkInAt: b.checkInAt, checkOutAt: b.checkOutAt })
+    syncWageLater([id], app.log)
     return { ok: true }
   })
 

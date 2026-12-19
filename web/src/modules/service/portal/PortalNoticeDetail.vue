@@ -49,7 +49,8 @@ watch(() => route.params.id, load, { immediate: true })
       </div>
       <article v-loading="loading" class="page-card detail">
         <template v-if="notice">
-          <el-tag v-if="notice.pinned">{{ tr('service.text.pinnedNotice') }}</el-tag>
+          <el-tag v-if="notice.pinned" style="margin-right: 6px">{{ tr('service.text.pinnedNotice') }}</el-tag>
+          <el-tag v-if="notice.classGroup" type="info">{{ notice.classGroup.name }}</el-tag>
           <h1>{{ notice.title }}</h1>
           <p class="meta">
             {{ fmtDateTime(notice.publishedAt) }}

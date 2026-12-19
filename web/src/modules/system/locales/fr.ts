@@ -191,6 +191,8 @@ export default {
       providers: { gmail: "Gmail", outlook: "Outlook", qq: "QQ Mail", "163": "163 Mail", yahooJapan: "Yahoo! JAPAN", custom: "Personnalisé" },
     },
     rules: {
+      academicEnabledHint: "Pour les écoles professionnelles, les prépas et les petits établissements : périodes, créneaux, catalogue, cours, horaires, inscriptions, notes et relevés. Désactivé par défaut. La désactivation masque les menus et les pages étudiantes et arrête les API et tâches sans effacer les données.",
+      academicCreditCapHint: "Crédits maximum par période. 0 : sans limite. Le plafond de la période prévaut.",
       confirmTitle: "Confirm", immediateHint: "Saved business rules and dropdown options take effect immediately.", newLoginHint: "Login security changes apply to new sign-ins.",
       saved: "Business rules saved", resetDone: "Defaults restored", resetAll: "Restore all defaults", resetAllConfirm: "Restore all business rules to defaults?",
       resetDictConfirm: "Restore this dropdown to defaults?", boardRangeError: "The board end time must be later than the start time", duplicateValue: "This option already exists",
@@ -205,10 +207,30 @@ export default {
       currencyPh: "Choisir ou saisir, ex. HKD",
       currencyHint: "Yen, yuan, ou tout autre texte (ex. HKD). Exemple : {sample}",
       readOnlyScheduleHint: "Activé, les comptes en lecture seule peuvent créer, modifier et annuler des cours pour tester la planification sur un site de démonstration ; le reste reste en lecture seule. À désactiver en production.", versionLabel: "Version actuelle", vipRecordRequiredHint: "Si activé, une séance VIP ne peut être confirmée qu’après la saisie du compte rendu par l’enseignant : la confirmation par le personnel ou l’élève est bloquée et les séances sans compte rendu ne sont pas confirmées automatiquement ; les heures restent en attente.", loginLockEnabledHint: "Activé par défaut. Si désactivé, les échecs de connexion ne sont plus limités et les comptes ou IP verrouillés sont libérés immédiatement — utile pour un déverrouillage temporaire. Aucune protection contre la force brute pendant ce temps : réactivez-le ensuite. La durée se règle avec les « minutes de verrouillage » ci-dessous.", portalModulesHint: "Les fonctions décochées disparaissent du menu et de l’accueil élève, et leurs API refusent l’accès. Accueil, annonces et documents restent toujours disponibles.", portalHomeSectionsHint: "Cochez les sections à afficher et réordonnez-les avec les flèches. Une section est aussi masquée si sa fonction est désactivée.", portalWelcomeTitleHint: "Vide = texte par défaut. {name} représente le nom de l’élève, p. ex. « Bon retour, {name} ».", portalWelcomeTextHint: "Vide = texte par défaut. {name} représente le nom de l’élève ; les retours à la ligne sont conservés (rappels, coordonnées…).", printFileTypesHint: "Les pages PDF sont détectées automatiquement et les images (JPG / PNG) comptent pour 1 page ; pour Word / Excel / PowerPoint, l’élève saisit le nombre de pages.", timetableExportTitleHint: "Vide = « Emploi du temps de {name} ». Variables : {name} nom de l’élève, {studentNo} numéro, {from} / {to} période, {site} nom de l’établissement.", timetableExportFooterHint: "Affiché en bas à gauche de l’image (consignes, téléphone…). Vide = masqué. Mêmes variables.", sessionRoomRequiredHint: "Activé par défaut. Si désactivé, une séance peut être créée ou modifiée sans salle (cours en ligne, sortie) ; ces séances ne sont pas contrôlées pour les conflits de salle.", classAutoExtendWeeksHint: "0 = désactivé. Sinon, toutes les 30 minutes, le système suit le rythme des quatre dernières semaines de chaque classe active (jour, heure, salle, enseignant) et ajoute des séances jusqu’à N semaines. Les créneaux en conflit sont ignorés ; les classes terminées et les cours VIP ne sont pas prolongés.",
+    teacherCheckInHint: "Les enseignants peuvent pointer dans « Mon planning » pour leurs cours, dès 1 heure avant le début et jusqu’à 6 heures après la fin pour le départ. Le personnel peut ajouter ou modifier les pointages dans le détail du cours. Les règles de rémunération permettent d’utiliser la durée réelle du cours.",
+      studentCheckInHint: "Les enseignants peuvent ouvrir l’enregistrement pour un cours collectif. Un code à 4 chiffres et un QR code s’affichent et changent toutes les 30 secondes. Les élèves saisissent le code dans l’espace élève ou scannent le QR code. Les présences sont inscrites sur la feuille d’appel. Les corrections des enseignants sont conservées dans l’historique. Ouverture possible de 30 min avant le début à 15 min après la fin du cours, pour 5 min renouvelables.",
+      studentCheckInLateMinutesHint: "Avec 0, tout enregistrement après le début du cours compte comme retard. Avant le cours, il compte toujours comme présence.",
+      studentCheckInIpsHint: "Laissez vide pour ne pas limiter. Séparez les adresses par des virgules ou des espaces. Plages IP (ex. : 203.0.113.0/24) et IPv6 acceptés. Avec un proxy inverse comme Nginx, configurez TRUST_PROXY=1 sur le serveur pour obtenir l’IP réelle de l’élève.",
+      studentCheckInIpsPh: "Ex. : 203.0.113.10, 198.51.100.0/24",
+      noIpLimit: "Sans restriction",
+      alertEnabledHint: "Vérification toutes les heures et dès qu’un appel, une présence ou un devoir rendu est enregistré. L’enseignant référent est averti des absences consécutives, devoirs en retard et faibles taux de présence, au plus une fois par élève et par jour. Dans Espace enseignant → Alertes élèves, marquez une alerte comme prise en compte pour suspendre les rappels pendant 7 jours. La désactivation efface toutes les alertes.",
+      alertLowRateHint: "Saisissez 0 pour désactiver les alertes de faible présence. Seules les séances avec appel comptent. Les absences autorisées comptent comme absences.",
       numberingHint: "Les préfixes ne concernent que les élèves et commandes créés ultérieurement.",
-      groups: { portal: "Espace élève", timetable: "Export de l’emploi du temps", vip: "Cours VIP", interview: "Entretiens", document: "Correction de documents", print: "Impression", student: "Dossiers des élèves", board: "Planning", customer: "Pool de clients", numbering: "Numérotation et fichiers", login: "Sécurité de connexion", dicts: "Listes déroulantes", money: "Devise / unité", demo: "Démo" },
+      groups: { academic: "Scolarité par période", learning: "Présences et alertes", portal: "Espace élève", timetable: "Export de l’emploi du temps", vip: "Cours VIP", interview: "Entretiens", document: "Correction de documents", print: "Impression", student: "Dossiers des élèves", board: "Planning", customer: "Pool de clients", numbering: "Numérotation et fichiers", login: "Sécurité de connexion", dicts: "Listes déroulantes", money: "Devise / unité", demo: "Démo" },
       fields: {
-        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Compte rendu obligatoire avant de confirmer une séance VIP", loginLockEnabled: "Verrouiller après des échecs de connexion", portalModules: "Fonctions ouvertes aux élèves", portalHomeSections: "Sections et ordre de l’accueil élève", portalWelcomeTitle: "Titre d’accueil", portalWelcomeText: "Texte d’accueil", portalHomeShowFiles: "Afficher le bouton « Ressources » sur l’accueil", portalGradeShowRank: "Mes notes : afficher le rang", portalGradeShowAverage: "Mes notes : afficher la moyenne", portalGradeShowBest: "Mes notes : afficher le meilleur taux", printFileTypes: "Formats de fichier acceptés", timetableExportTitle: "Titre de l’image d’emploi du temps", timetableExportFooter: "Pied de l’image d’emploi du temps", timetableExportShowTeacher: "Afficher l’enseignant sur l’image", timetableExportShowRoom: "Afficher la salle sur l’image", sessionRoomRequired: "Salle obligatoire lors de la planification", classAutoExtendWeeks: "Prolonger automatiquement les cours collectifs (semaines)",
+        academicEnabled: "Activer la scolarité par période",
+        academicCreditCap: "Plafond de crédits par période",
+        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Compte rendu obligatoire avant de confirmer une séance VIP", loginLockEnabled: "Verrouiller après des échecs de connexion", portalModules: "Fonctions ouvertes aux élèves", portalHomeSections: "Sections et ordre de l’accueil élève", portalWelcomeTitle: "Titre d’accueil", portalWelcomeText: "Texte d’accueil", portalHomeShowFiles: "Afficher le bouton « Ressources » sur l’accueil", portalQuizPractice: "Quiz : autoriser l’entraînement libre et la reprise des erreurs", portalGradeShowRank: "Mes notes : afficher le rang", portalGradeShowAverage: "Mes notes : afficher la moyenne", portalGradeShowBest: "Mes notes : afficher le meilleur taux", printFileTypes: "Formats de fichier acceptés", timetableExportTitle: "Titre de l’image d’emploi du temps", timetableExportFooter: "Pied de l’image d’emploi du temps", timetableExportShowTeacher: "Afficher l’enseignant sur l’image", timetableExportShowRoom: "Afficher la salle sur l’image", sessionRoomRequired: "Salle obligatoire lors de la planification", classAutoExtendWeeks: "Prolonger automatiquement les cours collectifs (semaines)",
+      teacherCheckIn: "Pointage des enseignants à l’arrivée et au départ",
+        studentCheckIn: "Enregistrement par les élèves (code / QR code)",
+        studentCheckInLateMinutes: "Délai après le début du cours pour compter un retard (min)",
+        studentCheckInIps: "Limiter l’enregistrement à ces IP (réseau de l’école)",
+        alertEnabled: "Alertes élèves",
+        alertAbsenceStreak: "Absences consécutives avant alerte",
+        alertOverdueCount: "Devoirs en retard non rendus avant alerte",
+        alertLowRate: "Alerte si le taux de présence est inférieur à (%)",
+        alertLowRateMin: "Minimum de séances avec appel pour calculer le taux",
+        alertWindowDays: "Période de calcul (derniers jours)",
         interviewCancelLockHours: "Cancellation lock hours", interviewConfirmText: "Booking confirmation text", documentEditHours: "Document edit window (hours)",
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Prix noir et blanc (par feuille)",
         printPriceColor: "Prix couleur (par feuille)", printCurrency: "Devise / unité d'impression", wageCurrency: "Devise / unité des salaires", readOnlyCanSchedule: "Les comptes en lecture seule (démo) peuvent planifier", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
@@ -231,17 +253,35 @@ export default {
       logs: "Journal d’activité",
     },
     permGroups: {
+      academic: "Scolarité par période",
       home: "Centre d’information / enseignants", crm: "Gestion des clients", students: "Gestion des étudiants",
       schedule: "Gestion pédagogique", service: "Services pédagogiques", hr: "Ressources humaines", system: "Paramètres système",
     },
     perms: {
+      academic: {
+        manage: "Gérer périodes, créneaux, matières, cours et horaires",
+        register: "Gérer inscriptions, listes, tirages au sort et inscriptions groupées",
+        grade: "Valider les notes, reconnaître les crédits et délivrer les relevés"
+      },
+      application: {
+        manage: "Configurer les types de demandes et les formulaires",
+        review: "Examiner et traiter les demandes du périmètre autorisé"
+      },
+      gradebook: {
+        own: "Gérer les carnets de notes pondérées de mes classes",
+        manage: "Consulter et gérer les carnets de toutes les classes autorisées"
+      },
       grade: { view: "Notes : consulter les évaluations et les notes", enter: "Notes : saisir les notes (évaluations existantes)", publish: "Notes : publier / retirer sur l'espace élève", manage: "Notes : créer / modifier / supprimer des évaluations, gérer les listes (saisie et publication incluses)" },
       daily: { write: "Rédiger les rapports quotidiens" },
       crm: {
         daily: { all: "Rapports de toute l’équipe (voir tous les rapports)" }, customer: { view: "Mes clients", all: "Tous les clients (tout voir)" },
         pool: "Fichier clients partagé (prendre / attribuer)", channel: "Gérer les canaux et partenaires", report: "Rapports / classement des performances",
       },
-      wage: { claim: "Déclarer une rémunération", review: "Valider les demandes de rémunération" }, teacher: { students: "Mes étudiants attitrés" },
+      quiz: { manage: "Banque de questions et quiz : saisir, composer, publier, attribuer", view: "Banque de questions et quiz : voir les quiz et résultats" },
+      homework: { own: "Devoirs : donner et corriger les devoirs de ses séances et classes", manage: "Devoirs : consulter et gérer tous les devoirs de son périmètre" },
+      course: { own: "Contenu du cours : modifier le contenu des classes dont on est responsable", manage: "Contenu du cours : consulter et modifier le contenu de toutes les classes de son périmètre" },
+      survey: { own: "Questionnaires : consulter les évaluations de ses propres cours", manage: "Questionnaires : créer et publier des questionnaires et des évaluations de cours, consulter les résultats dans son périmètre" },
+      wage: { claim: "Déclarer une rémunération", review: "Valider les demandes de rémunération", rules: "Règles de paie (calcul automatique après les cours)" }, teacher: { students: "Mes étudiants attitrés" },
       student: {
         enroll: "Inscrire un nouvel étudiant", view: "Mes étudiants actifs",
         all: "Tous les étudiants actifs", edit: "Modifier les dossiers étudiants",

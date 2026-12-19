@@ -8,6 +8,8 @@ export interface StudentRow {
   id: number
   studentNo: string
   name: string
+  /** 未解除的学员预警类型（ABSENCE / HOMEWORK / LOW_RATE），只给担当老师和教务 */
+  alerts?: string[]
   nameAlt: string | null
   gender: string | null
   phone: string | null
@@ -72,6 +74,7 @@ export interface StudentDetail {
   emergencyName: string | null
   emergencyRelation: string | null
   emergencyPhone: string | null
+  nationality: string | null
   visaStatus: string | null
   arrivedAt: string | null
   enrollTerm: string | null
@@ -166,6 +169,7 @@ export interface StudentFormModel {
   emergencyName: string
   emergencyRelation: string
   emergencyPhone: string
+  nationality: string | null
   visaStatus: string | null
   arrivedAt: string | null
   enrollTerm: string
@@ -198,7 +202,7 @@ export const emptyAdmission = (): Admission => ({ university: '', faculty: null,
 export function emptyStudentForm(): StudentFormModel {
   return {
     name: '', nameAlt: '', gender: null, birthday: null, phone: '', phoneCn: '', wechat: '', qq: '', email: '', address: '',
-    emergencyName: '', emergencyRelation: '', emergencyPhone: '', visaStatus: null, arrivedAt: null, enrollTerm: '',
+    emergencyName: '', emergencyRelation: '', emergencyPhone: '', nationality: null, visaStatus: null, arrivedAt: null, enrollTerm: '',
     campusId: null, channelId: null, organizationId: null,
     education: null, graduatedSchool: '', graduatedMajor: '', graduatedAt: null, languageSchool: '', subjectCategory: null,
     targetUniversity: '', targetMajor: '', targetDegree: null, researchTheme: '',
@@ -218,7 +222,7 @@ export function studentFormFromDetail(x: StudentDetail): StudentFormModel {
   Object.assign(f, {
     name: x.name, nameAlt: s(x.nameAlt), gender: x.gender, birthday: d(x.birthday), phone: s(x.phone), phoneCn: s(x.phoneCn), wechat: s(x.wechat),
     qq: s(x.qq), email: s(x.email), address: s(x.address), emergencyName: s(x.emergencyName), emergencyRelation: s(x.emergencyRelation),
-    emergencyPhone: s(x.emergencyPhone), visaStatus: x.visaStatus, arrivedAt: d(x.arrivedAt), enrollTerm: s(x.enrollTerm),
+    emergencyPhone: s(x.emergencyPhone), nationality: x.nationality, visaStatus: x.visaStatus, arrivedAt: d(x.arrivedAt), enrollTerm: s(x.enrollTerm),
     campusId: x.campusId, channelId: x.channelId, organizationId: x.organizationId,
     education: x.education, graduatedSchool: s(x.graduatedSchool), graduatedMajor: s(x.graduatedMajor), graduatedAt: d(x.graduatedAt),
     languageSchool: x.languageSchool, subjectCategory: x.subjectCategory, targetUniversity: s(x.targetUniversity), targetMajor: s(x.targetMajor),

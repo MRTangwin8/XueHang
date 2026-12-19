@@ -25,3 +25,8 @@ docs/tasks/
 /data/
 /.env
 /docker-compose.override.yml
+
+# Claude / Codex 本地交接记录，不入库
+docs/协作与交接.md
+# 交给 Codex / Gemini 的临时任务说明，不入库
+.agent-tasks/

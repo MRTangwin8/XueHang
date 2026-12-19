@@ -11,7 +11,8 @@ import { RULES } from '../../dict'
 import { printExts } from '../../lib/upload'
 import { assertUploadUrl, campusTz, computePrintReadyAt, countPdfPages, extOf, printUnitPrice } from './util'
 import { kindLabel } from './interviews'
-import { noticeSelect, studentVisible } from './notices'
+import type { Prisma } from '../../generated/prisma/client'
+import { noticeSelect, studentNoticeVisible, studentVisible } from './notices'
 
 const HOUR = 3_600_000
 
@@ -78,8 +79,14 @@ export default async function (app: FastifyInstance) {
   app.get('/portal/home', guard, async (req) => {
     const me = student(req)
     const now = new Date()
+    const noticeWhere = await studentNoticeVisible(me.id, me.campusId, now)
     const [notices, bookings, documents, prints, unread] = await Promise.all([
-      prisma.notice.findMany({ where: studentVisible(me.campusId), orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }], take: 5, select: { id: true, title: true, pinned: true, publishedAt: true } }),
+      prisma.notice.findMany({
+        where: noticeWhere,
+        orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+        select: { id: true, title: true, pinned: true, publishedAt: true, classGroupId: true, classGroup: { select: { id: true, name: true } } },
+      }),
       prisma.interviewSlot.findMany({ where: { studentId: me.id, deletedAt: null, status: 'BOOKED', endAt: { gte: now } }, orderBy: { startAt: 'asc' }, take: 5, select: slotPublic }),
       prisma.documentRequest.findMany({
         where: { studentId: me.id, deletedAt: null },
@@ -171,6 +178,8 @@ export default async function (app: FastifyInstance) {
           math: true,
           targetSchools: true,
           guidance: true,
+          nextAction: true,
+          nextActionDue: true,
           teacher: { select: { name: true } },
         },
       }),
@@ -297,10 +306,33 @@ export default async function (app: FastifyInstance) {
   // ---------------- 通知 / 资料 ----------------
   app.get('/portal/notices', guard, async (req) => {
     const me = student(req)
-    const q = parse(pageQuery.extend({ q: z.string().optional() }), req.query)
-    const where = { ...studentVisible(me.campusId), ...(q.q ? { title: { contains: q.q } } : {}) }
+    const q = parse(pageQuery.extend({
+      q: z.string().optional(),
+      classGroupId: z.coerce.number().int().positive().optional(),
+      scope: z.enum(['all', 'school', 'class']).optional(),
+    }), req.query)
+    const vis = await studentNoticeVisible(me.id, me.campusId)
+    const filters: Prisma.NoticeWhereInput[] = [vis]
+    if (q.q) filters.push({ title: { contains: q.q } })
+    if (q.classGroupId) filters.push({ classGroupId: q.classGroupId })
+    else if (q.scope === 'school') filters.push({ classGroupId: null })
+    else if (q.scope === 'class') filters.push({ classGroupId: { not: null } })
+    const where: Prisma.NoticeWhereInput = filters.length === 1 ? vis : { AND: filters }
     const [items, total] = await Promise.all([
-      prisma.notice.findMany({ where, ...pageArgs(q), orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }], select: { id: true, title: true, pinned: true, publishedAt: true, audience: true } }),
+      prisma.notice.findMany({
+        where,
+        ...pageArgs(q),
+        orderBy: [{ pinned: 'desc' }, { publishedAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          title: true,
+          pinned: true,
+          publishedAt: true,
+          audience: true,
+          classGroupId: true,
+          classGroup: { select: { id: true, name: true } },
+        },
+      }),
       prisma.notice.count({ where }),
     ])
     return paged(items, total, q)
@@ -309,7 +341,8 @@ export default async function (app: FastifyInstance) {
   app.get('/portal/notices/:id', guard, async (req) => {
     const me = student(req)
     const { id } = parse(zIdParam, req.params)
-    const n = await prisma.notice.findFirst({ where: { id, ...studentVisible(me.campusId) }, include: noticeSelect })
+    const vis = await studentNoticeVisible(me.id, me.campusId)
+    const n = await prisma.notice.findFirst({ where: { AND: [{ id }, vis] }, include: noticeSelect })
     if (!n) throw notFound('通知不存在')
     return n
   })

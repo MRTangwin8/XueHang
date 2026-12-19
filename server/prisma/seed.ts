@@ -14,6 +14,7 @@
 import '../src/env'
 import { prisma } from '../src/lib/prisma'
 import { pathToFileURL } from 'node:url'
+import { randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
@@ -75,14 +76,14 @@ async function main() {
     'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.edit',
     'schedule.view', 'schedule.edit', 'room.manage', 'class.manage', 'vip.manage', 'vip.delete_confirmed', 'attendance.manage',
     'interview.manage', 'document.manage', 'document.review', 'print.manage', 'notice.manage', 'file.manage',
-    'grade.view', 'grade.manage',
+    'grade.view', 'grade.manage', 'gradebook.manage',
   ])
   const rSales = await mkRole('市场销售', 'SELF', [
     'daily.write', 'crm.customer.view', 'crm.pool', 'crm.channel', 'student.enroll', 'student.view', 'student.edit',
     'order.view', 'order.pay', 'schedule.view', 'interview.manage',
   ])
   const rTeacher = await mkRole('教师', 'SELF', [
-    'daily.write', 'wage.claim', 'teacher.students', 'schedule.view', 'schedule.own', 'attendance.manage', 'interview.manage', 'document.review', 'grade.enter',
+    'daily.write', 'wage.claim', 'teacher.students', 'schedule.view', 'schedule.own', 'attendance.manage', 'interview.manage', 'document.review', 'grade.enter', 'gradebook.own',
   ])
   const rClerk = await mkRole('事务', 'CAMPUS', [
     'daily.write', 'student.all', 'order.all', 'order.pay', 'order.refund', 'product.manage', 'print.manage', 'notice.manage', 'file.manage', 'wage.review', 'schedule.view', 'grade.view',
@@ -543,6 +544,209 @@ async function main() {
     ],
   })
 
+  // ---------- 题库与测验（原创示例题，非真题） ----------
+  const opt = (...texts: string[]) => JSON.stringify(texts.map((text, i) => ({ id: String.fromCharCode(97 + i), text })))
+  const reading = await prisma.questionGroup.create({
+    data: { title: '阅读：留学一年', subject: 'EJU日语', level: 'EJU', createdById: jw01.id,
+      content: '日本に来て一年になる。来たばかりのころは、電車の乗り換えもスーパーでの買い物も<u>不安</u>だった。\n今では週末に友達と出かけたり、アルバイト先で後輩に仕事を教えたりしている。一年前の自分に「大丈夫だよ」と言ってあげたい。' },
+  })
+  const qData = [
+    { type: 'single', stem: '「<u>貴重</u>」の読み方として正しいものはどれか。', options: opt('きちょう', 'きじゅう', 'きちょ', 'きっちょう'), answer: '["a"]', explanation: '「貴重」は「きちょう」と読み、「とても大切で価値がある」という意味。', subject: 'JLPT', level: 'N3', tags: '文字・語彙,漢字読み' },
+    { type: 'single', stem: '雨が降っている（　　）、試合は予定どおり行われた。', options: opt('にもかかわらず', 'からには', 'ばかりに', 'うちに'), answer: '["a"]', explanation: '「にもかかわらず」は前の事柄から予想される結果にならないことを表す。', subject: 'JLPT', level: 'N2', tags: '文法' },
+    { type: 'multi', stem: '次のうち、い形容詞をすべて選びなさい。', options: opt('新しい', '静か', '暖かい', '有名'), answer: '["a","c"]', explanation: '「静か」「有名」はな形容詞。', subject: 'JLPT', level: 'N4', tags: '文法,品詞' },
+    { type: 'judge', stem: '「伺う」は「行く」「聞く」の謙譲語である。', options: null, answer: '["T"]', explanation: '「伺う」は「行く・来る・聞く・尋ねる」の謙譲語。', subject: 'JLPT', level: 'N3', tags: '敬語' },
+    { type: 'order', stem: '正しい順番に並べて文を完成させなさい。\n（　　）（　　）（　　）（　　）', options: opt('この本を', '読み終わったら', 'すぐに', '返してください'), answer: '["a","b","c","d"]', explanation: '「この本を読み終わったら、すぐに返してください。」', subject: 'JLPT', level: 'N4', tags: '文法,文の組み立て' },
+    { type: 'fill', stem: '「図書館」の読み方をひらがなで書きなさい。', options: null, answer: '["としょかん"]', explanation: '「図書館（としょかん）」。', subject: 'JLPT', level: 'N5', tags: '文字・語彙' },
+    { type: 'single', stem: '1 から 10 までの整数の和はいくつか。', options: opt('45', '50', '55', '60'), answer: '["c"]', explanation: '1 + 2 + … + 10 = 10 × 11 ÷ 2 = 55', subject: 'EJU数学', level: 'コース1', tags: '数列' },
+    { type: 'single', stem: '筆者が一年前に<u>不安</u>だったのはなぜか。', options: opt('日本での生活に慣れていなかったから', 'アルバイトが忙しかったから', '友達とけんかしたから', '後輩に仕事を教えていたから'), answer: '["a"]', explanation: '「来たばかりのころは」とあるので、生活に慣れていなかったことが理由。', subject: 'EJU日语', level: 'EJU', tags: '読解', groupId: reading.id },
+    { type: 'judge', stem: '筆者は今、アルバイト先で仕事を教える立場にある。', options: null, answer: '["T"]', explanation: '「アルバイト先で後輩に仕事を教えたりしている」とある。', subject: 'EJU日语', level: 'EJU', tags: '読解', groupId: reading.id },
+  ]
+  const questions = []
+  // 单题都开放给学生自由练习（阅读材料题只在测验里出现）
+  for (const q of qData) questions.push(await prisma.question.create({ data: { ...q, difficulty: 3, createdById: jw01.id, source: '学航示例题（原创）', practiceOpen: !q.groupId } }))
+  const essay = await prisma.question.create({
+    data: {
+      type: 'essay', stem: 'あなたの国の有名な料理を一つ選び、どんな料理か、いつ食べるかを 200 字程度で紹介しなさい。', options: null,
+      answer: '["（参考）料理名・材料や味・食べる場面の三点が書けていればよい。"]', explanation: '記述問題は先生が採点します。', subject: 'EJU日语', level: 'EJU', tags: '記述',
+      difficulty: 3, createdById: jw01.id, source: '学航示例题（原创）',
+    },
+  })
+  const quizClass = classes[0]?.group
+  const sampleQuiz = await prisma.paper.create({
+    data: {
+      title: '日语综合小测（示例）', description: '共 9 题，限时 20 分钟。交卷后可以查看答案与解析。', status: 'PUBLISHED', timeLimitMin: 20, maxAttempts: 3,
+      showAnswers: 'submit', passScore: 6, shuffleOptions: true, publicEnabled: true, publicToken: randomBytes(18).toString('base64url'), publicContact: 'optional',
+      createdById: jw01.id, items: { create: questions.map((q, i) => ({ questionId: q.id, sort: i + 1, points: 1 })) },
+      targets: quizClass ? { create: [{ classGroupId: quizClass.id }] } : undefined,
+    },
+  })
+  // 随机抽题 + 记述题（老师批改）
+  await prisma.paper.create({
+    data: {
+      title: '随机抽题 + 记述（示例）', description: '每次从题库随机抽 5 道 JLPT 题，另有 1 道记述题，交卷后由老师批改。', status: 'PUBLISHED', timeLimitMin: 30, maxAttempts: 5,
+      showAnswers: 'submit', shuffleOptions: true, createdById: jw01.id,
+      drawRules: JSON.stringify([{ subject: 'JLPT', level: null, tag: null, type: null, count: 5, points: 2 }]),
+      items: { create: [{ questionId: essay.id, sort: 1, points: 10 }] },
+      targets: quizClass ? { create: [{ classGroupId: quizClass.id }] } : undefined,
+    },
+  })
+
+  // ---------- 课次作业：已批改 / 退回 / 迟交待批改 / 未交，进行中的记述练习，草稿 ----------
+  const hwClass = classes.find((course) => course.name === '6月留考日语对策A班')
+  if (hwClass) {
+    const { group, members, teacher, campus } = hwClass
+    const tz = campus.timezone
+    const lastSession = (before: Date) => prisma.session.findFirst({ where: { classGroupId: group.id, endAt: { lt: before } }, orderBy: { startAt: 'desc' } })
+    const base = { campusId: campus.id, classGroupId: group.id, teacherId: teacher.id, createdById: teacher.id }
+    const roster = () => ({ create: members.map((student) => ({ studentId: student.id })) })
+    const graded = (studentIndex: number, score: number | null, feedback: string, text: string, submittedAt: Date) => ({
+      studentId: members[studentIndex].id, text, submittedAt, status: 'GRADED', score, feedback, gradedById: teacher.id, gradedAt: at(-1, '10:00', tz),
+    })
+    const pastSession = await lastSession(at(-4, '00:00', tz))
+    const hwRead = await prisma.assignment.create({
+      data: { ...base, sessionId: pastSession?.id ?? null, title: '第 3 课 读后感（400 字）',
+        body: '读讲义第 3 课的文章，用日语写 400 字左右的读后感：先概括文章观点，再写自己的看法和理由。\n可以直接输入，也可以手写后拍照上传。',
+        dueAt: at(-2, '23:59', tz), maxScore: 10, status: 'PUBLISHED', publishedAt: at(-9, '11:10', tz), createdAt: at(-9, '11:00', tz),
+        targets: roster(),
+        submissions: { create: [
+          graded(0, 8, '结构清楚，观点明确。第二段的理由可以再具体一些，加一个自己的经历会更有说服力。', '筆者は、外国語を学ぶ一番の近道は「間違いを恐れないこと」だと述べている。私もこの意見に賛成だ。……（模拟提交）', at(-3, '21:10', tz)),
+          graded(1, 9, '很好！用词准确，「〜に対して」的用法也对了。注意结尾不要重复开头的句子。', '本文では、留学生活で大切なのは自分から行動することだと書かれていた。……（模拟提交）', at(-3, '22:40', tz)),
+          { studentId: members[2].id, text: 'この文章を読んで、とても勉強になった。私も頑張りたいと思う。（模拟提交）', submittedAt: at(-2, '20:05', tz), status: 'RETURNED',
+            feedback: '只写了感想，没有概括文章观点，字数也不够。请按要求补充：①文章说了什么 ②你同意吗、为什么，然后重新提交。', gradedById: teacher.id, gradedAt: at(-1, '10:05', tz) },
+          { studentId: members[3].id, text: '筆者の意見に対して、私は半分賛成で半分反対である。……（模拟提交，截止后补交）', submittedAt: at(-1, '08:30', tz), late: true },
+        ] },
+      },
+    })
+    const recent = await lastSession(now.toDate())
+    const hwEssay = await prisma.assignment.create({
+      data: { ...base, sessionId: recent?.id ?? null, title: '记述练习：オンライン授業と教室での授業',
+        body: '用日语写 400～600 字，比较线上授课和教室授课的优缺点，最后写出自己的观点。\n这次不打分，老师会逐一写评语。',
+        dueAt: at(3, '23:59', tz), status: 'PUBLISHED', publishedAt: at(-1, '11:10', tz), createdAt: at(-1, '11:00', tz),
+        targets: roster(),
+        submissions: { create: [
+          { studentId: members[0].id, text: 'オンライン授業の良い点は、家から参加できるので通学の時間がかからないことだ。一方、教室での授業では……（模拟提交）', submittedAt: at(-1, '21:30', tz) },
+          { studentId: members[1].id, text: '私は教室で授業を受けるほうが好きだ。理由は二つある。……（模拟提交）', submittedAt: at(-1, '22:15', tz) },
+        ] },
+      },
+    })
+    const hwPreview = await prisma.assignment.create({
+      data: { ...base, title: '下周预习：读解练习 3 篇', body: '讲义第 4 课的读解 3 篇，做完后把答案拍照上传，不会的题目标出来。',
+        dueAt: at(10, '23:59', tz), maxScore: 15, submitType: 'file', createdAt: at(-1, '11:20', tz) },
+    })
+
+    // ---------- 课程内容：一节课一个单元（预习 / 课堂 / 复习）；示例资料用链接和文字，不带上传文件 ----------
+    const all = await prisma.session.findMany({ where: { classGroupId: group.id, status: { not: 'CANCELLED' } }, orderBy: { startAt: 'asc' }, select: { id: true, startAt: true } })
+    const lessonNo = (id: number) => all.findIndex((x) => x.id === id) + 1
+    const upcoming = all.filter((x) => x.startAt > now.toDate()).slice(0, 2)
+    const published = { hidden: false, publishedAt: at(-10, '18:00', tz), notifiedAt: at(-10, '18:05', tz) }
+    let sort = 1
+    const unit = async (data: Record<string, unknown>, items: Record<string, unknown>[]) =>
+      prisma.courseUnit.create({
+        data: { classGroupId: group.id, sort: sort++, createdById: teacher.id, ...data, items: { create: items.map((it, k) => ({ sort: k, createdById: teacher.id, ...it })) } } as never,
+        include: { items: true },
+      })
+    const units = [
+      await unit({ title: '课程资料与考试日程', summary: '整个学期都会用到的资料，考前请再看一遍。', ...published }, [
+        { section: 'CLASS', kind: 'TEXT', title: '本期日程', body: '・每周二、五 9:00–11:00（新宿校 301 教室）\n・第 12 课后进行模拟考试（记述 + 读解）\n・6 月 EJU 前一周停课复习' },
+        { section: 'CLASS', kind: 'LINK', title: 'EJU 官方信息（JASSO）', url: 'https://www.jasso.go.jp/ryugaku/eju/', body: '考试日程、报名方法、往年试题' },
+      ]),
+    ]
+    if (pastSession) {
+      units.push(await unit({ title: `第 ${lessonNo(pastSession.id)} 课 读解：筆者の主張をつかむ`, sessionId: pastSession.id, ...published }, [
+        { section: 'PRE', kind: 'TEXT', title: '课前预习', body: '读讲义第 3 课的文章，把不认识的词标出来；思考「筆者は何を一番言いたいのか」。' },
+        { section: 'CLASS', kind: 'LINK', title: 'NHK NEWS WEB EASY（课上用的新闻）', url: 'https://www3.nhk.or.jp/news/easy/' },
+        { section: 'REVIEW', kind: 'HOMEWORK', title: hwRead.title, assignmentId: hwRead.id },
+        { section: 'REVIEW', kind: 'TEXT', title: '复习要点', body: '1. 「〜に対して」「〜をめぐって」的区别\n2. 找主张：注意「〜のではないだろうか」「〜べきだ」等句尾\n3. 段落关系：具体例 → 主张' },
+      ]))
+    }
+    if (recent && recent.id !== pastSession?.id) {
+      units.push(await unit({ title: `第 ${lessonNo(recent.id)} 课 记述：比较型の書き方`, sessionId: recent.id, ...published, publishedAt: at(-2, '18:00', tz), notifiedAt: at(-2, '18:05', tz) }, [
+        { section: 'PRE', kind: 'TEXT', title: '比较型记述的结构', body: '①话题提出 → ②A 的优点 → ③B 的优点 → ④自己的观点和理由。每段 2～3 句即可。' },
+        { section: 'REVIEW', kind: 'HOMEWORK', title: hwEssay.title, assignmentId: hwEssay.id },
+      ]))
+    }
+    if (upcoming[0]) {
+      // 下一节课：前一天 18:00 定时公开
+      const day = upcoming[0].startAt
+      units.push(await unit({ title: `第 ${lessonNo(upcoming[0].id)} 课 读解：图表题`, sessionId: upcoming[0].id, hidden: false, publishAt: new Date(day.getTime() - 15 * 3_600_000) }, [
+        { section: 'PRE', kind: 'TEXT', title: '课前预习', body: '做讲义第 4 课的图表题 2 道，记下用时。' },
+        { section: 'REVIEW', kind: 'QUIZ', title: sampleQuiz.title, paperId: sampleQuiz.id },
+        { section: 'REVIEW', kind: 'HOMEWORK', title: hwPreview.title, assignmentId: hwPreview.id },
+      ]))
+    }
+    if (upcoming[1]) units.push(await unit({ title: `第 ${lessonNo(upcoming[1].id)} 课`, sessionId: upcoming[1].id }, []))
+    // 阅览记录：前几名学员打开过资料
+    for (const u of units.filter((x) => !x.hidden && !x.publishAt)) {
+      for (const it of u.items.filter((x) => x.kind === 'TEXT' || x.kind === 'LINK')) {
+        for (const [k, m] of members.slice(0, 3 + (it.id % 2)).entries()) {
+          await prisma.courseView.create({ data: { itemId: it.id, studentId: m.id, firstAt: at(-2 + (k % 2), '20:00', tz), lastAt: at(-1, '21:00', tz), count: 1 + (k % 2) } })
+        }
+      }
+    }
+
+    // ---------- 学习档案与预警：连续缺席 / 两份作业未交 / 学生自助签到 / 面谈的下一步行动 ----------
+    const done = await prisma.session.findMany({ where: { classGroupId: group.id, status: 'CONFIRMED' }, orderBy: { startAt: 'desc' }, take: 3, select: { id: true, startAt: true, endAt: true } })
+    // 第三位学员最近两次课都没来（请假不算缺席），会触发「连续缺席」预警
+    for (const sess of done.slice(0, 2)) {
+      await prisma.attendance.updateMany({ where: { sessionId: sess.id, studentId: members[2].id }, data: { status: 'ABSENT', note: '未到课，联系未回复（模拟）' } })
+    }
+    // 最近一次课：其他同学输入老师屏幕上的口令自助签到；一位同学签到为迟到后，老师改成了出勤（留有修改记录）
+    if (done[0]) {
+      for (const [k, m] of members.entries()) {
+        if (k === 2) continue
+        const late = k === 3
+        const checkedInAt = new Date(done[0].startAt.getTime() + (late ? 12 : k - 4) * 60_000)
+        await prisma.attendance.updateMany({ where: { sessionId: done[0].id, studentId: m.id },
+          data: { status: 'PRESENT', note: late ? '电车晚点，有延误证明（模拟）' : null, source: late ? 'STAFF' : 'SELF', checkedInAt, checkinDevice: `demo-device-${k}` } })
+      }
+      await prisma.attendanceChange.create({ data: { sessionId: done[0].id, studentId: members[3].id, fromStatus: 'LATE', toStatus: 'PRESENT', fromSource: 'SELF', byId: teacher.id, at: done[0].endAt } })
+    }
+    // 再加一份已截止的作业：第五位学员两份都没交，会触发「作业逾期」预警
+    const vocabSession = done[2] ?? done[0]
+    await prisma.assignment.create({
+      data: { ...base, sessionId: vocabSession?.id ?? null, title: '第 2 课 词汇小测（拍照上传）',
+        body: '把讲义第 2 课的 30 个词汇默写一遍，拍照上传。', dueAt: at(-5, '23:59', tz), maxScore: 30, submitType: 'file', status: 'PUBLISHED',
+        publishedAt: at(-8, '11:10', tz), createdAt: at(-8, '11:00', tz), targets: roster(),
+        submissions: { create: [
+          graded(0, 28, '很好，只错了两个长音。', '（模拟提交：拍照）', at(-6, '20:00', tz)),
+          graded(1, 30, '全对！', '（模拟提交：拍照）', at(-6, '21:30', tz)),
+          graded(2, 21, '「〜について」和「〜に関して」再看一下。', '（模拟提交：拍照）', at(-5, '22:50', tz)),
+          graded(3, 25, '字写得很工整，注意浊音点。', '（模拟提交：拍照）', at(-5, '19:40', tz)),
+        ] } },
+    })
+    // 面谈记录：写下下一步行动和期限，学员 360° 和学生端都能看到
+    await prisma.interviewRecord.create({
+      data: { studentId: members[2].id, teacherId: teacher.id, kind: 'CONSULT', heldAt: at(-9, '17:00', tz), durationMin: 30,
+        targetSchools: '第一志望：示例国立大学 经济学部（虚构）', guidance: '读解速度偏慢，建议每天限时做 1 篇长文；记述保持每周 1 篇。',
+        nextAction: '每天限时读解 1 篇，下次面谈带错题本', nextActionDue: at(5, '23:59', tz), content: '虚构演示记录' },
+    })
+    await prisma.interviewRecord.create({
+      data: { studentId: members[0].id, teacherId: teacher.id, kind: 'CONSULT', heldAt: at(-12, '18:00', tz), durationMin: 40,
+        targetSchools: '示例私立大学 国际关系学部 / 示例国立大学 法学部（均为虚构）', guidance: '成绩稳定，可以开始准备志望理由书。',
+        nextAction: '整理 3 所志望校的出愿时间和材料清单', nextActionDue: at(-2, '23:59', tz), content: '虚构演示记录' },
+    })
+  }
+
+  // 按上面的出勤和作业生成学员预警（担当老师会收到一条站内通知）
+  const { computeAlerts } = await import('../src/modules/learning/alerts')
+  await computeAlerts()
+
+  // ---------- 工资规则：上课（课次确认）后自动生成工资申报 ----------
+  await prisma.setting.create({
+    data: { key: 'wage', value: JSON.stringify({
+      autoEnabled: true, studentBasis: 'enrolled', transportEnabled: true, rounding: 10,
+      rules: [
+        { id: 'vip', name: 'VIP 一对一', enabled: true, kinds: ['VIP'], campusIds: [], teacherIds: [], classGroupIds: [], minStudents: null, maxStudents: null, mode: 'hour', rateType: 'teacher', rate: 1, effectiveFrom: null, effectiveTo: null },
+        { id: 'big', name: '大班课（5 人以上）', enabled: true, kinds: ['CLASS'], campusIds: [], teacherIds: [], classGroupIds: [], minStudents: 5, maxStudents: null, mode: 'hour', rateType: 'teacher', rate: 1.3, effectiveFrom: null, effectiveTo: null },
+        { id: 'class', name: '普通班课', enabled: true, kinds: ['CLASS'], campusIds: [], teacherIds: [], classGroupIds: [], minStudents: null, maxStudents: null, mode: 'hour', rateType: 'teacher', rate: 1.1, effectiveFrom: null, effectiveTo: null },
+        // 加价：在上面命中的金额之上叠加
+        { id: 'offday', name: '周末 / 节假日加价', enabled: true, role: 'bonus', bonusType: 'percent', days: 'offday', kinds: [], campusIds: [], teacherIds: [], classGroupIds: [], minStudents: null, maxStudents: null, mode: 'hour', rateType: 'fixed', rate: 20, effectiveFrom: null, effectiveTo: null },
+        { id: 'night', name: '夜间课（18:00 后开始）', enabled: false, role: 'bonus', bonusType: 'amount', days: 'any', timeFrom: '18:00', timeTo: null, kinds: [], campusIds: [], teacherIds: [], classGroupIds: [], minStudents: null, maxStudents: null, mode: 'hour', rateType: 'fixed', rate: 300, effectiveFrom: null, effectiveTo: null },
+      ],
+      holidays: ['2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23', '2027-04-29', '2027-05-03', '2027-05-04', '2027-05-05'],
+    }) },
+  })
+
   // ---------- 写入汇总 ----------
   const counts = {
     Campus: prisma.campus.count(), Room: prisma.room.count(), Role: prisma.role.count(), RolePermission: prisma.rolePermission.count(),
@@ -551,9 +755,10 @@ async function main() {
     Channel: prisma.channel.count(), Organization: prisma.organization.count(), Customer: prisma.customer.count(), FollowUp: prisma.followUp.count(),
     Student: prisma.student.count(), StudentExam: prisma.studentExam.count(), StudentAdmission: prisma.studentAdmission.count(),
     CourseProduct: prisma.courseProduct.count(), PackageItem: prisma.packageItem.count(), Order: prisma.order.count(), OrderItem: prisma.orderItem.count(), Payment: prisma.payment.count(),
-    ClassGroup: prisma.classGroup.count(), ClassGroupStudent: prisma.classGroupStudent.count(), SessionSeries: prisma.sessionSeries.count(), Session: prisma.session.count(),
+    StudentAlert: prisma.studentAlert.count(), InterviewRecord: prisma.interviewRecord.count(), ClassGroup: prisma.classGroup.count(), ClassGroupStudent: prisma.classGroupStudent.count(), SessionSeries: prisma.sessionSeries.count(), Session: prisma.session.count(),
     VipPackage: prisma.vipPackage.count(), VipPackageTeacher: prisma.vipPackageTeacher.count(), Attendance: prisma.attendance.count(), LessonRecord: prisma.lessonRecord.count(),
     Assessment: prisma.assessment.count(), AssessmentScore: prisma.assessmentScore.count(), Notice: prisma.notice.count(),
+    Question: prisma.question.count(), Paper: prisma.paper.count(), Assignment: prisma.assignment.count(), Submission: prisma.submission.count(), CourseUnit: prisma.courseUnit.count(), CourseItem: prisma.courseItem.count(),
   }
   console.log('种子数据已写入（全部为虚构演示数据）。')
   console.table(await Promise.all(Object.entries(counts).map(async ([entity, count]) => ({ 实体: entity, 数量: await count }))))

@@ -93,6 +93,7 @@ model Customer {
   deletedAt       DateTime?
 
   followUps FollowUp[]
+  trials    TrialBooking[]
 
   @@index([ownerId])
   @@index([status])

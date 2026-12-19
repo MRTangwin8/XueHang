@@ -189,6 +189,8 @@ export default {
       providers: { gmail: "Gmail", outlook: "Outlook", qq: "QQ Mail", "163": "163 Mail", yahooJapan: "Yahoo! JAPAN", custom: "Custom" },
     },
     rules: {
+      academicEnabledHint: "For vocational schools, preparatory programs and small colleges: terms, periods, catalog, sections, timetables, registration, grades and transcripts. Off by default. Turning this off hides the menus and student pages and stops the APIs and jobs without deleting data.",
+      academicCreditCapHint: "Maximum credits per term. Enter 0 for no limit. A limit set on the term takes priority.",
       confirmTitle: "Confirm", immediateHint: "Saved business rules and dropdown options take effect immediately.", newLoginHint: "Login security changes apply to new sign-ins.",
       saved: "Business rules saved", resetDone: "Defaults restored", resetAll: "Restore all defaults", resetAllConfirm: "Restore all business rules to defaults?",
       resetDictConfirm: "Restore this dropdown to defaults?", boardRangeError: "The board end time must be later than the start time", duplicateValue: "This option already exists",
@@ -202,11 +204,29 @@ export default {
       customerRecycleHint: "Checked hourly. New or in-progress customers without follow-up for the specified days return to the pool, and the former owner is notified.",
       currencyPh: "Pick or type, e.g. HKD",
       currencyHint: "Choose yen or yuan, or type any other text (e.g. HKD). Example: {sample}",
-      readOnlyScheduleHint: "When on, read-only accounts can create, edit and cancel lessons so visitors can try scheduling on a public demo site; everything else stays read-only. Keep it off in production.", versionLabel: "Current version", vipRecordRequiredHint: "When on, a VIP lesson can only be confirmed after the teacher has filled in the lesson record: staff and student confirmation are blocked, and lessons without a record are not auto-confirmed, so the hours stay pending.", loginLockEnabledHint: "On by default. When off, failed logins are no longer limited and accounts or IPs that are currently locked are released at once — useful for a temporary unlock. There is no brute-force protection while it is off, so turn it back on afterwards. The lock duration is set by “lock minutes” below.", portalModulesHint: "Unticked features disappear from the student menu and home page, and their APIs refuse access. Home, notices and downloads are always available.", portalHomeSectionsHint: "Tick the sections to show and use the arrows to reorder them. A section is also hidden when its feature is turned off.", portalWelcomeTitleHint: "Leave empty for the default text. Use {name} for the student’s name, e.g. “Welcome back, {name}”.", portalWelcomeTextHint: "Leave empty for the default text. Use {name} for the student’s name; line breaks are kept, e.g. weekly reminders or contact details.", printFileTypesHint: "PDF pages are detected automatically and images (JPG / PNG) count as 1 page; Word / Excel / PowerPoint pages cannot be detected, so the student enters the number of pages.", timetableExportTitleHint: "Leave empty for “{name} timetable”. Placeholders: {name} student name, {studentNo} student number, {from} / {to} date range, {site} organisation name.", timetableExportFooterHint: "Shown at the bottom left of the timetable image, e.g. class rules or a phone number. Leave empty to hide. The same placeholders apply.", sessionRoomRequiredHint: "On by default. When off, lessons can be created or edited without a room (online lessons, off-site activities); such lessons are not checked for room conflicts.", classAutoExtendWeeksHint: "0 = off. When on, every 30 minutes the system follows each active class’s pattern over its last four weeks (weekday, time, room, teacher) and adds lessons up to N weeks from today. Slots that clash with existing lessons are skipped; finished classes and VIP lessons are not extended.",
+      readOnlyScheduleHint: "When on, read-only accounts can create, edit and cancel lessons so visitors can try scheduling on a public demo site; everything else stays read-only. Keep it off in production.", versionLabel: "Current version", vipRecordRequiredHint: "When on, a VIP lesson can only be confirmed after the teacher has filled in the lesson record: staff and student confirmation are blocked, and lessons without a record are not auto-confirmed, so the hours stay pending.", loginLockEnabledHint: "On by default. When off, failed logins are no longer limited and accounts or IPs that are currently locked are released at once — useful for a temporary unlock. There is no brute-force protection while it is off, so turn it back on afterwards. The lock duration is set by “lock minutes” below.", portalModulesHint: "Unticked features disappear from the student menu and home page, and their APIs refuse access. Home, notices and downloads are always available.", portalHomeSectionsHint: "Tick the sections to show and use the arrows to reorder them. A section is also hidden when its feature is turned off.", portalWelcomeTitleHint: "Leave empty for the default text. Use {name} for the student’s name, e.g. “Welcome back, {name}”.", portalWelcomeTextHint: "Leave empty for the default text. Use {name} for the student’s name; line breaks are kept, e.g. weekly reminders or contact details.", printFileTypesHint: "PDF pages are detected automatically and images (JPG / PNG) count as 1 page; Word / Excel / PowerPoint pages cannot be detected, so the student enters the number of pages.", timetableExportTitleHint: "Leave empty for “{name} timetable”. Placeholders: {name} student name, {studentNo} student number, {from} / {to} date range, {site} organisation name.", timetableExportFooterHint: "Shown at the bottom left of the timetable image, e.g. class rules or a phone number. Leave empty to hide. The same placeholders apply.", sessionRoomRequiredHint: "On by default. When off, lessons can be created or edited without a room (online lessons, off-site activities); such lessons are not checked for room conflicts.", classAutoExtendWeeksHint: "0 = off. When on, every 30 minutes the system follows each active class’s pattern over its last four weeks (weekday, time, room, teacher) and adds lessons up to N weeks from today. Slots that clash with existing lessons are skipped; finished classes and VIP lessons are not extended.", teacherCheckInHint: "When on, teachers can check in to their own sessions in My Schedule (from 1 hour before start) and check out (up to 6 hours after the end). Academic staff can add or correct times in the session details. Wage rules can then pay by actual teaching time.",
+      studentCheckInHint: "Teachers can open check-in for group lessons. A 4-digit code and QR code change every 30 seconds. Students enter the code in the student portal or scan the QR code. Check-ins go straight into the attendance sheet. Teachers can edit entries, and changes are logged. Check-in can start from 30 minutes before class to 15 minutes after it ends. It lasts 5 minutes and can be extended.",
+      studentCheckInLateMinutesHint: "Set to 0 to mark all check-ins after class starts as late. Check-ins before class always count as present.",
+      studentCheckInIpsHint: "Leave blank for no restriction. Separate entries with commas or spaces. IP ranges (e.g. 203.0.113.0/24) and IPv6 are supported. If using a reverse proxy such as Nginx, set TRUST_PROXY=1 on the server to get the student’s real IP.",
+      studentCheckInIpsPh: "E.g. 203.0.113.10, 198.51.100.0/24",
+      noIpLimit: "No restriction",
+      alertEnabledHint: "Alerts are checked hourly and immediately after roll call, check-in or homework submission. Assigned teachers are notified of consecutive absences, overdue homework or low attendance at most once per student per day. Acknowledge an alert in Teacher center → Student alerts to pause reminders for 7 days. Turning this off clears all alerts.",
+      alertLowRateHint: "Set to 0 to disable low attendance alerts. Only lessons with attendance recorded count. Leave counts as non-attendance.",
       numberingHint: "Number prefixes affect only students and orders created afterward.",
-      groups: { portal: "Student portal", timetable: "Timetable export", vip: "VIP lessons", interview: "Consultations / interviews", document: "Document revision", print: "Printing", student: "Student records", board: "Schedule board", customer: "Customer pool", numbering: "Numbering and uploads", login: "Login security", dicts: "Dropdown options", money: "Currency / unit", demo: "Demo" },
+      groups: { academic: "Academic affairs", learning: "Check-in and alerts", portal: "Student portal", timetable: "Timetable export", vip: "VIP lessons", interview: "Consultations / interviews", document: "Document revision", print: "Printing", student: "Student records", board: "Schedule board", customer: "Customer pool", numbering: "Numbering and uploads", login: "Login security", dicts: "Dropdown options", money: "Currency / unit", demo: "Demo" },
       fields: {
-        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Require a lesson record before confirming VIP lessons", loginLockEnabled: "Lock out after failed logins", portalModules: "Features available to students", portalHomeSections: "Student home sections and order", portalWelcomeTitle: "Home welcome title", portalWelcomeText: "Home welcome text", portalHomeShowFiles: "Show the “Resources” button on home", portalGradeShowRank: "My grades: show rank", portalGradeShowAverage: "My grades: show class average", portalGradeShowBest: "My grades: show best score rate", printFileTypes: "Accepted file formats", timetableExportTitle: "Timetable image title", timetableExportFooter: "Timetable image footer", timetableExportShowTeacher: "Show teacher on timetable image", timetableExportShowRoom: "Show room on timetable image", sessionRoomRequired: "A room is required when scheduling", classAutoExtendWeeks: "Auto-extend weekly group classes (weeks)",
+        academicEnabled: "Enable term-based academic affairs",
+        academicCreditCap: "Credit limit per term",
+        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Require a lesson record before confirming VIP lessons", loginLockEnabled: "Lock out after failed logins", portalModules: "Features available to students", portalHomeSections: "Student home sections and order", portalWelcomeTitle: "Home welcome title", portalWelcomeText: "Home welcome text", portalHomeShowFiles: "Show the “Resources” button on home", portalQuizPractice: "Quizzes: allow free practice and wrong-answer review", portalGradeShowRank: "My grades: show rank", portalGradeShowAverage: "My grades: show class average", portalGradeShowBest: "My grades: show best score rate", printFileTypes: "Accepted file formats", timetableExportTitle: "Timetable image title", timetableExportFooter: "Timetable image footer", timetableExportShowTeacher: "Show teacher on timetable image", timetableExportShowRoom: "Show room on timetable image", sessionRoomRequired: "A room is required when scheduling", classAutoExtendWeeks: "Auto-extend weekly group classes (weeks)", teacherCheckIn: "Teacher check-in / check-out",
+        studentCheckIn: "Student self check-in (code / QR code)",
+        studentCheckInLateMinutes: "Minutes after class starts before check-in counts as late",
+        studentCheckInIps: "Allow check-in only from these IPs (school network)",
+        alertEnabled: "Student alerts",
+        alertAbsenceStreak: "Consecutive absences to trigger an alert",
+        alertOverdueCount: "Overdue assignments to trigger an alert",
+        alertLowRate: "Alert when attendance falls below (%)",
+        alertLowRateMin: "Minimum lessons with attendance recorded to calculate the rate",
+        alertWindowDays: "Number of recent days to include",
         interviewCancelLockHours: "Cancellation lock hours", interviewConfirmText: "Booking confirmation text", documentEditHours: "Document edit window (hours)",
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "B&W price (per sheet)",
         printPriceColor: "Colour price (per sheet)", printCurrency: "Printing currency / unit", wageCurrency: "Wage currency / unit", readOnlyCanSchedule: "Read-only (demo) accounts can schedule", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
@@ -229,6 +249,7 @@ export default {
       logs: "Activity log",
     },
     permGroups: {
+      academic: "Academic affairs",
       home: "Information / Teacher Center",
       crm: "Customer Management",
       students: "Student Management",
@@ -238,6 +259,19 @@ export default {
       system: "System Settings",
     },
     perms: {
+      academic: {
+        manage: "Manage terms, periods, courses, sections and timetables",
+        register: "Manage registration, rosters, lotteries and bulk enrollment",
+        grade: "Confirm grades, award transfer credits and issue transcripts"
+      },
+      application: {
+        manage: "Configure application types and forms",
+        review: "Review and process applications within scope"
+      },
+      gradebook: {
+        own: "Manage weighted gradebooks for classes I teach",
+        manage: "View and manage gradebooks for all classes within scope"
+      },
       grade: { view: "Grades: view assessments and scores", enter: "Grades: enter scores (existing assessments)", publish: "Grades: publish / unpublish to student portal", manage: "Grades: create / edit / delete assessments, manage rosters (includes entering and publishing)" },
       daily: { write: "Write daily reports" },
       crm: {
@@ -247,7 +281,11 @@ export default {
         channel: "Manage channels and partner organizations",
         report: "Reports / performance rankings",
       },
-      wage: { claim: "Submit pay claims", review: "Review pay claims" },
+      quiz: { manage: "Question bank & quizzes: write questions, build, publish and assign quizzes", view: "Question bank & quizzes: view quizzes and results" },
+      homework: { own: "Homework: assign and grade homework for your own lessons and classes", manage: "Homework: view and manage all homework within your data scope" },
+      course: { own: "Course content: edit content for classes you lead", manage: "Course content: view and edit content for all classes within your data scope" },
+      survey: { own: "Surveys: view your own teaching evaluations", manage: "Surveys: create and publish surveys and teaching evaluations, and view results within your data scope" },
+      wage: { claim: "Submit pay claims", review: "Review pay claims", rules: "Pay rules (how pay is generated automatically after lessons)" },
       teacher: { students: "My assigned students" },
       student: { enroll: "Enroll new students", view: "My active students", all: "All active students", edit: "Edit student records" },
       order: {

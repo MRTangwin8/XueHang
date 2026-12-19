@@ -13,6 +13,10 @@ export interface PermGroup {
 }
 
 export const PERMISSIONS: PermGroup[] = [
+  { key: 'residence', group: '在留管理', items: [
+    { code: 'residence.view', name: '查看在留信息' },
+    { code: 'residence.manage', name: '编辑、导出与在留指导' },
+  ] },
   {
     key: 'home',
     group: '信息中心 / 教师中心',
@@ -78,12 +82,36 @@ export const PERMISSIONS: PermGroup[] = [
       { code: 'print.manage', name: '资料打印处理' },
       { code: 'notice.manage', name: '发布通知公告' },
       { code: 'file.manage', name: '资料下载管理' },
+      { code: 'quiz.manage', name: '题库与测验：录题、组卷、发布、指派' },
+      { code: 'quiz.view', name: '题库与测验：查看测验与成绩' },
+      { code: 'homework.own', name: '作业：给本人的课次 / 班课布置作业、批改' },
+      { code: 'homework.manage', name: '作业：查看和管理数据范围内的全部作业' },
+      { code: 'course.own', name: '课程内容：编辑本人任课班课的课程内容' },
+      { code: 'course.manage', name: '课程内容：查看和编辑数据范围内全部班课的课程内容' },
+      { code: 'survey.own', name: '问卷：查看本人的授课评价结果' },
+      { code: 'survey.manage', name: '问卷：创建、发布问卷和授课评价，查看数据范围内的结果' },
+      { code: 'gradebook.own', name: '成绩册：管理本人主讲班课的加权成绩册' },
+      { code: 'gradebook.manage', name: '成绩册：查看和管理数据范围内全部班课的成绩册' },
+      { code: 'application.review', name: '各种申请：审批、办理数据范围内学员的申请' },
+      { code: 'application.manage', name: '各种申请：设置申请类型和表单' },
     ],
   },
   {
     key: 'hr',
     group: '人事管理',
-    items: [{ code: 'wage.review', name: '薪资申请审核' }],
+    items: [
+      { code: 'wage.review', name: '薪资申请审核' },
+      { code: 'wage.rules', name: '工资规则（上课自动生成工资的计算方式）' },
+    ],
+  },
+  {
+    key: 'academic',
+    group: '学期制教务（业务规则里开启后生效）',
+    items: [
+      { code: 'academic.manage', name: '学期制教务：学期、节次、科目目录、开讲科目和时间割' },
+      { code: 'academic.register', name: '学期制教务：选课管理（确认名单、抽签、批量登记）' },
+      { code: 'academic.grade', name: '学期制教务：确认科目成绩、认定学分、签发成绩单' },
+    ],
   },
   {
     key: 'system',

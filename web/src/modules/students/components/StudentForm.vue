@@ -48,7 +48,7 @@ const rules = computed<FormRules>(() => {
     campusId: [{ required: true, message: t('students.messages.selectACampus'), trigger: 'change' }],
   }
   for (const f of PROFILE_FIELDS)
-    if (edu.required(f)) r[prop(f)] = [{ required: true, whitespace: true, message: t('grades.form.fieldRequired', { p1: edu.label(f) }), trigger: 'change' }]
+    if (!(f === 'visaStatus' && dict.rules?.residenceEnabled) && edu.required(f)) r[prop(f)] = [{ required: true, whitespace: true, message: t('grades.form.fieldRequired', { p1: edu.label(f) }), trigger: 'change' }]
   return r
 })
 
@@ -136,9 +136,13 @@ defineExpose({ validate })
             <el-input v-model="form.address" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('visaStatus')" :xs="24" :sm="12" :md="8">
+        <el-col v-if="edu.show('nationality')" :xs="24" :sm="12" :md="8">
+          <el-form-item :label="edu.label('nationality')" prop="nationality"><el-input v-model="form.nationality" maxlength="100" /></el-form-item>
+        </el-col>
+        <el-col v-if="edu.show('visaStatus') && (!dict.rules?.residenceEnabled || form.visaStatus !== undefined)" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('visaStatus')" :prop="prop('visaStatus')">
-            <DictSelect v-model="form.visaStatus" dict="visaStatuses" style="width: 100%" />
+            <el-input v-if="dict.rules?.residenceEnabled" readonly :model-value="dict.label('residenceStatuses',form.visaStatus)" />
+            <DictSelect v-else v-model="form.visaStatus" dict="visaStatuses" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col v-if="edu.show('emergency')" :xs="24" :sm="12" :md="8">

@@ -22,6 +22,8 @@ export interface SessionItem {
   status: SessionStatus
   confirmedAt: string | null
   confirmedBy: string | null
+  checkInAt: string | null
+  checkOutAt: string | null
   note: string | null
   room: (Ref & { building: string | null; campusId: number }) | null
   teacher: Ref | null
@@ -81,6 +83,7 @@ export interface Room {
 
 export interface ClassGroup {
   id: number
+  rosterLocked: boolean
   campusId: number
   campus: Ref
   name: string
@@ -207,6 +210,9 @@ export const scheduleApi = {
   update: (id: number, body: UpdatePayload) => api.put<{ updated: number; skipped: number; hoursDelta: number }>(`/schedule/sessions/${id}`, body, silent),
   cancel: (id: number, body: { scope: EditScope; reason?: string }) => api.post<{ cancelled: number; skipped: number; releasedHours: number }>(`/schedule/sessions/${id}/cancel`, body),
   confirm: (id: number) => api.post(`/schedule/sessions/${id}/confirm`, {}),
+  checkIn: (id: number) => api.post<{ checkInAt: string }>(`/schedule/sessions/${id}/check-in`, {}),
+  checkOut: (id: number) => api.post<{ checkOutAt: string }>(`/schedule/sessions/${id}/check-out`, {}),
+  setCheck: (id: number, b: { checkInAt: string | null; checkOutAt: string | null }) => api.put(`/schedule/sessions/${id}/check`, b),
   saveRecord: (id: number, body: { content: string; homework?: string | null; performance?: string | null; studentVisible?: boolean }) => api.put<LessonRecord>(`/schedule/sessions/${id}/record`, body),
   batchPreview: (body: BatchPayload) => api.post<BatchPreviewItem[]>('/schedule/sessions/batch/preview', body),
   batch: (body: BatchPayload) => api.post<BatchResult>('/schedule/sessions/batch', body, silent),

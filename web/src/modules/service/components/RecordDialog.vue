@@ -5,7 +5,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '@/stores/auth'
 import { useDialogWidth } from '@/utils/format'
-import { fmtDateTime } from '@/utils/time'
+import { fmtDate, fmtDateTime, toApi } from '@/utils/time'
 import StudentSelect from '@/components/StudentSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { interviewApi, type InterviewKind, type InterviewRecord, type Slot } from '../api'
@@ -37,6 +37,8 @@ const form = reactive({
   math: '',
   targetSchools: '',
   guidance: '',
+  nextAction: '',
+  nextActionDue: '' as string,
   content: '',
 })
 
@@ -57,6 +59,8 @@ watch(
       math: r?.math ?? '',
       targetSchools: r?.targetSchools ?? '',
       guidance: r?.guidance ?? '',
+      nextAction: r?.nextAction ?? '',
+      nextActionDue: r?.nextActionDue ? fmtDate(r.nextActionDue) : '',
       content: r?.content ?? '',
     })
   },
@@ -83,6 +87,9 @@ async function save() {
       math: form.math,
       targetSchools: form.targetSchools,
       guidance: form.guidance,
+      nextAction: form.nextAction.trim(),
+      // 期限当天 23:59（日本时间）
+      nextActionDue: form.nextAction.trim() && form.nextActionDue ? toApi(form.nextActionDue, '23:59') : null,
       content: form.content,
     }
     if (props.target?.record) await interviewApi.updateRecord(props.target.record.id, body)
@@ -139,6 +146,12 @@ async function save() {
           :placeholder="tr('service.text.eGWasedaUniversityGraduateSchoolOfEconomicsHitotsubashi')" />
       </el-form-item>
       <el-form-item :label="tr('service.text.admissionsGuidance')"><el-input v-model="form.guidance" type="textarea" :rows="3" /></el-form-item>
+      <el-form-item :label="tr('learning.profile.nextAction')">
+        <div class="next-row">
+          <el-input v-model="form.nextAction" maxlength="200" :placeholder="tr('service.text.nextActionHint')" clearable />
+          <el-date-picker v-model="form.nextActionDue" type="date" :disabled="!form.nextAction.trim()" :placeholder="tr('service.text.nextActionDue')" value-format="YYYY-MM-DD" style="width: 150px" />
+        </div>
+      </el-form-item>
       <el-form-item :label="tr('service.text.other')"><el-input v-model="form.content" type="textarea" :rows="2" /></el-form-item>
     </el-form>
     <template #footer>
@@ -156,4 +169,6 @@ async function save() {
 @media (max-width: 767px) {
   .grid { grid-template-columns: 1fr; }
 }
+.next-row { display: flex; gap: 8px; width: 100%; }
+.next-row .el-input { flex: 1; }
 </style>

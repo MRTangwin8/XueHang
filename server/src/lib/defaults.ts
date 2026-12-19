@@ -20,10 +20,10 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
     name: '教务',
     dataScope: 'CAMPUS',
     codes: [
-      'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.edit',
+      'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.edit', 'residence.view', 'residence.manage',
       'schedule.view', 'schedule.edit', 'room.manage', 'class.manage', 'vip.manage', 'vip.delete_confirmed', 'attendance.manage',
       'interview.manage', 'document.manage', 'document.review', 'print.manage', 'notice.manage', 'file.manage',
-      'grade.view', 'grade.manage',
+      'grade.view', 'grade.manage', 'gradebook.manage', 'quiz.manage', 'quiz.view', 'homework.manage', 'course.manage', 'survey.manage',
     ],
   },
   {
@@ -39,7 +39,7 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
     key: 'teacher',
     name: '教师',
     dataScope: 'SELF',
-    codes: ['daily.write', 'wage.claim', 'teacher.students', 'schedule.view', 'schedule.own', 'attendance.manage', 'interview.manage', 'document.review', 'grade.enter'],
+    codes: ['daily.write', 'wage.claim', 'teacher.students', 'schedule.view', 'schedule.own', 'attendance.manage', 'interview.manage', 'document.review', 'grade.enter', 'gradebook.own', 'quiz.manage', 'homework.own', 'course.own', 'survey.own'],
   },
   {
     key: 'clerk',

@@ -24,7 +24,11 @@ declare module 'vue-router' {
     public?: boolean
     /** 学生端底部导航显示 */
     portalNav?: boolean
+    /** 此页面复用的学生端模块开关，未指定时按路径首段判断 */
+    needs?: (typeof import('./utils/portal').PORTAL_MODULES)[number]
     /** 学生端导航图标（Element Plus 图标组件名） */
     icon?: string
+    /** 只在这个业务规则（布尔值，如 academicEnabled）开启时显示和可访问 */
+    rule?: string
   }
 }

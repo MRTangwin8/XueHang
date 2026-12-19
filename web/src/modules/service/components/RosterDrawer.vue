@@ -28,7 +28,8 @@ async function load() {
   if (!props.classGroupId) return
   loading.value = true
   try {
-    roster.value = await attendanceApi.roster(props.classGroupId)
+    const data = await attendanceApi.roster(props.classGroupId)
+    if (data.classGroup.id === props.classGroupId) roster.value = data
   } finally {
     loading.value = false
   }
@@ -36,6 +37,7 @@ async function load() {
 watch(
   () => props.classGroupId,
   (id) => {
+    roster.value = null
     result.value = null
     pick.value = []
     text.value = ''
@@ -77,7 +79,8 @@ async function remove(s: { id: number; name: string }) {
     :size="isMobile ? '100%' : '560px'"
     :title="tr('service.text.classRoster', { v0: roster?.classGroup.name ?? '' })"
     @close="emit('close')">
-    <div class="add-box">
+    <el-alert v-if="roster?.classGroup.rosterLocked" :title="tr('service.text.rosterLocked')" type="info" :closable="false" />
+    <div v-else-if="roster" class="add-box">
       <el-radio-group v-model="mode" size="small">
         <el-radio-button value="pick">{{ tr('service.text.selectExistingStudents') }}</el-radio-button>
         <el-radio-button value="import">{{ tr('service.text.bulkImport') }}</el-radio-button>
@@ -111,7 +114,7 @@ async function remove(s: { id: number; name: string }) {
       <el-table-column v-if="!isMobile" :label="tr('service.text.joined')" width="100">
         <template #default="{ row }">{{ fmtDate(row.joinedAt) }}</template>
       </el-table-column>
-      <el-table-column label="" width="60">
+      <el-table-column v-if="roster && !roster.classGroup.rosterLocked" label="" width="60">
         <template #default="{ row }"><el-button link type="danger" @click="remove(row as any)">{{ tr('service.text.remove') }}</el-button></template>
       </el-table-column>
       <template #empty><el-empty :description="tr('service.text.theRosterIsEmpty')" :image-size="60" /></template>

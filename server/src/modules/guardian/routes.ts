@@ -1,0 +1,82 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import { DICTS, RULES } from '../../dict'
+import { languages } from '../../i18n/lang'
+import { prisma } from '../../lib/prisma'
+import { audit } from '../../lib/audit'
+import { conflict, forbidden, notFound } from '../../lib/errors'
+import { parse, zId, zIdParam } from '../../lib/http'
+import { perm, scopeWhere, staff, student, studentOnly } from '../../plugins/auth'
+import { studentAccess } from '../students/service'
+import { active, canChoose, defaults, deliver, revoke, visibility } from './service'
+
+const contact = z.object({
+  name: z.string().trim().min(1).max(80), relation: z.enum(DICTS.guardianRelations.map(r => r.value)), email: z.email().max(191).toLowerCase(),
+  language: z.enum(languages), monthly: z.boolean().default(true), low: z.boolean().default(false), expiry: z.boolean().default(false), status: z.enum(['ACTIVE', 'DISABLED']).default('ACTIVE')
+})
+const privacy = z.object({ attendance: z.boolean(), grades: z.boolean(), reports: z.boolean(), residence: z.boolean() })
+const guard = { preHandler: perm('student.edit', 'student.all') }
+async function access(req: FastifyRequest) {
+  const me = staff(req), { id } = parse(zIdParam, req.params)
+  const s = await prisma.student.findFirst({ where: { id, ...scopeWhere(me), deletedAt: null } })
+  if (!s || !studentAccess(me, s).canView) throw notFound()
+  return id
+}
+async function own(req: FastifyRequest) {
+  const s = await prisma.student.findFirst({ where: { id: student(req).id, ...active }, select: { id: true, birthday: true, privacy: true, campus: { select: { timezone: true } } } })
+  if (!s) throw forbidden()
+  const now = new Date(), allowed = canChoose(s.birthday, s.campus.timezone, now)
+  return { id: s.id, canChoose: allowed, settings: allowed ? privacy.parse(s.privacy ?? defaults) : visibility(s, now), residenceEnabled: RULES.residenceEnabled }
+}
+export default async function(app: FastifyInstance) {
+  app.addHook('preHandler', async () => { if (!RULES.guardianEnabled) throw forbidden('该功能暂未开放') })
+  app.get('/portal/privacy', { preHandler: studentOnly }, own)
+  app.put('/portal/privacy', { preHandler: studentOnly }, async req => {
+    const { id: studentId, canChoose } = await own(req), data = parse(privacy, req.body)
+    if (!canChoose && Object.values(data).includes(false)) throw forbidden()
+    await prisma.privacySetting.upsert({ where: { studentId }, create: { studentId, ...data }, update: data })
+    await audit(req, 'update', 'PrivacySetting', studentId)
+    return { ok: true }
+  })
+  app.get('/:id', guard, async req => prisma.guardianContact.findMany({ where: { studentId: await access(req) }, orderBy: { slot: 'asc' }, include: { links: { where: { revokedAt: null }, select: { expiresAt: true, lastViewedAt: true, viewCount: true } } } }))
+  app.post('/:id', guard, async req => {
+    const studentId = await access(req), data = parse(contact, req.body)
+    const row = await prisma.$transaction(async tx => {
+      const used = await tx.guardianContact.findMany({ where: { studentId }, select: { slot: true } })
+      const slot = [1, 2, 3].find(n => !used.some(c => c.slot === n))
+      if (!slot) throw conflict('每名学员最多添加三位保护者')
+      return tx.guardianContact.create({ data: { studentId, slot, createdById: staff(req).id, ...data } })
+    })
+    await audit(req, 'create', 'GuardianContact', row.id, { studentId })
+    return { id: row.id }
+  })
+  const path = '/:id/:contactId'
+  async function target(req: FastifyRequest) {
+    const studentId = await access(req), { contactId: id } = parse(z.object({ contactId: zId }), req.params)
+    const row = await prisma.guardianContact.findFirst({ where: { id, studentId } })
+    if (!row) throw notFound()
+    return row
+  }
+  app.put(path, guard, async req => {
+    const row = await target(req), data = parse(contact, req.body)
+    await prisma.$transaction(async tx => {
+      await tx.guardianContact.update({ where: { id: row.id, email: row.email }, data })
+      if (data.email !== row.email || data.status === 'DISABLED') await revoke(tx, row.id)
+    })
+    await audit(req, 'update', 'GuardianContact', row.id)
+    return { ok: true }
+  })
+  app.delete(path, guard, async req => {
+    const row = await target(req)
+    await prisma.guardianContact.delete({ where: { id: row.id } })
+    await audit(req, 'delete', 'GuardianContact', row.id)
+    return { ok: true }
+  })
+  for (const action of ['send', 'revoke']) app.post(path + '/' + action, guard, async req => {
+    const row = await target(req)
+    if (action === 'send') await deliver(row.id, 'manual')
+    else await revoke(prisma, row.id)
+    await audit(req, action, 'GuardianContact', row.id)
+    return { ok: true }
+  })
+}

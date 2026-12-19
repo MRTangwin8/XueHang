@@ -199,11 +199,24 @@ export default {
       customerRecycleHint: "每小时检查一次，超过天数没有跟进的「新客户 / 跟进中」客户退回公海并提醒原负责人。",
       currencyPh: "选择或输入，如：港币",
       currencyHint: "可选日元、人民币，或直接输入其他文字（如「港币」「元」）。示例：{sample}",
-      readOnlyScheduleHint: "开启后，只读账号可以新建、修改、取消课次，方便访客在公开演示站试用排课；其他数据仍然只读。正式环境请保持关闭。", versionLabel: "当前版本", vipRecordRequiredHint: "开启后，VIP 课次要先由老师填写课堂记录（授课内容）才能确认：教职工确认、学生确认都会被拦住，没有记录的课次也不会自动确认，课时一直停留在「待确认」。", loginLockEnabledHint: "默认开启。关闭后不再限制登录失败次数，已被锁定的账号和 IP 立即解除——可以用来临时解锁。关闭期间没有防暴力猜密码的保护，处理完请重新开启。锁定时长见下面的「锁定分钟数」。", portalModulesHint: "取消勾选的功能会从学生端菜单和首页消失，对应的接口也会拒绝访问。首页、通知和资料下载始终开放。", portalHomeSectionsHint: "勾选要显示的板块，用上下箭头调整先后顺序；对应功能被关闭时，该板块也不会显示。", portalWelcomeTitleHint: "留空使用默认文案。可用 {name} 代表学生姓名，例如「{name}，欢迎回来」。", portalWelcomeTextHint: "留空使用默认文案。可用 {name} 代表学生姓名，支持换行，例如写上本周提醒、联系方式。", printFileTypesHint: "PDF 自动识别页数，图片（JPG / PNG）按 1 页计算；Word / Excel / PowerPoint 无法识别页数，由学生填写实际打印页数。", timetableExportTitleHint: "留空时为「{name} 课表」。可用占位符：{name} 学员姓名、{studentNo} 学号、{from} / {to} 起止日期、{site} 机构名称。", timetableExportFooterHint: "显示在课表图片左下角，例如上课须知、联系电话。留空则不显示。可用同样的占位符。", sessionRoomRequiredHint: "默认开启。关闭后新建、修改课次时可以不分配教室（如线上课、外出活动）；不分配教室的课次不做教室冲突检测。", classAutoExtendWeeksHint: "填 0 表示关闭。开启后，系统每 30 分钟检查一次：按每个进行中班课最近四周的上课规律（星期、时间、教室、老师），把课次补到今天起 N 周。与已有课次冲突的时段会跳过；班课改为「已结课」后不再续排；VIP 课不自动续排。",
+      readOnlyScheduleHint: "开启后，只读账号可以新建、修改、取消课次，方便访客在公开演示站试用排课；其他数据仍然只读。正式环境请保持关闭。", versionLabel: "当前版本",
+      studentCheckInHint: "开启后，老师可以在班课课次上开启学生签到：屏幕显示每 30 秒更换的 4 位口令和二维码，学生在学生端输入或扫码，结果写进点名表，老师仍可修改（留修改记录）。签到只能在上课前 30 分钟到下课后 15 分钟之间开启，每次 5 分钟，可延长。",
+      studentCheckInLateMinutesHint: "填 0 表示开课后签到都记为迟到；课前签到总是记为出勤。",
+      studentCheckInIpsHint: "留空表示不限制。多个用逗号或空格分隔，支持网段（如 203.0.113.0/24）和 IPv6。用 Nginx 等反向代理时，需要在服务器配置 TRUST_PROXY=1 才能拿到学生的真实 IP。",
+      studentCheckInIpsPh: "如 203.0.113.10, 198.51.100.0/24",
+      noIpLimit: "不限制",
+      alertEnabledHint: "开启后，系统每小时检查一次，点名、签到、交作业后也会马上重算；出现连续缺席、作业逾期、出勤率低时提醒担当老师（同一学员每天最多一次）。老师可在「教师中心 → 学员预警」标记已知悉，7 天内不再提醒。关闭后全部预警自动解除。",
+      alertLowRateHint: "填 0 表示不做出勤率提醒。只按已点名的课计算，请假也算未出勤。", vipRecordRequiredHint: "开启后，VIP 课次要先由老师填写课堂记录（授课内容）才能确认：教职工确认、学生确认都会被拦住，没有记录的课次也不会自动确认，课时一直停留在「待确认」。", loginLockEnabledHint: "默认开启。关闭后不再限制登录失败次数，已被锁定的账号和 IP 立即解除——可以用来临时解锁。关闭期间没有防暴力猜密码的保护，处理完请重新开启。锁定时长见下面的「锁定分钟数」。", portalModulesHint: "取消勾选的功能会从学生端菜单和首页消失，对应的接口也会拒绝访问。首页、通知和资料下载始终开放。", portalHomeSectionsHint: "勾选要显示的板块，用上下箭头调整先后顺序；对应功能被关闭时，该板块也不会显示。", portalWelcomeTitleHint: "留空使用默认文案。可用 {name} 代表学生姓名，例如「{name}，欢迎回来」。", portalWelcomeTextHint: "留空使用默认文案。可用 {name} 代表学生姓名，支持换行，例如写上本周提醒、联系方式。", printFileTypesHint: "PDF 自动识别页数，图片（JPG / PNG）按 1 页计算；Word / Excel / PowerPoint 无法识别页数，由学生填写实际打印页数。", timetableExportTitleHint: "留空时为「{name} 课表」。可用占位符：{name} 学员姓名、{studentNo} 学号、{from} / {to} 起止日期、{site} 机构名称。", timetableExportFooterHint: "显示在课表图片左下角，例如上课须知、联系电话。留空则不显示。可用同样的占位符。", sessionRoomRequiredHint: "默认开启。关闭后新建、修改课次时可以不分配教室（如线上课、外出活动）；不分配教室的课次不做教室冲突检测。", classAutoExtendWeeksHint: "填 0 表示关闭。开启后，系统每 30 分钟检查一次：按每个进行中班课最近四周的上课规律（星期、时间、教室、老师），把课次补到今天起 N 周。与已有课次冲突的时段会跳过；班课改为「已结课」后不再续排；VIP 课不自动续排。", teacherCheckInHint: "开启后，老师可以在「我的课表」里为自己的课签到（上课前 1 小时起）和签退（下课后 6 小时内），教务可以在课次详情里补登或修改。工资规则可选择按实际授课时长计算。",
       numberingHint: "编号前缀只影响之后新建的学员 / 订单。",
-      groups: { portal: "学生端", timetable: "课表导出", vip: "VIP 课时", interview: "面谈 / 面试", document: "文书修改", print: "资料打印", student: "学员档案", board: "排课看板", customer: "客户公海", numbering: "编号与上传", login: "登录安全", dicts: "下拉选项", money: "货币 / 单位", demo: "演示" },
+      academicEnabledHint: "面向专门学校、大学院预科和小型大学：学期、节次、科目目录、开讲科目、时间割、选课、科目成绩与成绩单。默认关闭；关闭时相关菜单、学生端入口、接口和后台任务全部停用，已有数据保留。",
+      academicCreditCapHint: "每学期最多可选的学分合计，填 0 表示不限。学期上单独设置的上限优先。",
+      groups: { portal: "学生端", timetable: "课表导出", vip: "VIP 课时", interview: "面谈 / 面试", document: "文书修改", print: "资料打印", student: "学员档案", board: "排课看板", learning: "签到与预警", academic: "学期制教务", customer: "客户公海", numbering: "编号与上传", login: "登录安全", dicts: "下拉选项", money: "货币 / 单位", demo: "演示" },
       fields: {
-        vipAutoConfirmEnabled: "自动确认 VIP 课时", vipAutoConfirmHours: "下课后自动确认等待小时数", vipStudentConfirm: "允许学生确认课时", vipRecordRequired: "先填写课堂记录才能确认 VIP 课时", loginLockEnabled: "启用登录失败锁定", portalModules: "学生端开放的功能", portalHomeSections: "学生端首页板块与顺序", portalWelcomeTitle: "首页欢迎标题", portalWelcomeText: "首页欢迎说明", portalHomeShowFiles: "首页显示「资料下载」按钮", portalGradeShowRank: "我的成绩：显示名次", portalGradeShowAverage: "我的成绩：显示平均分", portalGradeShowBest: "我的成绩：显示最好得分率", printFileTypes: "可上传的文件格式", timetableExportTitle: "课表图片标题", timetableExportFooter: "课表图片页脚", timetableExportShowTeacher: "课表图片显示老师", timetableExportShowRoom: "课表图片显示教室", sessionRoomRequired: "排课必须选择教室", classAutoExtendWeeks: "班课按周自动续排（周数）",
+        vipAutoConfirmEnabled: "自动确认 VIP 课时", vipAutoConfirmHours: "下课后自动确认等待小时数", vipStudentConfirm: "允许学生确认课时", vipRecordRequired: "先填写课堂记录才能确认 VIP 课时", loginLockEnabled: "启用登录失败锁定", portalModules: "学生端开放的功能", portalHomeSections: "学生端首页板块与顺序", portalWelcomeTitle: "首页欢迎标题", portalWelcomeText: "首页欢迎说明", portalHomeShowFiles: "首页显示「资料下载」按钮", portalQuizPractice: "练习测验：允许自由练习和错题重练", portalGradeShowRank: "我的成绩：显示名次", portalGradeShowAverage: "我的成绩：显示平均分", portalGradeShowBest: "我的成绩：显示最好得分率", printFileTypes: "可上传的文件格式", timetableExportTitle: "课表图片标题", timetableExportFooter: "课表图片页脚", timetableExportShowTeacher: "课表图片显示老师", timetableExportShowRoom: "课表图片显示教室", sessionRoomRequired: "排课必须选择教室", classAutoExtendWeeks: "班课按周自动续排（周数）", teacherCheckIn: "老师签到 / 签退",
+        studentCheckIn: "学生自助签到（口令 / 二维码）", studentCheckInLateMinutes: "开课后多少分钟签到记为迟到", studentCheckInIps: "只允许从这些 IP 签到（校内网络）",
+        alertEnabled: "学员预警", alertAbsenceStreak: "连续缺席几次提醒", alertOverdueCount: "逾期未交几份作业提醒", alertLowRate: "出勤率低于（%）提醒",
+        alertLowRateMin: "至少已点名几节才算出勤率", alertWindowDays: "统计最近多少天",
+        academicEnabled: "启用学期制教务", academicCreditCap: "每学期学分上限",
         interviewCancelLockHours: "开始前不可取消小时数", interviewConfirmText: "预约确认提示语", documentEditHours: "提交后可修改小时数",
         documentMaxEdits: "最多修改次数", documentReturnDays: "返还期限（天）", documentRulesText: "文书规则说明", printPriceBW: "黑白单面价格（每张）",
         printPriceColor: "彩色单面价格（每张）", printCurrency: "打印费货币 / 单位", wageCurrency: "工资货币 / 单位", readOnlyCanSchedule: "只读（演示）账号可以排课", printCutoff: "当日截止时刻", printReadyTime: "可领取时刻", printGuideText: "打印使用说明",
@@ -226,6 +239,7 @@ export default {
       logs: "操作日志",
     },
     permGroups: {
+      academic: "学期制教务",
       home: "信息中心 / 教师中心",
       crm: "客户管理",
       students: "学员管理",
@@ -235,6 +249,19 @@ export default {
       system: "系统设置",
     },
     perms: {
+      academic: {
+        manage: "管理学期、节次、科目目录、开讲科目和时间割",
+        register: "管理选课、确认名单、抽签和批量登记",
+        grade: "确认科目成绩、认定学分、签发成绩单"
+      },
+      application: {
+        manage: "设置申请类型和表单",
+        review: "审批、办理数据范围内学员的申请"
+      },
+      gradebook: {
+        own: "管理本人主讲班课的加权成绩册",
+        manage: "查看和管理数据范围内全部班课的成绩册"
+      },
       grade: { view: "成绩管理：查看考试与成绩", enter: "成绩管理：录入成绩（已有的考试）", publish: "成绩管理：发布 / 撤回到学生端", manage: "成绩管理：创建 / 编辑 / 删除考试、管理名单（含录入与发布）" },
       daily: { write: "写日报" },
       crm: {
@@ -244,7 +271,11 @@ export default {
         channel: "渠道与合作机构管理",
         report: "报表统计 / 业绩排行",
       },
-      wage: { claim: "工资申报", review: "薪资申请审核" },
+      quiz: { manage: "题库与测验：录题、组卷、发布、指派", view: "题库与测验：查看测验与成绩" },
+      homework: { own: "作业：给本人的课次 / 班课布置作业、批改", manage: "作业：查看和管理数据范围内的全部作业" },
+      course: { own: "课程内容：编辑本人主讲班课的课程内容", manage: "课程内容：查看和编辑数据范围内全部班课的课程内容" },
+      survey: { own: "问卷：查看本人的授课评价结果", manage: "问卷：创建、发布问卷和授课评价，查看数据范围内的结果" },
+      wage: { claim: "工资申报", review: "薪资申请审核", rules: "工资规则（上课自动生成工资的计算方式）" },
       teacher: { students: "我担当的学生" },
       student: { enroll: "新学员报名", view: "我的在籍学员", all: "全部在籍学员", edit: "编辑学员档案" },
       order: {

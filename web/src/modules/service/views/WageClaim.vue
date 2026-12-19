@@ -149,6 +149,9 @@ onMounted(load)
         <el-table-column :label="tr('service.text.category')">
           <template #default="{ row }: any">
             <DictTag dict="wageCategories" :value="row.category" />
+            <el-tag v-if="row.source === 'AUTO'" size="small" type="primary" effect="plain" disable-transitions class="src-tag">{{ tr('service.text.wageAuto') }}</el-tag>
+            <el-tag v-else-if="row.source === 'ADJUST'" size="small" type="warning" effect="plain" disable-transitions class="src-tag">{{ tr('service.text.wageAdjust') }}</el-tag>
+            <el-tooltip v-if="row.calcNote" :content="row.calcNote" placement="top"><el-icon class="calc-icon"><InfoFilled /></el-icon></el-tooltip>
           </template>
         </el-table-column>
         <el-table-column :label="tr('service.text.duration2')" width="90">
@@ -164,7 +167,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column :label="tr('common.operation')" width="130">
           <template #default="{ row }: any">
-            <template v-if="row.status==='PENDING'">
+            <template v-if="row.status==='PENDING' && (row.source ?? 'MANUAL') === 'MANUAL'">
               <el-button link type="primary" @click="open(row)">{{ tr('common.edit') }}</el-button>
               <el-button link type="danger" @click="remove(row)">{{ tr('common.delete') }}</el-button>
             </template>
@@ -209,3 +212,8 @@ onMounted(load)
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.src-tag { margin-left: 4px; }
+.calc-icon { margin-left: 4px; color: var(--xh-text-2); cursor: help; vertical-align: middle; }
+</style>

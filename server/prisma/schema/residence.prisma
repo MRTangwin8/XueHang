@@ -1,0 +1,52 @@
+model ResidenceInfo {
+  studentId Int @id
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  status String
+  expiresAt DateTime?
+  cardLast4 String?
+  workPermit Boolean @default(false)
+  workPermitAt DateTime?
+  passportExpiresAt DateTime?
+  note String?
+  updatedAt DateTime @updatedAt
+  updatedById Int?
+  logs ResidenceLog[]
+  reminders ResidenceReminder[]
+}
+
+model ResidenceLog {
+  id Int @id @default(autoincrement())
+  studentId Int
+  info ResidenceInfo @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  actorId Int
+  before String?
+  after String
+  @@index([studentId, createdAt])
+}
+
+model ResidenceReminder {
+  studentId Int
+  info ResidenceInfo @relation(fields: [studentId], references: [studentId], onDelete: Cascade)
+  kind String
+  threshold Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@id([studentId, kind, threshold, expiresAt])
+}
+
+model ResidenceCase {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  month String
+  rate Float
+  status String @default("OPEN")
+  record String?
+  interviewId Int?
+  handledById Int?
+  handledAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([studentId, month])
+  @@index([status, month])
+}

@@ -107,6 +107,8 @@ onMounted(async () => {
 // ---------- 操作 ----------
 /** el-table 插槽 row 类型为 DefaultRow，这里收窄 */
 const R = (r: unknown) => r as StudentRow
+/** 学员预警提示文字：如「连续缺席、作业逾期」 */
+const alertTip = (kinds: string[]) => kinds.map((k) => t(`learning.kind.${k}`)).join('、')
 const orderDlg = ref(false)
 const orderStudent = ref<StudentRow | null>(null)
 function openOrder(s: StudentRow) {
@@ -174,6 +176,7 @@ async function restore(s: StudentRow) {
       <div v-for="s in rows" :key="s.id" class="s-card" @click="detail(s)">
         <div class="s-top">
           <span class="s-name">{{ s.name }}</span>
+          <el-tooltip v-if="s.alerts?.length" :content="alertTip(s.alerts)"><el-icon class="alert-ic"><WarningFilled /></el-icon></el-tooltip>
           <span class="muted">{{ s.studentNo }}</span>
           <span class="spacer" />
           <DictTag dict="studentStatuses" :value="s.status" />
@@ -221,6 +224,9 @@ async function restore(s: StudentRow) {
       <el-table-column :label="t('students.messages.student')" min-width="150" fixed>
         <template #default="{ row }">
           <el-button link type="primary" class="name-btn" @click="detail(R(row))">{{ row.name }}</el-button>
+          <el-tooltip v-if="row.alerts?.length" :content="alertTip(row.alerts)">
+            <router-link :to="`/students/${row.id}?tab=learning`" class="alert-link" @click.stop><el-icon class="alert-ic"><WarningFilled /></el-icon></router-link>
+          </el-tooltip>
           <div class="muted">{{ row.studentNo }}<template v-if="row.nameAlt"> · {{ row.nameAlt }}</template></div>
         </template>
       </el-table-column>
@@ -297,4 +303,6 @@ async function restore(s: StudentRow) {
 .s-line { font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .s-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .s-actions:empty { display: none; }
+.alert-ic { color: var(--el-color-danger); vertical-align: middle; margin-left: 4px; }
+.alert-link { display: inline-flex; }
 </style>

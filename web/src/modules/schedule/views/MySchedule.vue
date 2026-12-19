@@ -9,6 +9,9 @@ import { dayjs, today, toApi } from '@/utils/time'
 import { scheduleApi, type SessionItem } from '../api'
 import { weekdayLabel, addDays, dateOf, kindStyle, KIND_LABEL, timeRange } from '../utils'
 import SessionDrawer from '../components/SessionDrawer.vue'
+import { useDict } from '@/stores/dict'
+import { fmtTime } from '@/utils/time'
+import { canCheckIn, canCheckOut } from '../utils-check'
 
 const { t } = useI18n()
 
@@ -28,9 +31,10 @@ async function load() {
 onMounted(load)
 
 const now = () => Date.now()
+const checkOn = computed(() => !!useDict().rules?.teacherCheckIn)
 const todo = computed(() =>
   list.value
-    .filter((s) => new Date(s.startAt).getTime() <= now() && (s.status === 'SCHEDULED' || (!s.hasRecord && s.kind !== 'OTHER')))
+    .filter((s) => new Date(s.startAt).getTime() <= now() && (s.status === 'SCHEDULED' || (!s.hasRecord && s.kind !== 'OTHER') || (checkOn.value && new Date(s.endAt).getTime() <= now() && canCheckOut(s))))
     .sort((a, b) => b.startAt.localeCompare(a.startAt)),
 )
 const upcoming = computed(() => {
@@ -57,6 +61,18 @@ async function confirm(s: SessionItem) {
   await scheduleApi.confirm(s.id)
   ElMessage.success(t('schedule.confirmed'))
   load()
+}
+const checking = ref<number | null>(null)
+async function doCheck(s: SessionItem, kind: 'in' | 'out') {
+  checking.value = s.id
+  try {
+    if (kind === 'in') await scheduleApi.checkIn(s.id)
+    else await scheduleApi.checkOut(s.id)
+    ElMessage.success(kind === 'in' ? t('schedule.check.inDone') : t('schedule.check.outDone'))
+    load()
+  } finally {
+    checking.value = null
+  }
 }
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
@@ -98,6 +114,7 @@ const dayLabel = (d: string) => (d === today() ? t('common.today') : d === addDa
             }}</el-tag>
             <el-button v-if="s.status === 'SCHEDULED' && s.canEdit" size="small" type="primary" @click="confirm(s)">{{ t('common.confirmTitle') }}</el-button>
             <el-button v-if="!s.hasRecord && s.kind !== 'OTHER'" size="small" @click="open(s.id)">{{ t('schedule.writeRecord') }}</el-button>
+            <el-button v-if="checkOn && canCheckOut(s)" size="small" type="warning" :loading="checking === s.id" @click="doCheck(s, 'out')">{{ t('schedule.check.out') }}</el-button>
           </div>
         </div>
       </div>
@@ -119,7 +136,12 @@ const dayLabel = (d: string) => (d === today() ? t('common.today') : d === addDa
                 <div class="muted">{{ s.room?.name ?? t('schedule.noRoomAssigned') }}<template v-if="s.vipPackage"> · {{ s.vipPackage.student.name }}</template>
                 </div>
               </div>
-              <div class="ops"><DictTag dict="sessionStatuses" :value="s.status" /></div>
+              <div class="ops" @click.stop>
+                <el-tag v-if="s.checkInAt" size="small" type="success" effect="plain" disable-transitions>{{ fmtTime(s.checkInAt) }}–{{ s.checkOutAt ? fmtTime(s.checkOutAt) : '' }}</el-tag>
+                <el-button v-if="checkOn && canCheckIn(s)" size="small" type="success" :loading="checking === s.id" @click="doCheck(s, 'in')">{{ t('schedule.check.in') }}</el-button>
+                <el-button v-else-if="checkOn && canCheckOut(s)" size="small" type="warning" :loading="checking === s.id" @click="doCheck(s, 'out')">{{ t('schedule.check.out') }}</el-button>
+                <DictTag dict="sessionStatuses" :value="s.status" />
+              </div>
             </div>
           </div>
         </div>

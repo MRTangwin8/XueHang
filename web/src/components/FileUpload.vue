@@ -13,11 +13,11 @@ import { http } from '@/api/http'
 const { t } = useI18n()
 
 export interface UploadedFile { url: string; name: string; size: number }
-const props = defineProps<{ kind: 'document' | 'print' | 'image' | 'file' | 'logo'; tip?: string; buttonText?: string; accept?: string }>()
+const props = defineProps<{ kind: 'document' | 'print' | 'image' | 'file' | 'logo' | 'audio'; tip?: string; buttonText?: string; accept?: string }>()
 const emit = defineEmits<{ uploaded: [file: UploadedFile] }>()
 const current = ref<UploadedFile | null>(null)
 
-const ACCEPT: Record<string, string> = { document: '.txt', print: '.pdf,.jpg,.jpeg', image: 'image/*', file: '', logo: '.png,.jpg,.jpeg,.webp' }
+const ACCEPT: Record<string, string> = { document: '.txt', print: '.pdf,.jpg,.jpeg', image: 'image/*', file: '', logo: '.png,.jpg,.jpeg,.webp', audio: '.mp3,.m4a,.wav,.ogg' }
 
 async function upload(opt: UploadRequestOptions) {
   const fd = new FormData()

@@ -11,6 +11,7 @@ import { MENU_GROUPS } from '@/menu'
 import { tt } from '@/i18n'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
+import { ruleOn } from '@/utils/portal'
 
 interface Item { key: string; title: string; path: string; kind: 'page' | 'setting' | 'student'; group?: string; words?: string }
 
@@ -23,7 +24,7 @@ const input = ref<{ focus: () => void; blur: () => void }>()
 /** 菜单页面 */
 const pages = computed<Item[]>(() =>
   adminChildren
-    .filter((r) => r.meta?.title && !r.meta?.hidden && auth.can(r.meta?.perm))
+    .filter((r) => r.meta?.title && !r.meta.hidden && auth.can(r.meta.perm) && ruleOn(r.meta.rule))
     .map((r) => {
       const g = MENU_GROUPS.find((x) => x.key === r.meta?.group)
       return { key: 'p:' + r.path, title: tt(r.meta?.title as string), path: '/' + r.path, kind: 'page' as const, group: g ? t(g.title) : '' }
@@ -38,11 +39,13 @@ const RULE_GROUPS: Record<string, string[]> = {
   print: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'],
   money: ['wageCurrency'],
   student: ['maxAdmissions'],
-  board: ['sessionRoomRequired', 'classAutoExtendWeeks', 'boardStartHour', 'boardEndHour'],
+  board: ['sessionRoomRequired', 'classAutoExtendWeeks', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'],
+  learning: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'],
+  academic: ['academicEnabled', 'academicCreditCap'],
   customer: ['customerRecycleEnabled', 'customerRecycleDays'],
   numbering: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'],
   login: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'],
-  portal: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'],
+  portal: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalQuizPractice', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'],
   timetable: ['timetableExportTitle', 'timetableExportFooter', 'timetableExportShowTeacher', 'timetableExportShowRoom'],
   demo: ['readOnlyCanSchedule'],
   dicts: [],
@@ -54,7 +57,7 @@ const settings = computed<Item[]>(() => {
     for (const [g, fields] of Object.entries(RULE_GROUPS)) {
       out.push({ key: 's:rules:' + g, title: t(`system.rules.groups.${g}`), path: `/system/rules?tab=${g}`, kind: 'setting', group: rulesTitle })
       for (const f of fields) {
-        const k = `system.rules.fields.${f}`
+        const k = f.startsWith('makeup') ? `makeup.rules.${f}` : `system.rules.fields.${f}`
         if (te(k)) out.push({ key: 's:rule:' + f, title: t(k), path: `/system/rules?tab=${g}`, kind: 'setting', group: `${rulesTitle} · ${t(`system.rules.groups.${g}`)}` })
       }
     }

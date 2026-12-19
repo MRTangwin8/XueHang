@@ -8,6 +8,7 @@ import { staff, staffOnly, student, studentOnly } from '../../plugins/auth'
 import { assertCanView, loadStudentOr404 } from '../students/service'
 import { RULES } from '../../dict'
 import { confirmSession, remainingOf } from './service'
+import { syncWageLater } from '../service/wage-rules'
 
 const zRange = z.object({ from: z.coerce.date(), to: z.coerce.date() })
 
@@ -126,6 +127,7 @@ export default async function (app: FastifyInstance) {
       if (!(await confirmSession(tx, id, 'STUDENT'))) throw conflict('课次状态已变化，请刷新')
     })
     await prisma.operationLog.create({ data: { action: 'studentConfirm', entity: 'Session', entityId: String(id), detail: JSON.stringify({ studentId: me.id }), ip: req.ip } })
+    syncWageLater([id], app.log)
     return { ok: true }
   })
 }

@@ -1,0 +1,40 @@
+/// 按入学年度、学部及招生批次记录募集要项，日期为日本当地日历日期。
+model AdmissionGuide {
+  id          Int      @id @default(autoincrement())
+  year        Int
+  university  String
+  faculty     String
+  department  String
+  round       String
+  url         String?
+  conditions  String
+  materials   String
+  opens       String
+  deadline    String
+  exam        String?
+  interview   String?
+  result      String?
+  archived    Boolean @default(false)
+  version     Int     @default(1)
+  targets     AdmissionTarget[]
+
+  @@unique([year, university, faculty, department, round])
+}
+
+model AdmissionTarget {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  student     Student  @relation(fields: [studentId], references: [id])
+  guideId     Int
+  guide       AdmissionGuide @relation(fields: [guideId], references: [id])
+  tier        String
+  status      String   @default("PREPARING")
+  completed   String   @default("[]")
+  feedback    String?
+  internal    String?
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([studentId, guideId])
+  @@index([guideId, status])
+}

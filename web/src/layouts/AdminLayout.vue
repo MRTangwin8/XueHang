@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminChildren } from '@/router'
 import { MENU_GROUPS } from '@/menu'
 import { useAuth } from '@/stores/auth'
+import { ruleOn } from '@/utils/portal'
 import { useIsMobile } from '@/utils/format'
 import { useVersion, versionText } from '@/utils/version'
 import NotificationBell from '@/components/NotificationBell.vue'
@@ -28,7 +29,7 @@ const menu = computed(() =>
   MENU_GROUPS.map((g) => ({
     ...g,
     items: adminChildren
-      .filter((r) => r.meta?.group === g.key && !r.meta?.hidden && auth.can(r.meta?.perm))
+      .filter((r) => r.meta?.group === g.key && !r.meta?.hidden && auth.can(r.meta?.perm) && ruleOn(r.meta?.rule))
       .sort((a, b) => (a.meta?.order ?? 50) - (b.meta?.order ?? 50))
       .map((r) => ({ path: '/' + r.path, title: tt(r.meta?.title) || r.path })),
   })).filter((g) => g.items.length),
@@ -176,6 +177,16 @@ function logout() {
 .weak-pw { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 20px; background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e; font-size: 13px; }
 .weak-pw .el-icon { color: #d97706; }
 :global(.xh-drawer .el-drawer__body) { padding: 0; }
+@media (min-width: 768px) {
+  .topbar :deep(.lang-btn), .user { white-space: nowrap; }
+  .topbar :deep(.el-dropdown), .avatar { flex-shrink: 0; }
+  .crumb { flex-shrink: 1; overflow: hidden; }
+  .uname { max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 768px) and (max-width: 1280px) {
+  .uname, .topbar :deep(.lang-btn .name) { display: none; }
+  .topbar { gap: 10px; }
+}
 @media (max-width: 767px) {
   .topbar { height: 56px; padding: 0 12px; gap: 10px; }
 }

@@ -191,6 +191,8 @@ export default {
       providers: { gmail: "Gmail", outlook: "Outlook", qq: "QQ Mail", "163": "163 Mail", yahooJapan: "Yahoo! JAPAN", custom: "Benutzerdefiniert" },
     },
     rules: {
+      academicEnabledHint: "Für Fachschulen, Vorbereitungskurse und kleine Hochschulen: Semester, Zeitblöcke, Fächer, Kurse, Stundenpläne, Belegung, Noten und Leistungsnachweise. Standardmäßig aus. Beim Ausschalten werden Menüs und Studierendenseiten ausgeblendet sowie APIs und Hintergrundaufgaben deaktiviert. Daten bleiben erhalten.",
+      academicCreditCapHint: "Maximale Leistungspunkte pro Semester. 0 bedeutet unbegrenzt. Die Einstellung des Semesters hat Vorrang.",
       confirmTitle: "Confirm", immediateHint: "Saved business rules and dropdown options take effect immediately.", newLoginHint: "Login security changes apply to new sign-ins.",
       saved: "Business rules saved", resetDone: "Defaults restored", resetAll: "Restore all defaults", resetAllConfirm: "Restore all business rules to defaults?",
       resetDictConfirm: "Restore this dropdown to defaults?", boardRangeError: "The board end time must be later than the start time", duplicateValue: "This option already exists",
@@ -205,10 +207,30 @@ export default {
       currencyPh: "Wählen oder eingeben, z. B. HKD",
       currencyHint: "Yen, Yuan oder beliebiger Text (z. B. HKD). Beispiel: {sample}",
       readOnlyScheduleHint: "Aktiviert dürfen Nur-Lesen-Konten Stunden anlegen, ändern und absagen, damit Besucher einer Demo-Website die Planung ausprobieren können; alles andere bleibt schreibgeschützt. Im Echtbetrieb ausschalten.", versionLabel: "Aktuelle Version", vipRecordRequiredHint: "Wenn aktiviert, kann eine VIP-Stunde erst bestätigt werden, nachdem die Lehrkraft das Unterrichtsprotokoll ausgefüllt hat: Bestätigung durch Personal und Schüler ist gesperrt, Stunden ohne Protokoll werden nicht automatisch bestätigt; die Stunden bleiben ausstehend.", loginLockEnabledHint: "Standardmäßig aktiviert. Wenn deaktiviert, werden Fehlversuche nicht begrenzt und gesperrte Konten oder IPs sofort freigegeben – nützlich zum vorübergehenden Entsperren. Währenddessen besteht kein Schutz vor Brute-Force-Angriffen; danach wieder aktivieren. Die Dauer wird unten über die „Sperrminuten“ festgelegt.", portalModulesHint: "Abgewählte Funktionen verschwinden aus Menü und Startseite der Schüler, die zugehörigen APIs verweigern den Zugriff. Startseite, Mitteilungen und Downloads sind immer verfügbar.", portalHomeSectionsHint: "Bereiche zum Anzeigen anhaken und mit den Pfeilen umsortieren. Ein Bereich wird auch ausgeblendet, wenn seine Funktion deaktiviert ist.", portalWelcomeTitleHint: "Leer = Standardtext. {name} steht für den Namen des Schülers, z. B. „Willkommen zurück, {name}“.", portalWelcomeTextHint: "Leer = Standardtext. {name} steht für den Namen des Schülers; Zeilenumbrüche bleiben erhalten (Hinweise, Kontakt).", printFileTypesHint: "PDF-Seiten werden automatisch erkannt, Bilder (JPG / PNG) zählen als 1 Seite; bei Word / Excel / PowerPoint gibt der Schüler die Seitenzahl an.", timetableExportTitleHint: "Leer = „Stundenplan {name}“. Platzhalter: {name} Name, {studentNo} Schülernummer, {from} / {to} Zeitraum, {site} Name der Einrichtung.", timetableExportFooterHint: "Wird unten links im Bild angezeigt (Hinweise, Telefon …). Leer = nicht anzeigen. Gleiche Platzhalter.", sessionRoomRequiredHint: "Standardmäßig aktiviert. Wenn deaktiviert, können Stunden ohne Raum angelegt oder geändert werden (Online-Unterricht, externe Aktivitäten); für solche Stunden erfolgt keine Raumkonfliktprüfung.", classAutoExtendWeeksHint: "0 = aus. Wenn aktiv, ergänzt das System alle 30 Minuten nach dem Muster der letzten vier Wochen jedes laufenden Kurses (Wochentag, Zeit, Raum, Lehrkraft) Stunden bis N Wochen ab heute. Kollidierende Termine werden übersprungen; beendete Kurse und VIP-Stunden werden nicht fortgeführt.",
+    teacherCheckInHint: "Lehrkräfte können unter „Mein Stundenplan“ für ihren Unterricht ab 1 Stunde vor Beginn einstempeln und bis 6 Stunden nach Ende ausstempeln. Die Verwaltung kann Zeiten in den Unterrichtsdetails nachtragen oder ändern. Die Vergütungsregeln können die tatsächliche Unterrichtsdauer zugrunde legen.",
+      studentCheckInHint: "Lehrkräfte können den Check-in für Gruppenunterricht starten. Auf dem Bildschirm wechseln alle 30 Sekunden ein vierstelliger Code und ein QR-Code. Schüler geben den Code im Schülerportal ein oder scannen den QR-Code. Die Anwesenheit wird direkt in die Liste eingetragen. Korrekturen durch Lehrkräfte werden protokolliert. Der Check-in kann ab 30 Minuten vor Unterrichtsbeginn bis 15 Minuten nach Unterrichtsende gestartet werden. Er dauert 5 Minuten und kann verlängert werden.",
+      studentCheckInLateMinutesHint: "Bei 0 gilt jeder Check-in nach Unterrichtsbeginn als Verspätung. Vor Unterrichtsbeginn zählt er immer als anwesend.",
+      studentCheckInIpsHint: "Leer lassen für unbegrenzten Zugriff. Mehrere Adressen durch Kommas oder Leerzeichen trennen. IP-Bereiche (z. B. 203.0.113.0/24) und IPv6 sind möglich. Bei einem Reverse-Proxy wie Nginx auf dem Server TRUST_PROXY=1 setzen, um die tatsächliche IP-Adresse des Schülers zu erhalten.",
+      studentCheckInIpsPh: "Z. B. 203.0.113.10, 198.51.100.0/24",
+      noIpLimit: "Keine Einschränkung",
+      alertEnabledHint: "Die Prüfung erfolgt stündlich sowie direkt nach Anwesenheitskontrolle, Check-in oder Hausaufgabenabgabe. Bei Fehlzeiten in Folge, überfälligen Hausaufgaben oder niedriger Anwesenheitsquote erhält die betreuende Lehrkraft höchstens eine Meldung pro Schüler und Tag. Unter Lehrerbereich → Schülerwarnungen können Sie die Warnung zur Kenntnis nehmen und Erinnerungen für 7 Tage pausieren. Beim Deaktivieren entfallen alle Warnungen.",
+      alertLowRateHint: "Mit 0 deaktivieren Sie Warnungen bei niedriger Anwesenheitsquote. Nur Stunden mit erfasster Anwesenheit zählen. Beurlaubungen gelten als Abwesenheit.",
       numberingHint: "Nummernpräfixe gelten nur für danach neu angelegte Schüler und Aufträge.",
-      groups: { portal: "Schülerportal", timetable: "Stundenplan-Export", vip: "VIP-Unterricht", interview: "Gespräche", document: "Dokumentkorrektur", print: "Druck", student: "Schülerdaten", board: "Stundenplan", customer: "Kundenpool", numbering: "Nummern und Uploads", login: "Anmeldesicherheit", dicts: "Auswahllisten", money: "Währung / Einheit", demo: "Demo" },
+      groups: { academic: "Studienverwaltung", learning: "Check-in und Warnungen", portal: "Schülerportal", timetable: "Stundenplan-Export", vip: "VIP-Unterricht", interview: "Gespräche", document: "Dokumentkorrektur", print: "Druck", student: "Schülerdaten", board: "Stundenplan", customer: "Kundenpool", numbering: "Nummern und Uploads", login: "Anmeldesicherheit", dicts: "Auswahllisten", money: "Währung / Einheit", demo: "Demo" },
       fields: {
-        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Unterrichtsprotokoll vor Bestätigung von VIP-Stunden verlangen", loginLockEnabled: "Sperre nach fehlgeschlagenen Anmeldungen", portalModules: "Für Schüler verfügbare Funktionen", portalHomeSections: "Bereiche und Reihenfolge der Schüler-Startseite", portalWelcomeTitle: "Begrüßungstitel", portalWelcomeText: "Begrüßungstext", portalHomeShowFiles: "Schaltfläche „Materialien“ auf der Startseite zeigen", portalGradeShowRank: "Meine Noten: Rang anzeigen", portalGradeShowAverage: "Meine Noten: Durchschnitt anzeigen", portalGradeShowBest: "Meine Noten: beste Quote anzeigen", printFileTypes: "Zulässige Dateiformate", timetableExportTitle: "Titel des Stundenplanbilds", timetableExportFooter: "Fußzeile des Stundenplanbilds", timetableExportShowTeacher: "Lehrkraft im Bild anzeigen", timetableExportShowRoom: "Raum im Bild anzeigen", sessionRoomRequired: "Raum beim Planen erforderlich", classAutoExtendWeeks: "Gruppenkurse wöchentlich automatisch fortführen (Wochen)",
+        academicEnabled: "Semesterbetrieb aktivieren",
+        academicCreditCap: "Punktelimit je Semester",
+        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Unterrichtsprotokoll vor Bestätigung von VIP-Stunden verlangen", loginLockEnabled: "Sperre nach fehlgeschlagenen Anmeldungen", portalModules: "Für Schüler verfügbare Funktionen", portalHomeSections: "Bereiche und Reihenfolge der Schüler-Startseite", portalWelcomeTitle: "Begrüßungstitel", portalWelcomeText: "Begrüßungstext", portalHomeShowFiles: "Schaltfläche „Materialien“ auf der Startseite zeigen", portalQuizPractice: "Tests: freies Üben und Fehlerwiederholung erlauben", portalGradeShowRank: "Meine Noten: Rang anzeigen", portalGradeShowAverage: "Meine Noten: Durchschnitt anzeigen", portalGradeShowBest: "Meine Noten: beste Quote anzeigen", printFileTypes: "Zulässige Dateiformate", timetableExportTitle: "Titel des Stundenplanbilds", timetableExportFooter: "Fußzeile des Stundenplanbilds", timetableExportShowTeacher: "Lehrkraft im Bild anzeigen", timetableExportShowRoom: "Raum im Bild anzeigen", sessionRoomRequired: "Raum beim Planen erforderlich", classAutoExtendWeeks: "Gruppenkurse wöchentlich automatisch fortführen (Wochen)",
+      teacherCheckIn: "Ein- und Ausstempeln für Lehrkräfte",
+        studentCheckIn: "Selbstständiger Check-in für Schüler (Code / QR-Code)",
+        studentCheckInLateMinutes: "Minuten nach Unterrichtsbeginn, ab denen der Check-in als verspätet gilt",
+        studentCheckInIps: "Check-in nur von diesen IP-Adressen zulassen (Schulnetz)",
+        alertEnabled: "Schülerwarnungen",
+        alertAbsenceStreak: "Fehlzeiten in Folge bis zur Warnung",
+        alertOverdueCount: "Überfällige, nicht abgegebene Hausaufgaben bis zur Warnung",
+        alertLowRate: "Warnen bei Anwesenheitsquote unter (%)",
+        alertLowRateMin: "Mindestzahl erfasster Stunden für die Anwesenheitsquote",
+        alertWindowDays: "Anzahl der letzten Tage für die Berechnung",
         interviewCancelLockHours: "Cancellation lock hours", interviewConfirmText: "Booking confirmation text", documentEditHours: "Document edit window (hours)",
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Preis Schwarzweiß (pro Blatt)",
         printPriceColor: "Preis Farbe (pro Blatt)", printCurrency: "Druck-Währung / Einheit", wageCurrency: "Lohn-Währung / Einheit", readOnlyCanSchedule: "Nur-Lesen-Konten (Demo) dürfen Unterricht planen", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
@@ -231,17 +253,35 @@ export default {
       logs: "Aktivitätsprotokoll",
     },
     permGroups: {
+      academic: "Studienverwaltung",
       home: "Informationszentrum / Lehrkräfte", crm: "Kundenverwaltung", students: "Lernendenverwaltung",
       schedule: "Unterrichtsverwaltung", service: "Unterrichtsservice", hr: "Personalwesen", system: "Systemeinstellungen",
     },
     perms: {
+      academic: {
+        manage: "Semester, Zeitblöcke, Fächer, Kurse und Stundenpläne verwalten",
+        register: "Belegung, Listen, Losverfahren und Sammelanmeldung verwalten",
+        grade: "Noten bestätigen, Leistungspunkte anerkennen und Nachweise ausstellen"
+      },
+      application: {
+        manage: "Antragsarten und Formulare einrichten",
+        review: "Anträge im Zuständigkeitsbereich prüfen und bearbeiten"
+      },
+      gradebook: {
+        own: "Gewichtete Notenbücher eigener Klassen verwalten",
+        manage: "Notenbücher aller zugelassenen Klassen einsehen und verwalten"
+      },
       grade: { view: "Noten: Prüfungen und Noten ansehen", enter: "Noten: Noten eintragen (vorhandene Prüfungen)", publish: "Noten: im Schülerportal veröffentlichen / zurückziehen", manage: "Noten: Prüfungen anlegen / ändern / löschen, Listen verwalten (inkl. Eintragen und Veröffentlichen)" },
       daily: { write: "Tagesberichte schreiben" },
       crm: {
         daily: { all: "Tagesberichte aller Mitarbeitenden (alle anzeigen)" }, customer: { view: "Meine Kunden", all: "Alle Kunden (alle anzeigen)" },
         pool: "Gemeinsamer Kundenpool (übernehmen / zuweisen)", channel: "Kanäle und Partner verwalten", report: "Berichte / Leistungsrangliste",
       },
-      wage: { claim: "Vergütung beantragen", review: "Vergütungsanträge prüfen" }, teacher: { students: "Meine zugewiesenen Lernenden" },
+      quiz: { manage: "Fragenpool & Tests: Fragen erfassen, Tests erstellen, veröffentlichen, zuweisen", view: "Fragenpool & Tests: Tests und Ergebnisse ansehen" },
+      homework: { own: "Hausaufgaben: Hausaufgaben für eigene Unterrichtsstunden und Klassen aufgeben und korrigieren", manage: "Hausaufgaben: alle Hausaufgaben im eigenen Zugriffsbereich ansehen und verwalten" },
+      course: { own: "Kursinhalte: Inhalte der selbst geleiteten Klassen bearbeiten", manage: "Kursinhalte: Inhalte aller Klassen im eigenen Zugriffsbereich ansehen und bearbeiten" },
+      survey: { own: "Umfragen: Bewertungen des eigenen Unterrichts ansehen", manage: "Umfragen: Umfragen und Unterrichtsbewertungen erstellen und veröffentlichen, Ergebnisse im eigenen Zugriffsbereich ansehen" },
+      wage: { claim: "Vergütung beantragen", review: "Vergütungsanträge prüfen", rules: "Lohnregeln (automatische Berechnung nach dem Unterricht)" }, teacher: { students: "Meine zugewiesenen Lernenden" },
       student: { enroll: "Neue Lernende anmelden", view: "Meine aktiven Lernenden", all: "Alle aktiven Lernenden", edit: "Lernendenakten bearbeiten" },
       order: {
         view: "Bestellungen / Zahlungen (eigene)", all: "Bestellungen / Zahlungen (alle)",

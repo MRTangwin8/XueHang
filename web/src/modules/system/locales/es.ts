@@ -187,6 +187,8 @@ export default {
       providers: { gmail: "Gmail", outlook: "Outlook", qq: "QQ Mail", "163": "163 Mail", yahooJapan: "Yahoo! JAPAN", custom: "Personalizado" },
     },
     rules: {
+      academicEnabledHint: "Para centros de formación profesional, preparatorios y universidades pequeñas: períodos, franjas, catálogo, grupos, horarios, matrícula, notas y certificados. Desactivado por defecto. Al desactivar se ocultan los menús y páginas del alumno y se detienen las API y tareas. Los datos se conservan.",
+      academicCreditCapHint: "Créditos máximos por período. 0 indica que no hay límite. El límite específico del período tiene prioridad.",
       confirmTitle: "Confirm", immediateHint: "Saved business rules and dropdown options take effect immediately.", newLoginHint: "Login security changes apply to new sign-ins.",
       saved: "Business rules saved", resetDone: "Defaults restored", resetAll: "Restore all defaults", resetAllConfirm: "Restore all business rules to defaults?",
       resetDictConfirm: "Restore this dropdown to defaults?", boardRangeError: "The board end time must be later than the start time", duplicateValue: "This option already exists",
@@ -201,10 +203,30 @@ export default {
       currencyPh: "Elija o escriba, p. ej. HKD",
       currencyHint: "Yen, yuan o cualquier otro texto (p. ej. HKD). Ejemplo: {sample}",
       readOnlyScheduleHint: "Si se activa, las cuentas de solo lectura pueden crear, modificar y cancelar clases para probar la programación en un sitio de demostración; el resto sigue siendo de solo lectura. Desactívelo en producción.", versionLabel: "Versión actual", vipRecordRequiredHint: "Si se activa, una clase VIP solo puede confirmarse cuando el profesor haya completado el registro de clase: se bloquea la confirmación del personal y del estudiante, y las clases sin registro no se confirman automáticamente; las horas quedan pendientes.", loginLockEnabledHint: "Activado por defecto. Si se desactiva, no se limitan los intentos fallidos y las cuentas o IP bloqueadas se liberan de inmediato, útil para un desbloqueo temporal. Mientras esté desactivado no hay protección contra fuerza bruta; vuelva a activarlo después. La duración se define en los «minutos de bloqueo» de abajo.", portalModulesHint: "Las funciones desmarcadas desaparecen del menú y del inicio del estudiante, y sus API rechazan el acceso. Inicio, avisos y descargas siempre están disponibles.", portalHomeSectionsHint: "Marque las secciones a mostrar y reordénelas con las flechas. Una sección también se oculta si su función está desactivada.", portalWelcomeTitleHint: "Vacío = texto por defecto. {name} es el nombre del estudiante, p. ej. «Bienvenido, {name}».", portalWelcomeTextHint: "Vacío = texto por defecto. {name} es el nombre del estudiante; se respetan los saltos de línea (avisos, contacto…).", printFileTypesHint: "Las páginas de PDF se detectan automáticamente y las imágenes (JPG / PNG) cuentan como 1 página; en Word / Excel / PowerPoint el estudiante indica el número de páginas.", timetableExportTitleHint: "Vacío = «Horario de {name}». Variables: {name} nombre, {studentNo} número de estudiante, {from} / {to} fechas, {site} nombre del centro.", timetableExportFooterHint: "Se muestra abajo a la izquierda de la imagen (normas, teléfono…). Vacío = no se muestra. Mismas variables.", sessionRoomRequiredHint: "Activado por defecto. Si se desactiva, se pueden crear o editar clases sin aula (clases en línea, actividades externas); en esas clases no se comprueban conflictos de aula.", classAutoExtendWeeksHint: "0 = desactivado. Si se activa, cada 30 minutos el sistema sigue el patrón de las últimas cuatro semanas de cada clase activa (día, hora, aula, profesor) y añade sesiones hasta N semanas desde hoy. Se omiten los horarios en conflicto; las clases finalizadas y las clases VIP no se extienden.",
+    teacherCheckInHint: "Al activar esta opción, los profesores pueden registrar en «Mi horario» la entrada desde 1 hora antes de sus clases y la salida hasta 6 horas después de que terminen. El personal puede añadir o modificar los registros en los detalles de la clase. Las reglas de pago permiten usar la duración real de la clase.",
+      studentCheckInHint: "Los docentes pueden abrir el registro en clases de grupo. La pantalla muestra un código de 4 dígitos y un QR que cambian cada 30 segundos. Los estudiantes introducen el código en el portal del estudiante o escanean el QR. La asistencia se anota en la lista y se guarda un historial de los cambios del docente. Se puede abrir desde 30 minutos antes del inicio hasta 15 minutos después del fin de la clase. Dura 5 minutos y se puede ampliar.",
+      studentCheckInLateMinutesHint: "Con 0, todo registro posterior al inicio cuenta como retraso. Antes del inicio siempre cuenta como presencia.",
+      studentCheckInIpsHint: "Deje en blanco para no aplicar restricciones. Separe las IP con comas o espacios. Se admiten rangos (p. ej., 203.0.113.0/24) e IPv6. Si usa un proxy inverso como Nginx, configure TRUST_PROXY=1 en el servidor para obtener la IP real del estudiante.",
+      studentCheckInIpsPh: "Ej.: 203.0.113.10, 198.51.100.0/24",
+      noIpLimit: "Sin restricciones",
+      alertEnabledHint: "Se comprueba cada hora y justo después de pasar lista, registrar asistencia o entregar una tarea. El docente asignado recibe avisos por ausencias consecutivas, tareas vencidas o baja asistencia, como máximo una vez al día por estudiante. Marque la alerta como vista en Centro del docente → Alertas de estudiantes para silenciarla durante 7 días. Al desactivar esta opción se cierran todas las alertas.",
+      alertLowRateHint: "Introduzca 0 para desactivar los avisos de baja asistencia. Solo se incluyen las clases en las que se pasó lista. Los permisos cuentan como ausencias.",
       numberingHint: "Los prefijos solo afectan a estudiantes y pedidos creados posteriormente.",
-      groups: { portal: "Portal del estudiante", timetable: "Exportar horario", vip: "Clases VIP", interview: "Entrevistas", document: "Revisión de documentos", print: "Impresión", student: "Expedientes", board: "Panel de horarios", customer: "Fondo de clientes", numbering: "Numeración y archivos", login: "Seguridad de acceso", dicts: "Listas desplegables", money: "Moneda / unidad", demo: "Demostración" },
+      groups: { academic: "Gestión académica", learning: "Registro de asistencia y alertas", portal: "Portal del estudiante", timetable: "Exportar horario", vip: "Clases VIP", interview: "Entrevistas", document: "Revisión de documentos", print: "Impresión", student: "Expedientes", board: "Panel de horarios", customer: "Fondo de clientes", numbering: "Numeración y archivos", login: "Seguridad de acceso", dicts: "Listas desplegables", money: "Moneda / unidad", demo: "Demostración" },
       fields: {
-        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Exigir el registro de clase antes de confirmar clases VIP", loginLockEnabled: "Bloquear tras intentos fallidos", portalModules: "Funciones disponibles para estudiantes", portalHomeSections: "Secciones y orden del inicio del estudiante", portalWelcomeTitle: "Título de bienvenida", portalWelcomeText: "Texto de bienvenida", portalHomeShowFiles: "Mostrar el botón «Recursos» en el inicio", portalGradeShowRank: "Mis notas: mostrar puesto", portalGradeShowAverage: "Mis notas: mostrar promedio", portalGradeShowBest: "Mis notas: mostrar mejor porcentaje", printFileTypes: "Formatos de archivo aceptados", timetableExportTitle: "Título de la imagen del horario", timetableExportFooter: "Pie de la imagen del horario", timetableExportShowTeacher: "Mostrar profesor en la imagen", timetableExportShowRoom: "Mostrar aula en la imagen", sessionRoomRequired: "El aula es obligatoria al programar", classAutoExtendWeeks: "Extender automáticamente las clases grupales (semanas)",
+        academicEnabled: "Activar la gestión por períodos",
+        academicCreditCap: "Límite de créditos por período",
+        vipAutoConfirmEnabled: "Auto-confirm VIP lessons", vipAutoConfirmHours: "Hours before auto-confirmation", vipStudentConfirm: "Allow student confirmation", vipRecordRequired: "Exigir el registro de clase antes de confirmar clases VIP", loginLockEnabled: "Bloquear tras intentos fallidos", portalModules: "Funciones disponibles para estudiantes", portalHomeSections: "Secciones y orden del inicio del estudiante", portalWelcomeTitle: "Título de bienvenida", portalWelcomeText: "Texto de bienvenida", portalHomeShowFiles: "Mostrar el botón «Recursos» en el inicio", portalQuizPractice: "Cuestionarios: permitir práctica libre y repaso de errores", portalGradeShowRank: "Mis notas: mostrar puesto", portalGradeShowAverage: "Mis notas: mostrar promedio", portalGradeShowBest: "Mis notas: mostrar mejor porcentaje", printFileTypes: "Formatos de archivo aceptados", timetableExportTitle: "Título de la imagen del horario", timetableExportFooter: "Pie de la imagen del horario", timetableExportShowTeacher: "Mostrar profesor en la imagen", timetableExportShowRoom: "Mostrar aula en la imagen", sessionRoomRequired: "El aula es obligatoria al programar", classAutoExtendWeeks: "Extender automáticamente las clases grupales (semanas)",
+      teacherCheckIn: "Entrada y salida del profesorado",
+        studentCheckIn: "Registro por el estudiante (código / QR)",
+        studentCheckInLateMinutes: "Minutos desde el inicio de la clase para marcar retraso",
+        studentCheckInIps: "Permitir el registro solo desde estas IP (red del centro)",
+        alertEnabled: "Alertas de estudiantes",
+        alertAbsenceStreak: "Ausencias consecutivas para activar la alerta",
+        alertOverdueCount: "Tareas vencidas sin entregar para activar la alerta",
+        alertLowRate: "Avisar si la asistencia es inferior a (%)",
+        alertLowRateMin: "Mínimo de clases con lista para calcular la tasa",
+        alertWindowDays: "Número de días recientes que se incluyen",
         interviewCancelLockHours: "Cancellation lock hours", interviewConfirmText: "Booking confirmation text", documentEditHours: "Document edit window (hours)",
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Precio blanco y negro (por hoja)",
         printPriceColor: "Precio color (por hoja)", printCurrency: "Moneda / unidad de impresión", wageCurrency: "Moneda / unidad de salarios", readOnlyCanSchedule: "Las cuentas de solo lectura (demo) pueden programar", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
@@ -227,10 +249,24 @@ export default {
       logs: "Registro de actividad",
     },
     permGroups: {
+      academic: "Gestión académica",
       home: "Centro de información / docentes", crm: "Gestión de clientes", students: "Gestión de estudiantes",
       schedule: "Gestión académica", service: "Servicios educativos", hr: "Recursos humanos", system: "Configuración del sistema",
     },
     perms: {
+      academic: {
+        manage: "Gestionar períodos, franjas, asignaturas, grupos y horarios",
+        register: "Gestionar matrículas, listas, sorteos e inscripciones en lote",
+        grade: "Confirmar notas, convalidar créditos y expedir certificados de notas"
+      },
+      application: {
+        manage: "Configurar tipos de solicitud y formularios",
+        review: "Revisar y tramitar las solicitudes del ámbito autorizado"
+      },
+      gradebook: {
+        own: "Gestionar los libros de notas ponderadas de mis clases",
+        manage: "Ver y gestionar los libros de notas de todas las clases autorizadas"
+      },
       grade: { view: "Calificaciones: ver evaluaciones y notas", enter: "Calificaciones: introducir notas (evaluaciones existentes)", publish: "Calificaciones: publicar / retirar del portal del estudiante", manage: "Calificaciones: crear / editar / eliminar evaluaciones, gestionar listas (incluye introducir y publicar)" },
       daily: { write: "Redactar informes diarios" },
       crm: {
@@ -238,7 +274,11 @@ export default {
         pool: "Cartera compartida (captar / asignar)", channel: "Gestionar canales y entidades colaboradoras",
         report: "Informes / clasificación de rendimiento",
       },
-      wage: { claim: "Presentar solicitudes salariales", review: "Revisar solicitudes salariales" }, teacher: { students: "Mis estudiantes asignados" },
+      quiz: { manage: "Banco de preguntas y cuestionarios: crear, montar, publicar y asignar", view: "Banco de preguntas y cuestionarios: ver cuestionarios y resultados" },
+      homework: { own: "Tareas: asignar y corregir tareas de sus sesiones y clases", manage: "Tareas: ver y gestionar todas las tareas dentro de su ámbito de acceso" },
+      course: { own: "Contenido del curso: editar el contenido de las clases de las que es responsable", manage: "Contenido del curso: ver y editar el contenido de todas las clases dentro de su ámbito de acceso" },
+      survey: { own: "Encuestas: ver las evaluaciones de sus propias clases", manage: "Encuestas: crear y publicar encuestas y evaluaciones docentes y ver los resultados dentro de su ámbito de acceso" },
+      wage: { claim: "Presentar solicitudes salariales", review: "Revisar solicitudes salariales", rules: "Reglas de pago (cálculo automático tras las clases)" }, teacher: { students: "Mis estudiantes asignados" },
       student: {
         enroll: "Matricular nuevos estudiantes", view: "Mis estudiantes activos",
         all: "Todos los estudiantes activos", edit: "Editar expedientes de estudiantes",

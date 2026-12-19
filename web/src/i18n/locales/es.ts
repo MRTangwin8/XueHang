@@ -56,6 +56,7 @@ export default {
     "crm": "Gestión de clientes",
     "students": "Gestión de alumnos",
     "schedule": "Gestión académica",
+    "academic": "Semestres e inscripción",
     "service": "Servicios educativos",
     "hr": "Recursos humanos",
     "system": "Configuración del sistema"

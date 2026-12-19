@@ -8,6 +8,7 @@ import { forbidden } from '../../lib/errors'
 import { andCampus, anyUser, campusLimit, hasPerm, perm, staff, staffOnly } from '../../plugins/auth'
 import { DICT_HIDDEN, DICTS, RULES } from '../../dict'
 import { EDU } from '../../lib/educonfig'
+import { pickLang, translate } from '../../i18n'
 
 /**
  * 公共接口：字典、上传、各种下拉选择的轻量查询、站内通知。
@@ -16,7 +17,12 @@ import { EDU } from '../../lib/educonfig'
 export default async function (app: FastifyInstance) {
   // hidden：已隐藏的选项（历史数据仍可显示，新表单不再提供）
   // edu：考试类型 / 成绩模板 / 档案字段（成绩与档案设置）
-  app.get('/dicts', async () => ({ dicts: DICTS, hidden: DICT_HIDDEN, rules: RULES, edu: EDU }))
+  app.get('/dicts', async () => {
+    // 校内网络（签到 IP 白名单）不对外公开
+    const { studentCheckInIps: _ips, ...rules } = RULES
+    void _ips
+    return { dicts: DICTS, hidden: DICT_HIDDEN, rules, edu: EDU }
+  })
 
   /** 上传：?kind=document|print|image|file → { url, name, size } */
   app.post('/upload', { preHandler: anyUser }, async (req) => {
@@ -112,11 +118,14 @@ export default async function (app: FastifyInstance) {
   app.get('/notifications', { preHandler: anyUser }, async (req) => {
     const p = req.user
     const where: Prisma.NotificationWhereInput = p.type === 'staff' ? { userId: p.id } : { studentId: p.id }
+    const titles = ['在留期限提醒', '护照期限提醒']
+    if (!RULES.residenceEnabled || (p.type === 'student' && !RULES.residencePortal)) where.title = { notIn: titles }
     const [items, unread] = await Promise.all([
       prisma.notification.findMany({ where, orderBy: { id: 'desc' }, take: 50 }),
       prisma.notification.count({ where: { ...where, readAt: null } }),
     ])
-    return { items, unread }
+    const lang = pickLang(req.headers['accept-language'])
+    return { items: items.map(n => titles.includes(n.title) ? { ...n, title: translate(n.title, lang) } : n), unread }
   })
 
   app.post('/notifications/:id/read', { preHandler: anyUser }, async (req) => {

@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { http } from '@/api/http'
 import { useAuth } from '@/stores/auth'
+import BatchImport from '@/components/BatchImport.vue'
 import { useDict } from '@/stores/dict'
 import { useIsMobile } from '@/utils/format'
 import OrderForm from '@/modules/orders/components/OrderForm.vue'
@@ -147,7 +148,9 @@ async function copyAccount() {
     </el-alert>
     <!-- ① 学员档案（用 v-show 保留填写内容） -->
     <div v-show="step === 0" class="page-card">
-      <h3 class="page-title">{{ t('students.messages.studentRecord') }}</h3>
+      <div class="toolbar"><h3 class="page-title">{{ t('students.messages.studentRecord') }}</h3>
+        <BatchImport v-if="!customer && !route.query.customerId" kind="students" />
+      </div>
       <StudentForm ref="studentRef" v-model="form" />
       <div class="foot-bar">
         <el-button @click="router.back()">{{ t('common.cancel') }}</el-button>

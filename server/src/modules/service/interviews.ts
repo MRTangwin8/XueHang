@@ -43,6 +43,8 @@ const recordBody = z.object({
   math: zOptStr,
   targetSchools: zOptStr,
   guidance: zOptStr,
+  nextAction: z.string().trim().max(200).optional().nullable(),
+  nextActionDue: z.coerce.date().optional().nullable(),
   content: zOptStr,
 })
 
@@ -316,6 +318,8 @@ export default async function (app: FastifyInstance) {
       math: b.math ?? null,
       targetSchools: b.targetSchools ?? null,
       guidance: b.guidance ?? null,
+      nextAction: b.nextAction || null,
+      nextActionDue: b.nextAction ? b.nextActionDue ?? null : null,
       content: b.content ?? null,
     }
     const rec = await prisma.$transaction(async (tx) => {
@@ -338,6 +342,10 @@ export default async function (app: FastifyInstance) {
     if (b.studentId && b.studentId !== old.studentId && !old.slotId) await assertStudentAccess(me, b.studentId)
     const data: Prisma.InterviewRecordUncheckedUpdateInput = {}
     for (const k of ['durationMin', 'japanese', 'english', 'liberalArts', 'math', 'targetSchools', 'guidance', 'content'] as const) if (b[k] !== undefined) data[k] = b[k]
+    if (b.nextAction !== undefined) {
+      data.nextAction = b.nextAction || null
+      data.nextActionDue = b.nextAction ? b.nextActionDue ?? null : null
+    }
     if (b.heldAt) data.heldAt = b.heldAt
     if (b.teacherId) data.teacherId = b.teacherId
     if (!old.slotId) {

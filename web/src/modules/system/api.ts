@@ -8,6 +8,8 @@ export interface ExtendedRules extends Rules {
   studentNoPrefix: string
   orderNoPrefix: string
   uploadMaxMB: number
+  /** 学生自助签到的校内 IP 白名单（只在管理员接口返回） */
+  studentCheckInIps: string
 }
 
 export interface MailSettings {

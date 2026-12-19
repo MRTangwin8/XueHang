@@ -1,0 +1,99 @@
+// ============================================================
+// 课程空间：班课的「课程内容」，按单元组织资料、测验、作业，学生端「我的课程」查看
+//
+// - 单元可以关联一节课次（一节课最多一个单元）；作业、测验都是单元里的真实条目（引用原作业 / 测验）
+// - 新建、生成、复制的单元默认是草稿（hidden）；publishAt = 定时公开（空 = 公开即可见）
+// - 测验条目只是引用：单元对学生可见时才指派给本班（避免草稿或复制的单元提前泄题）
+// - 资料文件存 uploads/course/，条目按 fileId 引用；逐个文件鉴权（未绑定的只有上传者能看，绑定后按条目可见性）
+// - 阅览记录只记「打开过」：首次、最近、次数；外链视频不判定是否看完；5 分钟内重复打开不累加
+// ============================================================
+
+/// 课程单元（一般对应一节课）
+model CourseUnit {
+  id           Int          @id @default(autoincrement())
+  classGroupId Int
+  classGroup   ClassGroup   @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  title        String
+  /// 说明（学生可见）
+  summary      String?
+  sort         Int          @default(0)
+  sessionId    Int?
+  session      Session?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  /// 草稿：学生看不到
+  hidden       Boolean      @default(true)
+  /// 定时公开；空 = 公开即可见
+  publishAt    DateTime?
+  /// 第一次对学生可见的时间（「新内容」按这个算）
+  publishedAt  DateTime?
+  /// 公开后通知班里的学员（定时任务合并发送，单元里要有学生能看到的内容）
+  notify       Boolean      @default(true)
+  notifiedAt   DateTime?
+  createdById  Int?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  deletedAt    DateTime?
+
+  items CourseItem[]
+
+  @@index([classGroupId, sort])
+  @@index([sessionId])
+  @@index([hidden, notifiedAt])
+}
+
+/// 单元里的一项内容
+model CourseItem {
+  id           Int          @id @default(autoincrement())
+  unitId       Int
+  unit         CourseUnit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  /// PRE 预习 | CLASS 课堂 | REVIEW 复习
+  section      String       @default("CLASS")
+  /// FILE 文件 | LINK 链接（含视频） | TEXT 文字 | QUIZ 测验 | HOMEWORK 作业
+  kind         String
+  title        String
+  /// 文字内容 / 说明
+  body         String?
+  url          String?
+  fileId       Int?
+  file         CourseFile?  @relation(fields: [fileId], references: [id])
+  paperId      Int?
+  assignmentId Int?
+  sort         Int          @default(0)
+  createdById  Int?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  deletedAt    DateTime?
+
+  views CourseView[]
+
+  @@index([unitId, section, sort])
+  @@index([fileId])
+  @@index([paperId])
+  @@index([assignmentId])
+}
+
+/// 学员打开资料的记录
+model CourseView {
+  id        Int        @id @default(autoincrement())
+  itemId    Int
+  item      CourseItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  studentId Int
+  student   Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  firstAt   DateTime   @default(now())
+  lastAt    DateTime   @default(now())
+  count     Int        @default(1)
+
+  @@unique([itemId, studentId])
+  @@index([studentId])
+}
+
+/// 课程资料文件：上传时登记；从没被条目引用过的 3 天后清理
+model CourseFile {
+  id        Int      @id @default(autoincrement())
+  url       String   @unique
+  name      String
+  size      Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  items CourseItem[]
+}

@@ -57,6 +57,7 @@ export default {
     crm: '客户信息管理',
     students: '学员管理',
     schedule: '教务管理',
+    academic: '学期与选课',
     service: '教学服务',
     hr: '人事管理',
     system: '系统设置',

@@ -66,7 +66,7 @@ http.interceptors.response.use(
 
 /** 便捷封装：直接拿 data */
 export const api = {
-  get: <T = unknown>(url: string, params?: object) => http.get<T>(url, { params }).then((r) => r.data),
+  get: <T = unknown>(url: string, params?: object, cfg?: object) => http.get<T>(url, { params, ...cfg }).then((r) => r.data),
   post: <T = unknown>(url: string, body?: unknown, cfg?: object) => http.post<T>(url, body, cfg).then((r) => r.data),
   put: <T = unknown>(url: string, body?: unknown, cfg?: object) => http.put<T>(url, body, cfg).then((r) => r.data),
   patch: <T = unknown>(url: string, body?: unknown, cfg?: object) => http.patch<T>(url, body, cfg).then((r) => r.data),

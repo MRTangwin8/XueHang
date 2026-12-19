@@ -3,6 +3,11 @@
 // ============================================================
 
 model Student {
+  nationality String?
+  residence ResidenceInfo?
+  residenceCases ResidenceCase[]
+  guardianContacts GuardianContact[]
+  privacy PrivacySetting?
   id                Int       @id @default(autoincrement())
   campusId          Int
   campus            Campus    @relation(fields: [campusId], references: [id])
@@ -25,6 +30,10 @@ model Student {
   enrollTerm        String? /// 入学学期，如 2026年4月
   status            String    @default("ENROLLED") /// ENROLLED | SUSPENDED | GRADUATED | LEFT
   enrolledAt        DateTime  @default(now())
+  /// 学期制教务：所属学科 / 课程（毕业要件）和学年（1–6，用于必修批量登记、抽签优先）
+  programId         Int?
+  program           Program?  @relation(fields: [programId], references: [id])
+  academicYear      Int?
   leftAt            DateTime?
 
   // ---- 院校信息 ----
@@ -63,6 +72,7 @@ model Student {
 
   exams            StudentExam[]
   admissions       StudentAdmission[]
+  targets          AdmissionTarget[]
   orders           Order[]
   classLinks       ClassGroupStudent[]
   vipPackages      VipPackage[]
@@ -73,6 +83,20 @@ model Student {
   prints           PrintRequest[]
   notifications    Notification[]
   assessmentScores AssessmentScore[]
+  alerts            StudentAlert[]
+  attendanceChanges AttendanceChange[]
+  quizAttempts     QuizAttempt[]
+  quizOverrides    QuizOverride[]
+  surveyRecipients SurveyRecipient[]
+  assignmentTargets AssignmentTarget[]
+  submissions      Submission[]
+  makeupProgress   MakeupProgress[]
+  learningReports  LearningReport[]
+  courseRegistrations CourseRegistration[]
+  courseGrades     CourseGrade[]
+  transcriptIssues TranscriptIssue[]
+  applications     Application[]
+  courseViews      CourseView[]
 
   @@index([status])
   @@index([mainTeacherId])

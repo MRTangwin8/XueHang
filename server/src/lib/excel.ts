@@ -2,6 +2,7 @@ import type ExcelJS from 'exceljs'
 
 /** 以这些字符开头的文本会被 Excel / WPS 当作公式执行（CSV/公式注入） */
 const DANGEROUS = /^[=+\-@\t\r]/
+export const safeExcelText = (s: string) => DANGEROUS.test(s) ? `'${s}` : s
 
 /**
  * 导出前调用：把所有「看起来像公式」的文本单元格前加 ' 变为纯文本。
@@ -12,7 +13,7 @@ export function neutralizeFormulas(wb: ExcelJS.Workbook): ExcelJS.Workbook {
   wb.eachSheet((ws) => {
     ws.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (cell) => {
-        if (typeof cell.value === 'string' && DANGEROUS.test(cell.value)) cell.value = `'${cell.value}`
+        if (typeof cell.value === 'string' && DANGEROUS.test(cell.value)) cell.value = safeExcelText(cell.value)
       })
     })
   })

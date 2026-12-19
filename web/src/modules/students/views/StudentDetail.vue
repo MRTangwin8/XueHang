@@ -15,6 +15,11 @@ import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
 import StudentForm from '../components/StudentForm.vue'
 import StudentGrades from '@/modules/grades/components/StudentGrades.vue'
 import MyTimetable from '@/modules/schedule/views/portal/MyTimetable.vue'
+import StudentLearning from '@/modules/learning/components/StudentLearning.vue'
+import StudentReports from '@/modules/report/components/StudentReports.vue'
+import Residence from '@/modules/residence/Detail.vue'
+import Contacts from '@/modules/residence/Contacts.vue'
+import Targets from '@/modules/admissions/Targets.vue'
 import { computeTotal, localName, useEdu, type ExamTypeDef, customFieldText } from '@/utils/edu'
 import { examSessionLabel, studentFormFromDetail, studentPayload, studentsApi, type Exam, type StudentDetail, type StudentFormModel } from '../api'
 
@@ -30,7 +35,14 @@ const smallDlg = useDialogWidth('420px')
 
 const s = ref<StudentDetail | null>(null)
 const loading = ref(false)
-const tab = ref('profile')
+// 标签页与地址栏 ?tab= 同步（学员预警等页面可直接打开「学习概况」）
+const tab = ref(typeof route.query.tab === 'string' ? route.query.tab : 'profile')
+watch(tab, (v) => {
+  if ((route.query.tab ?? 'profile') !== v) router.replace({ query: { ...route.query, tab: v === 'profile' ? undefined : v } })
+})
+watch(() => route.query.tab, (v) => {
+  if (typeof v === 'string' && v !== tab.value) tab.value = v
+})
 const id = computed(() => Number(route.params.id))
 
 async function load() {
@@ -221,7 +233,8 @@ function onMore(cmd: string) {
                 <template v-if="s.emergencyRelation">（{{ s.emergencyRelation }}）</template>
               </el-descriptions-item>
               <el-descriptions-item v-if="edu.show('emergency')" :label="t('students.messages.emergencyPhone')">{{ s.emergencyPhone }}</el-descriptions-item>
-              <el-descriptions-item v-if="edu.show('visaStatus')" :label="edu.label('visaStatus')">{{ dict.label('visaStatuses', s.visaStatus) }}</el-descriptions-item>
+              <el-descriptions-item v-if="edu.show('nationality')" :label="edu.label('nationality')">{{ s.nationality }}</el-descriptions-item>
+              <el-descriptions-item v-if="edu.show('visaStatus') && s.visaStatus !== undefined" :label="edu.label('visaStatus')">{{ dict.label(dict.rules?.residenceEnabled ? 'residenceStatuses' : 'visaStatuses', s.visaStatus) }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('arrivedAt')" :label="edu.label('arrivedAt')">{{ fmtDate(s.arrivedAt) }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('enrollTerm')" :label="edu.label('enrollTerm')">{{ s.enrollTerm }}</el-descriptions-item>
               <el-descriptions-item :label="t('students.messages.enrollmentDate')">{{ fmtDate(s.enrolledAt) }}</el-descriptions-item>
@@ -258,6 +271,22 @@ function onMore(cmd: string) {
             </el-descriptions>
           </el-tab-pane>
           <!-- 考试 / 证书成绩（档案） -->
+          <!-- 学习概况（担当 / 签约老师、教务） -->
+          <el-tab-pane v-if="!s.deletedAt && dict.rules?.residenceEnabled && (auth.can(['residence.view','residence.manage']) || s.mainTeacher?.id === auth.me?.id)" name="residence" :label="t('res.title')" lazy>
+            <Residence :key="s.id" :student-id="s.id" @saved="load" />
+          </el-tab-pane>
+          <el-tab-pane v-if="!s.deletedAt && dict.rules?.guardianEnabled && auth.can(['student.edit','student.all'])" name="guardian" :label="t('res.guardian')" lazy>
+            <Contacts :key="s.id" :student-id="s.id" />
+          </el-tab-pane>
+          <el-tab-pane v-if="s.access.byTeacher || s.access.byAll" :label="t('learning.profile.tab')" name="learning" lazy>
+            <StudentLearning :student-id="s.id" />
+          </el-tab-pane>
+          <el-tab-pane v-if="s.access.byTeacher || s.access.byAll" :label="t('report.tab')" name="reports" lazy>
+            <StudentReports :student-id="s.id" />
+          </el-tab-pane>
+          <el-tab-pane v-if="s.access.byTeacher || s.access.byAll" :label="t('admission.plan')" name="admissionPlan" lazy>
+            <Targets :key="s.id" :student-id="s.id" />
+          </el-tab-pane>
           <el-tab-pane v-if="edu.show('exams')" :label="edu.label('exams')" name="exams">
             <template v-if="examGroups.simple.length || examGroups.complex.length">
               <el-table v-if="examGroups.simple.length" :data="examGroups.simple" size="small">

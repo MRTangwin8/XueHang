@@ -59,7 +59,7 @@ const area = computed(() => {
     </svg>
     <div class="legend">
       <span><i class="lg mine" />{{ t('grades.student.mine') }}</span>
-      <span><i class="lg avg" />{{ t('grades.student.average') }}</span>
+      <span v-if="points.some((p) => p.avg != null)"><i class="lg avg" />{{ t('grades.student.average') }}</span>
     </div>
   </div>
 </template>

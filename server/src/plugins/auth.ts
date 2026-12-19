@@ -131,14 +131,19 @@ function readCookie(req: FastifyRequest, name: string): string | null {
 
 /** /uploads/* 的访问校验：Cookie 或 Authorization 任一有效即可 */
 export async function authorizeFileRequest(app: FastifyInstance, req: FastifyRequest): Promise<boolean> {
+  return !!(await filePrincipal(app, req))
+}
+
+/** /uploads/* 请求的登录身份（Cookie 或 Authorization）；未登录返回 null */
+export async function filePrincipal(app: FastifyInstance, req: FastifyRequest): Promise<Principal | null> {
   const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null
   const token = bearer ?? readCookie(req, FILE_COOKIE)
-  if (!token) return false
+  if (!token) return null
   try {
     const payload = app.jwt.verify<TokenPayload>(token)
-    return !!(await loadPrincipal(payload))
+    return await loadPrincipal(payload)
   } catch {
-    return false
+    return null
   }
 }
 
@@ -196,6 +201,9 @@ export async function studentOnly(req: FastifyRequest, _reply: FastifyReply) {
   if (req.user.type !== 'student') throw forbidden('仅限学生')
   const mod = portalModuleOf(req.url)
   if (mod && !RULES.portalModules.includes(mod)) throw forbidden('该功能暂未开放')
+  // 学期制教务的学生端接口只受总开关控制（不在「学生端功能」里单独开关，也不会随升级自动打开）
+  const path = req.url.split('?')[0]!
+  if ((path.startsWith('/api/academic/portal/') || path.startsWith('/api/academic-grades/portal/')) && !RULES.academicEnabled) throw forbidden('该功能暂未开放')
 }
 
 /** 学生端接口属于哪个可开关的功能（业务规则 → 学生端）；首页、通知、资料等不受开关控制 */
@@ -204,9 +212,18 @@ function portalModuleOf(url: string): string | null {
   if (p.startsWith('/api/schedule/portal/timetable')) return 'timetable'
   if (p.startsWith('/api/schedule/portal/vip')) return 'vip'
   if (p.startsWith('/api/grades/portal/')) return 'grades'
+  if (p.startsWith('/api/gradebook/portal/')) return 'grades'
+  if (p.startsWith('/api/makeup/portal/')) return 'course'
+  if (p.startsWith('/api/quiz/portal/')) return 'quiz'
+  if (p.startsWith('/api/survey/portal/')) return 'survey'
+  if (p.startsWith('/api/report/portal/')) return 'reports'
+  if (p.startsWith('/api/admissions/portal/')) return 'admissions'
+  if (p.startsWith('/api/homework/portal/')) return 'homework'
+  if (p.startsWith('/api/course/portal/')) return 'course'
   if (p.startsWith('/api/service/portal/interview')) return 'interviews'
   if (p.startsWith('/api/service/portal/documents')) return 'documents'
   if (p.startsWith('/api/service/portal/prints')) return 'prints'
+  if (p.startsWith('/api/application/portal/')) return 'applications'
   return null
 }
 

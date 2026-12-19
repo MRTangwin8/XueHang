@@ -36,7 +36,8 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
   const result: ExtendResult = { classes: 0, created: 0, skippedConflicts: 0 }
   if (weeks <= 0) return result
   const groups = await prisma.classGroup.findMany({
-    where: { deletedAt: null, status: 'ACTIVE' },
+    // 学期制的开讲科目按学期时间割生成课次，不参与按周续排
+    where: { deletedAt: null, status: 'ACTIVE', section: null },
     select: { id: true, name: true, campusId: true, endDate: true, campus: { select: { timezone: true, deletedAt: true } } },
   })
   for (const g of groups) {

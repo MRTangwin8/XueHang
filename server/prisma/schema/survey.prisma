@@ -1,0 +1,102 @@
+// ============================================================
+// 第三版四期：问卷与授课评价
+//   EVAL    授课评价：按班课指派，每个（学员, 班课）一份，被评价老师 = 班课主讲老师
+//   GENERAL 普通问卷：按班课 / 学员 / 全部在籍学员指派
+//   PUBLIC  公开问卷：不登录，凭链接填写，可登记为 CRM 客户线索
+// 匿名问卷：回答不记录学员和提交时刻（只记日期），应答名单只记「哪天交了」，用于催填
+// ============================================================
+
+model Survey {
+  id               Int       @id @default(autoincrement())
+  kind             String    @default("GENERAL") /// EVAL | GENERAL | PUBLIC
+  title            String
+  description      String?
+  campusId         Int? /// 所属校区（数据范围）；空 = 全部校区
+  anonymous        Boolean   @default(false)
+  status           String    @default("DRAFT") /// DRAFT 草稿 | OPEN 进行中 | CLOSED 已结束
+  openAt           DateTime? /// 开始时间；空 = 发布即开始
+  closeAt          DateTime? /// 截止时间；空 = 手动结束
+  assignAll        Boolean   @default(false) /// GENERAL：指派给（所属校区的）全部在籍学员
+  publicToken      String?   @unique /// PUBLIC：公开链接 /s/:token
+  publicToLead     Boolean   @default(false) /// PUBLIC：留了联系方式的登记为客户线索（按电话 / 邮箱去重）
+  channelId        Int? /// PUBLIC：线索的渠道
+  thanksText       String? /// 提交后显示的感谢语；空 = 默认文案
+  shareWithTeacher Boolean   @default(true) /// EVAL：结果是否给被评价老师看
+  minShow          Int       @default(3) /// EVAL：至少几份回答才给被评价老师看（保护匿名）
+  publishedAt      DateTime?
+  remindedAt       DateTime? /// 最近一次手动催填
+  createdById      Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  questions  SurveyQuestion[]
+  targets    SurveyTarget[]
+  recipients SurveyRecipient[]
+  responses  SurveyResponse[]
+
+  @@index([status])
+}
+
+model SurveyQuestion {
+  id       Int     @id @default(autoincrement())
+  surveyId Int
+  survey   Survey  @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  sort     Int     @default(0)
+  type     String /// SINGLE 单选 | MULTI 多选 | RATING 评分 | TEXT 文字
+  title    String
+  help     String? /// 补充说明
+  required Boolean @default(true)
+  options  String? /// SINGLE / MULTI：选项 JSON string[]
+  scale    Int     @default(5) /// RATING：满分（5 或 10）
+
+  @@index([surveyId])
+}
+
+/// 指派对象（发布前可改）：班课或单个学员
+model SurveyTarget {
+  id           Int    @id @default(autoincrement())
+  surveyId     Int
+  survey       Survey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  classGroupId Int?
+  studentId    Int?
+
+  @@index([surveyId])
+}
+
+/// 应答名单：发布时按指派对象生成（之后插班的可补加）
+model SurveyRecipient {
+  id           Int       @id @default(autoincrement())
+  surveyId     Int
+  survey       Survey    @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  studentId    Int
+  student      Student   @relation(fields: [studentId], references: [id])
+  classGroupId Int       @default(0) /// EVAL：被评价的班课；其他问卷为 0
+  teacherId    Int? /// EVAL：被评价老师（发布时的班课主讲老师）
+  respondedAt  DateTime? /// 匿名问卷只记到日期（当天 0 点）
+  remindedAt   DateTime?
+
+  @@unique([surveyId, studentId, classGroupId])
+  @@index([studentId])
+}
+
+/// 一份回答。匿名问卷不记录 recipientId / studentId，submittedAt 只记到日期
+model SurveyResponse {
+  id           Int      @id @default(autoincrement())
+  surveyId     Int
+  survey       Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  recipientId  Int?     @unique
+  studentId    Int?
+  classGroupId Int? /// EVAL 统计维度
+  teacherId    Int? /// EVAL 统计维度
+  answers      String /// JSON { [questionId]: number | number[] | string }：SINGLE 选项下标，MULTI 下标数组，RATING 分数，TEXT 文字
+  guestName    String? /// PUBLIC
+  guestPhone   String?
+  guestEmail   String?
+  guestWechat  String?
+  customerId   Int? /// PUBLIC：登记成的客户
+  ip           String?
+  submittedAt  DateTime
+
+  @@index([surveyId])
+}

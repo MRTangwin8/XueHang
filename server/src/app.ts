@@ -7,7 +7,10 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Prisma } from './generated/prisma/client'
 import { ZodError } from 'zod'
-import authPlugin, { authorizeFileRequest } from './plugins/auth'
+import authPlugin, { authorizeFileRequest, filePrincipal } from './plugins/auth'
+import { canReadFile, HW_URL } from './modules/homework/service'
+import { canReadCourseFile, COURSE_URL } from './modules/course/service'
+import { APP_URL, canReadApplicationFile } from './modules/application/files'
 import { AppError } from './lib/errors'
 import { UPLOAD_ROOT } from './lib/upload'
 import { loadSettings } from './lib/rules'
@@ -45,9 +48,20 @@ async function registerModules(app: FastifyInstance, startJobs: boolean) {
   }
 }
 
+export function trustedProxies(value = '') {
+  const config = value.trim()
+  if (!config || config === '0') return false
+  if (/^\d+$/.test(config)) {
+    const hops = Number(config)
+    if (!Number.isSafeInteger(hops) || hops < 1) throw new Error('Invalid TRUST_PROXY')
+    // Fastify 从直连端（索引 0）向左遍历代理链，遇到首个不可信地址即停止。
+    return (_address: string, index: number) => index < hops
+  }
+  return config.split(',').map(item => item.trim())
+}
+
 export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) {
-  // trustProxy：仅在部署于反向代理之后时开启（TRUST_PROXY=1），否则客户端可伪造 X-Forwarded-For 绕过登录限流
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: process.env.TRUST_PROXY === '1', bodyLimit: 1024 * 1024 })
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: trustedProxies(process.env.TRUST_PROXY), bodyLimit: 1024 * 1024 })
 
   // 前端经同源代理访问 API，默认不开放跨域；确需跨域时用 CORS_ORIGIN=https://a.com,https://b.com
   const origins = process.env.CORS_ORIGIN?.split(',').map((s) => s.trim()).filter(Boolean)
@@ -60,7 +74,9 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('X-Frame-Options', 'DENY')
-    reply.header('Referrer-Policy', 'same-origin')
+    const briefing = _req.url.split('?')[0] === '/guardian/view'
+    reply.header('Referrer-Policy', briefing ? 'no-referrer' : 'same-origin')
+    if (briefing) reply.header('X-Robots-Tag', 'noindex, nofollow')
     reply.header('Cross-Origin-Resource-Policy', 'same-origin')
   })
 
@@ -69,6 +85,38 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
     if (!req.url.startsWith('/uploads/')) return
     // 站点 Logo 目录公开（登录页需要显示）；路径中含 .. 或编码字符的一律走鉴权
     if (/^\/uploads\/public\/[0-9a-f]{32}\.(png|jpe?g|webp)$/.test(req.url)) return
+    // 作业文件、课程资料：逐个文件鉴权（不走「登录即可访问」）
+    // 作业文件：只有本人、该作业的老师和可管理的教务能看
+    // 先把地址解码、规范化再判断，避免用 %68w、..、大小写、反斜杠等写法绕过
+    const raw = req.url.split('?')[0]!
+    let norm: string
+    try {
+      norm = path.posix.normalize(decodeURIComponent(raw).replace(/\\/g, '/')).toLowerCase()
+    } catch {
+      return reply.status(400).send({ code: 'BAD_REQUEST', message: '非法路径' })
+    }
+    // 第一级目录名去掉 Windows 会忽略的结尾点 / 空格和 :流名 后再比较（hw. 、hw::$DATA 都指向 hw）
+    const top = (norm.split('/')[2] ?? '').split(':')[0]!.replace(/[. ]+$/, '')
+    if (top === 'hw') {
+      const p = await filePrincipal(app, req)
+      if (!p) return reply.status(401).send({ code: 'UNAUTHORIZED', message: '请先登录' })
+      if (!HW_URL.test(raw) || !(await canReadFile(p, raw))) return reply.status(404).send({ code: 'NOT_FOUND', message: '文件不存在' })
+      return
+    }
+    // 课程资料：上传者本人，或引用它的条目对此人可见（老师能管理该班 / 学生在班且单元已公开）
+    if (top === 'course') {
+      const p = await filePrincipal(app, req)
+      if (!p) return reply.status(401).send({ code: 'UNAUTHORIZED', message: '请先登录' })
+      if (!COURSE_URL.test(raw) || !(await canReadCourseFile(p, raw))) return reply.status(404).send({ code: 'NOT_FOUND', message: '文件不存在' })
+      return
+    }
+    // 各种申请的附件和办理结果：申请人本人、当前或经手的审批人、数据范围内有审批权限的教务
+    if (top === 'app') {
+      const p = await filePrincipal(app, req)
+      if (!p) return reply.status(401).send({ code: 'UNAUTHORIZED', message: '请先登录' })
+      if (!APP_URL.test(raw) || !(await canReadApplicationFile(p, raw))) return reply.status(404).send({ code: 'NOT_FOUND', message: '文件不存在' })
+      return
+    }
     if (!(await authorizeFileRequest(app, req))) return reply.status(401).send({ code: 'UNAUTHORIZED', message: '请先登录' })
   })
 

@@ -1,7 +1,7 @@
 import { useDict } from '@/stores/dict'
 
 /** 学生端可以按需开关的功能（业务规则 → 学生端）；键与学生端路由的 path 一致 */
-export const PORTAL_MODULES = ['timetable', 'grades', 'vip', 'interviews', 'documents', 'prints'] as const
+export const PORTAL_MODULES = ['timetable', 'course', 'homework', 'grades', 'quiz', 'survey', 'reports', 'vip', 'interviews', 'documents', 'prints', 'applications', 'admissions'] as const
 
 /** 学生端某项功能是否开放；规则还没加载时按开放处理 */
 export function portalOn(key: string): boolean {
@@ -9,9 +9,19 @@ export function portalOn(key: string): boolean {
   return !list || !(PORTAL_MODULES as readonly string[]).includes(key) || list.includes(key)
 }
 
+/** 路由 meta.rule 指定的业务规则是否开启；规则还没加载时按关闭处理（这类功能默认关闭） */
+export function ruleOn(key?: string): boolean {
+  if (!key) return true
+  if (key === 'residencePortal') return !!useDict().rules?.residenceEnabled && !!useDict().rules?.residencePortal
+  return !!(useDict().rules as Record<string, unknown> | null | undefined)?.[key]
+}
+
 /** 学生端首页可选的板块，及它依赖的功能（功能被关闭时该板块自动隐藏） */
 export const HOME_SECTIONS: { key: string; needs: string | null; title: string }[] = [
   { key: 'today', needs: 'timetable', title: 'service.text.homeToday' },
+  { key: 'homework', needs: 'homework', title: 'homework.portal.homeTitle' },
+  { key: 'makeup', needs: 'course', title: 'makeup.portal.homeTitle' },
+  { key: 'surveys', needs: 'survey', title: 'survey.portal.homeTitle' },
   { key: 'grade', needs: 'grades', title: 'service.text.homeLatestGrade' },
   { key: 'vip', needs: 'vip', title: 'service.text.homeVipHours' },
   { key: 'notices', needs: null, title: 'service.text.latestNotices' },

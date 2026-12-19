@@ -28,11 +28,15 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   User: ['note'],
   Role: ['description'],
   OperationLog: ['detail'],
-  Notification: ['content'],
+  Notification: ['title', 'content'],
   Setting: ['value'],
   Organization: ['address', 'rebateRule', 'note'],
   OrgFollowUp: ['content'],
   Customer: ['note'],
+  TrialBooking: ['note'],
+  AdmissionGuide: ['url', 'conditions', 'materials'],
+  AdmissionTarget: ['completed', 'feedback', 'internal'],
+  RenewalContact: ['note'],
   FollowUp: ['content'],
   DailyReport: ['works', 'unfinished', 'contacts', 'issues', 'proposal', 'selfReview'],
   CourseProduct: ['description'],
@@ -40,24 +44,64 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   Payment: ['note'],
   Refund: ['reason'],
   Room: ['note'],
-  ClassGroup: ['note'],
+  ClassGroup: ['name', 'note'],
   VipPackage: ['note'],
   Session: ['note'],
   LessonRecord: ['content', 'homework', 'performance'],
   Attendance: ['note'],
   InterviewSlot: ['bookingNote'],
-  InterviewRecord: ['japanese', 'english', 'liberalArts', 'math', 'targetSchools', 'guidance', 'content'],
+  InterviewRecord: ['japanese', 'english', 'liberalArts', 'math', 'targetSchools', 'guidance', 'nextAction', 'content'],
+  StudentAlert: ['itemIds', 'detail', 'ackNote', 'ackIds', 'notifiedIds'],
+  ResidenceInfo: ['note'],
+  ResidenceLog: ['before', 'after'],
+  ResidenceCase: ['record'],
+  Survey: ['description', 'thanksText'],
+  SurveyQuestion: ['title', 'help', 'options'],
+  SurveyResponse: ['answers'],
+  QuizOverride: ['note'],
   DocumentRequest: ['note', 'returnNote'],
   PrintRequest: ['note'],
-  Notice: ['content'],
+  Notice: ['title', 'content'],
   SharedFile: ['description'],
-  WageClaim: ['content', 'reviewNote'],
+  WageClaim: ['content', 'reviewNote', 'calcNote'],
   Student: ['address', 'researchTheme', 'note', 'customFields'],
   StudentExam: ['note', 'scores'],
   Assessment: ['subjects', 'note'],
   AssessmentScore: ['scores', 'comment'],
   StudentAdmission: ['note'],
+  Question: ['stem', 'options', 'answer', 'explanation', 'tags', 'source'],
+  QuestionGroup: ['content'],
+  Paper: ['description', 'publicConsent', 'drawRules'],
+  QuizAttempt: ['audioPlays'],
+  QuizAttemptItem: ['snapshot', 'answer', 'feedback'],
+  Assignment: ['body', 'attachments'],
+  Submission: ['text', 'files', 'feedback', 'feedbackFiles'],
+  CourseUnit: ['summary'],
+  CourseItem: ['body', 'url'],
+  Gradebook: ['categories', 'scale'],
+  GradebookScore: ['note'],
+  GradebookOverride: ['reason'],
+  MakeupPack: ['note', 'links'],
+  LearningReport: ['title', 'data', 'comments', 'include'],
+  AcademicTerm: ['note'],
+  AcademicCourse: ['description', 'prerequisiteIds'],
+  AcademicSection: ['slots', 'syllabus', 'lotteryLog'],
+  RegistrationLog: ['detail'],
+  CourseGrade: ['note'],
+  CourseGradeLog: ['before', 'after', 'reason'],
+  Program: ['requirements'],
+  TranscriptIssue: ['snapshot', 'voidReason'],
+  ApplicationType: ['description', 'fields'],
+  Application: ['typeSnapshot', 'data', 'files', 'resultNote', 'resultFiles'],
+  ApplicationLog: ['note', 'prevData'],
 }
+
+// 长期累计的成绩单、报告与批量记录可能超过 MySQL TEXT 的 64 KiB 上限。
+const largeSnapshots = new Set([
+  'LearningReport.data', 'LearningReport.comments', 'LearningReport.include', 'TranscriptIssue.snapshot',
+  'AcademicSection.syllabus', 'AcademicSection.lotteryLog', 'RegistrationLog.detail',
+  'ApplicationType.fields', 'Application.data', 'Application.typeSnapshot', 'ApplicationLog.prevData',
+])
 
 export function providerOf(url: string): DbProvider {
   if (url.startsWith('file:')) return 'sqlite'
@@ -88,9 +132,10 @@ export function rewriteSchema(provider: DbProvider): boolean {
       if (model && field && pending.get(model)?.has(field[2])) {
         pending.get(model)!.delete(field[2])
         const [, indent, name, type, rest] = field
-        const restNoText = rest.replace(/\s*@db\.Text\b/, '')
+        const restNoText = rest.replace(/\s*@db\.(?:Long)?Text\b/, '')
         const [attrs, comment] = splitComment(restNoText)
-        const nextAttrs = provider === 'mysql' ? `${attrs} @db.Text` : attrs
+        const nativeType = largeSnapshots.has(`${model}.${name}`) ? 'LongText' : 'Text'
+        const nextAttrs = provider === 'mysql' ? `${attrs} @db.${nativeType}` : attrs
         return `${indent}${name}${type}${nextAttrs}${comment}`
       }
       return line

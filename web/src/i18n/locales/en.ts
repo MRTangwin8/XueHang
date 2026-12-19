@@ -57,6 +57,7 @@ export default {
     crm: 'Customers',
     students: 'Students',
     schedule: 'Academic Affairs',
+    academic: 'Terms and Registration',
     service: 'Student Services',
     hr: 'HR',
     system: 'Settings',

@@ -18,9 +18,21 @@ export const UPLOAD_KINDS: Record<string, string[]> = {
   document: ['.txt'], // 文书修改：仅 txt
   print: ['.pdf', '.jpg', '.jpeg'], // 资料打印：默认 PDF / JPG，实际以业务规则 printFileTypes 为准
   image: ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
+  audio: ['.mp3', '.m4a', '.wav', '.ogg'], // 题库听力
   logo: ['.png', '.jpg', '.jpeg', '.webp'], // 站点 Logo：存公开目录 uploads/public，仅 system.site 可上传
   file: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.jpg', '.jpeg', '.png', '.zip'],
+  // 作业：存 uploads/hw/，按文件逐个鉴权（见 modules/homework）；含录音（口语作业）
+  homework: ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.zip', '.mp3', '.m4a', '.wav'],
+  // 课程资料：存 uploads/course/，按文件逐个鉴权（见 modules/course）；视频只放外链，不上传
+  course: ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.zip', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp3', '.m4a', '.wav'],
+  // 各种申请：附件和办理结果（证明书等）存 uploads/app/，按文件逐个鉴权（见 modules/application）
+  application: ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx'],
 }
+
+/** 不走「登录即可访问」的私有子目录（由各模块自行鉴权） */
+export const HOMEWORK_DIR = 'hw'
+export const COURSE_DIR = 'course'
+export const APPLICATION_DIR = 'app'
 
 /** 资料打印当前允许的扩展名 */
 export const printExts = () => RULES.printFileTypes.flatMap((t) => PRINT_TYPE_EXTS[t] ?? [])
@@ -45,7 +57,8 @@ export async function saveUpload(req: FastifyRequest, kind: string): Promise<Sav
     file.file.resume()
     throw badRequest(`仅支持 ${allow.join(' / ')} 格式`)
   }
-  const sub = kind === 'logo' ? PUBLIC_DIR : dayjs().format('YYYYMM')
+  const month = dayjs().format('YYYYMM')
+  const sub = kind === 'logo' ? PUBLIC_DIR : kind === 'homework' ? `${HOMEWORK_DIR}/${month}` : kind === 'course' ? `${COURSE_DIR}/${month}` : kind === 'application' ? `${APPLICATION_DIR}/${month}` : month
   const dir = path.join(UPLOAD_ROOT, sub)
   mkdirSync(dir, { recursive: true })
   // 128 位随机文件名，不可猜测；原始文件名只存在数据库里
@@ -79,6 +92,9 @@ const MAGIC: Record<string, number[][]> = {
   '.doc': [[0xd0, 0xcf, 0x11, 0xe0]],
   '.xls': [[0xd0, 0xcf, 0x11, 0xe0]],
   '.ppt': [[0xd0, 0xcf, 0x11, 0xe0]],
+  '.mp3': [[0x49, 0x44, 0x33], [0xff, 0xfb], [0xff, 0xf3], [0xff, 0xf2]],
+  '.wav': [[0x52, 0x49, 0x46, 0x46]],
+  '.ogg': [[0x4f, 0x67, 0x67, 0x53]],
 }
 
 async function contentMatches(full: string, ext: string): Promise<boolean> {
@@ -91,6 +107,8 @@ async function contentMatches(full: string, ext: string): Promise<boolean> {
       // 纯文本：不得含 NUL 字节，且不得以 HTML / 脚本标记开头
       return !head.includes(0) && !/^\s*<(!doctype|html|script|svg)/i.test(head.toString('utf8'))
     }
+    // m4a：第 4–7 字节为 ftyp
+    if (ext === '.m4a') return head.subarray(4, 8).toString('latin1') === 'ftyp'
     const sigs = MAGIC[ext]
     if (!sigs) return false
     return sigs.some((sig) => sig.every((b, i) => head[i] === b))

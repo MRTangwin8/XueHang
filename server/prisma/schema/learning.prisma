@@ -1,0 +1,59 @@
+// ============================================================
+// 学习档案与预警、学生自助签到（第三版三期）
+// ============================================================
+
+/// 学员预警：同一学员同一类型最多一条未解除的记录（resolvedAt 为空）；解除后再次触发新建一条
+model StudentAlert {
+  id             Int       @id @default(autoincrement())
+  studentId      Int
+  student        Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  kind           String /// ABSENCE 连续缺席 | HOMEWORK 作业逾期 | LOW_RATE 出勤率低
+  /// 当前触发项的 id（JSON 数组：缺席的课次 id / 逾期的作业 id；出勤率为空数组）
+  itemIds        String    @default("[]")
+  /// 显示用详情（JSON）
+  detail         String    @default("{}")
+  firstAt        DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  resolvedAt     DateTime?
+  /// 已知悉：知悉时的触发项、备注；snoozeUntil 之前不再提醒
+  ackAt          DateTime?
+  ackById        Int?
+  ackNote        String?
+  ackIds         String?
+  snoozeUntil    DateTime?
+  /// 已提醒过的触发项与对象（判断「新增」用）
+  notifiedIds    String?
+  notifiedAt     DateTime?
+  notifiedUserId Int?
+
+  @@index([studentId, kind, resolvedAt])
+  @@index([resolvedAt])
+}
+
+/// 学生自助签到窗口（每个课次一条，重新开启时覆盖）。口令由 secret 按 30 秒一步滚动计算，不落库
+model SessionCheckin {
+  id         Int       @id @default(autoincrement())
+  sessionId  Int       @unique
+  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  secret     String
+  openedById Int?
+  openedAt   DateTime  @default(now())
+  expiresAt  DateTime
+  closedAt   DateTime?
+}
+
+/// 点名修改记录：已有的点名状态被改动时写一条（老师改自助签到、补点名改缺席为请假等）
+model AttendanceChange {
+  id         Int      @id @default(autoincrement())
+  sessionId  Int
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId  Int
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromStatus String
+  toStatus   String
+  fromSource String /// STAFF | SELF
+  byId       Int?
+  at         DateTime @default(now())
+
+  @@index([sessionId])
+}

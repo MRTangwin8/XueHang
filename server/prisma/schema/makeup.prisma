@@ -1,0 +1,32 @@
+// ============================================================
+// 缺席补课包：按课次。谁能看由当前点名状态动态判断（规则 makeupStatuses），这里不存「是否缺席」
+// ============================================================
+
+/// 老师为某节课写的补课说明 / 录像链接（一节课一条；只给符合条件的缺席学员看）
+model MakeupPack {
+  id          Int      @id @default(autoincrement())
+  sessionId   Int      @unique
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  note        String?
+  /// 链接 JSON：[{ title, url }]，只允许 http(s)
+  links       String?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// 学员的补课进度（一人一节课一条）
+model MakeupProgress {
+  id         Int       @id @default(autoincrement())
+  sessionId  Int
+  session    Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId  Int
+  student    Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// 已通知（后台任务合并发送，一人一节课只通知一次）
+  notifiedAt DateTime?
+  viewedAt   DateTime?
+  doneAt     DateTime?
+
+  @@unique([sessionId, studentId])
+  @@index([studentId])
+}

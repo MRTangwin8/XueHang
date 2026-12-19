@@ -8,6 +8,7 @@ export const MENU_GROUPS = [
   { key: 'crm', title: 'menu.crm', icon: 'TrendCharts' },
   { key: 'students', title: 'menu.students', icon: 'UserFilled' },
   { key: 'schedule', title: 'menu.schedule', icon: 'Calendar' },
+  { key: 'academic', title: 'menu.academic', icon: 'School' },
   { key: 'service', title: 'menu.service', icon: 'Reading' },
   { key: 'hr', title: 'menu.hr', icon: 'Briefcase' },
   { key: 'system', title: 'menu.system', icon: 'Setting' },

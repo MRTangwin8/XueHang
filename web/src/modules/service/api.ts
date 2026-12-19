@@ -25,7 +25,10 @@ export interface AttSession {
   leave: number
 }
 export interface SheetRow {
-  id: number; name: string; studentNo: string; nameAlt: string | null; status: string | null; note: string | null; recordedAt: string | null }
+  id: number; name: string; studentNo: string; nameAlt: string | null; status: string | null; note: string | null; recordedAt: string | null
+  /** STAFF 老师点名 | SELF 学生自助签到 */
+  source: string | null; checkedInAt: string | null; sameDevice: boolean }
+export interface AttChange { id: number; student: { name: string; studentNo: string }; fromStatus: string; toStatus: string; fromSource: string; by: string | null; at: string }
 export interface StudentStat {
   studentId: number; studentNo: string; name: string; classNames: string[]
   total: number; present: number; absent: number; leave: number; late: number; earlyLeave: number; unrecorded: number; attended: number; rate: number | null
@@ -40,12 +43,13 @@ export interface ImportResult { added: number; existed: number; matched: { line:
 export const attendanceApi = {
   sessions: (q: object) => api.get<Paged<AttSession>>('/service/attendance/sessions', q),
   sheet: (sessionId: number) =>
-    api.get<{ session: AttSession & { room: { name: string } | null; teacher: { name: string } | null }; students: SheetRow[] }>(
+    api.get<{ session: AttSession & { room: { name: string } | null; teacher: { name: string } | null }; students: SheetRow[]; changes: number }>(
       `/service/attendance/sessions/${sessionId}`),
-  save: (sessionId: number, records: { studentId: number; status: string; note?: string | null }[]) => api.put(
+  save: (sessionId: number, records: { studentId: number; status: string; note?: string | null }[]) => api.put<{ ok: boolean; saved: number }>(
     `/service/attendance/sessions/${sessionId}`, { records }),
+  changes: (sessionId: number) => api.get<AttChange[]>(`/service/attendance/sessions/${sessionId}/changes`),
   roster: (classGroupId: number) =>
-    api.get<{ classGroup: IdName; items: (StudentLite & {
+    api.get<{ classGroup: IdName & { rosterLocked: boolean }; items: (StudentLite & {
       nameAlt: string | null; status: string; phone: string | null; joinedAt: string })[] }>(`/service/attendance/classes/${classGroupId}/students`),
   addStudents: (classGroupId: number, body: { studentIds?: number[]; importText?: string }) => api.post<ImportResult>(
     `/service/attendance/classes/${classGroupId}/students`, body),
@@ -90,6 +94,9 @@ export interface InterviewRecord {
   math: string | null
   targetSchools: string | null
   guidance: string | null
+  /** 下一步行动及期限（学习概况里显示最近一次面谈的） */
+  nextAction: string | null
+  nextActionDue: string | null
   content: string | null
   student?: StudentLite
   teacher?: IdName
@@ -172,13 +179,25 @@ export const printApi = {
 export interface Notice {
   id: number
   campusId: number | null
+  classGroupId: number | null
   title: string
   content: string
   audience: string
   pinned: boolean
   publishedAt: string
+  authorId?: number | null
   author?: IdName | null
   campus?: IdName | null
+  classGroup?: IdName | null
+  canEdit?: boolean
+}
+export interface NoticeClass {
+  id: number
+  name: string
+  campusId: number
+  teacherId: number | null
+  status: string
+  campus: { name: string }
 }
 export interface SharedFile {
   id: number
@@ -195,6 +214,11 @@ export interface SharedFile {
 }
 export const noticeApi = {
   list: (q: object) => api.get<Paged<Notice>>('/service/notices', q),
+  classes: () => api.get<NoticeClass[]>('/service/notice-classes'),
+  byClass: (classGroupId: number, q: object = {}) =>
+    api.get<Paged<Notice> & { classGroup: { id: number; name: string; campusId: number; teacherId: number | null }; canManageAll: boolean }>(
+      `/service/notices/class/${classGroupId}`, q,
+    ),
   get: (id: number) => api.get<Notice>(`/service/notices/${id}`),
   create: (body: object) => api.post<Notice>('/service/notices', body),
   update: (id: number, body: object) => api.put<Notice>(`/service/notices/${id}`, body),
@@ -210,6 +234,9 @@ export const fileApi = {
 // ---------------- 工资 ----------------
 export interface WageClaim {
   id: number
+  /** MANUAL 本人申报 | AUTO 上课后自动生成 | ADJUST 差额调整 */
+  source?: 'MANUAL' | 'AUTO' | 'ADJUST'
+  calcNote?: string | null
   userId: number
   workDate: string
   startAt: string | null
@@ -247,6 +274,9 @@ export const wageApi = {
   list: (q: object) => api.get<Paged<WageClaim> & { summary: WageTotals; counts: Record<string, number> }>('/service/wage', q),
   review: (ids: number[], status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number }>(
     '/service/wage/review', { ids, status, reviewNote }),
+  /** 按筛选条件处理全部待审核 */
+  reviewFilter: (filter: object, status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number }>(
+    '/service/wage/review', { filter, status, reviewNote }),
   summary: (q: object) => api.get<{ month: string; items: WageSummaryRow[] }>('/service/wage/summary', q),
 }
 
@@ -325,6 +355,8 @@ export interface PortalRecord {
   math: string | null
   targetSchools: string | null
   guidance: string | null
+  nextAction: string | null
+  nextActionDue: string | null
   teacher: { name: string }
 }
 export interface PrintQuote { pages: number; detected: boolean; unitPrice: number; fee: number; readyAt: string }
@@ -332,7 +364,7 @@ export interface PrintQuote { pages: number; detected: boolean; unitPrice: numbe
 export const portalApi = {
   home: () =>
     api.get<{
-      notices: { id: number; title: string; pinned: boolean; publishedAt: string }[]
+      notices: { id: number; title: string; pinned: boolean; publishedAt: string; classGroupId?: number | null; classGroup?: IdName | null }[]
       bookings: PortalSlot[]
       documents: Pick<DocRequest, 'id' | 'title' | 'status' | 'submittedAt' | 'dueAt' | 'lockAt' | 'editCount' | 'returnedAt'>[]
       prints: Pick<PrintReq, 'id' | 'fileName' | 'status' | 'fee' | 'readyAt' | 'submittedAt' | 'pages' | 'copies' | 'colorMode'>[]
@@ -350,7 +382,7 @@ export const portalApi = {
   quotePrint: (body: object) => api.post<PrintQuote>('/service/portal/prints/quote', body, { silent: true }),
   submitPrint: (body: object) => api.post<PrintReq & { detected: boolean }>('/service/portal/prints', body),
   cancelPrint: (id: number) => api.post(`/service/portal/prints/${id}/cancel`),
-  notices: (q: object) => api.get<Paged<Pick<Notice, 'id' | 'title' | 'pinned' | 'publishedAt' | 'audience'>>>('/service/portal/notices', q),
+  notices: (q: object) => api.get<Paged<Pick<Notice, 'id' | 'title' | 'pinned' | 'publishedAt' | 'audience' | 'classGroupId' | 'classGroup'>>>('/service/portal/notices', q),
   notice: (id: number) => api.get<Notice>(`/service/portal/notices/${id}`),
   files: (q: object) => api.get<Paged<SharedFile>>('/service/portal/files', q),
 }

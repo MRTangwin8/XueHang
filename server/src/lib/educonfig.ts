@@ -74,7 +74,7 @@ export type GradeTemplate = z.infer<typeof gradeTemplateSchema>
 
 /** 可配置的学员档案字段（exams / admissions 为整块区域） */
 export const PROFILE_FIELDS = [
-  'nameAlt', 'gender', 'birthday', 'phone', 'phoneCn', 'wechat', 'qq', 'email', 'address', 'visaStatus',
+  'nameAlt', 'gender', 'birthday', 'nationality', 'phone', 'phoneCn', 'wechat', 'qq', 'email', 'address', 'visaStatus',
   'emergency', 'arrivedAt', 'enrollTerm', 'channel', 'organization',
   'education', 'graduatedSchool', 'graduatedMajor', 'graduatedAt', 'languageSchool', 'subjectCategory',
   'targetUniversity', 'targetMajor', 'targetDegree', 'researchTheme',
@@ -206,12 +206,17 @@ export function fieldConf(f: ProfileField): FieldConf {
  * 已删除或隐藏的字段：保留学员原来的值（old），不会因为改了设置而丢数据。
  */
 export function cleanCustomFields(raw: unknown, old: Record<string, unknown> = {}): Record<string, string | number | boolean> {
+  return cleanFieldValues(EDU.customFields, raw, old)
+}
+
+/** 也可传入提交时冻结的表单定义，不依赖或改写当前档案配置。 */
+export function cleanFieldValues(fields: readonly CustomField[], raw: unknown, old: Record<string, unknown> = {}): Record<string, string | number | boolean> {
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
   const out: Record<string, string | number | boolean> = {}
   // 先保留旧值中当前表单不会提交的字段（已删除 / 已隐藏）
-  const active = new Set(EDU.customFields.filter((f) => !f.hidden).map((f) => f.key))
+  const active = new Set(fields.filter((f) => !f.hidden).map((f) => f.key))
   for (const [k, v] of Object.entries(old)) if (!active.has(k) && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) out[k] = v
-  for (const f of EDU.customFields) {
+  for (const f of fields) {
     if (f.hidden) continue
     let v = input[f.key]
     if (typeof v === 'string') v = v.trim()

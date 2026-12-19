@@ -9,7 +9,7 @@ import { useDialogWidth, useIsMobile } from '@/utils/format'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
-import { noticeApi, type Notice } from '../api'
+import { noticeApi, type Notice, type NoticeClass } from '../api'
 import NoticeContent from '../components/NoticeContent.vue'
 
 const { t: tr } = useI18n()
@@ -18,16 +18,40 @@ const route = useRoute()
 const router = useRouter()
 const isMobile = useIsMobile()
 const dlgWidth = useDialogWidth('760px')
-const q = reactive({ q: (route.query.q as string) ?? '', audience: (route.query.audience as string) || null, page: Number(
-  route.query.page) || 1, pageSize: 20 })
+const q = reactive({
+  q: (route.query.q as string) ?? '',
+  audience: (route.query.audience as string) || null,
+  scope: (route.query.scope as string) || 'school',
+  classGroupId: route.query.classGroupId ? Number(route.query.classGroupId) : null as number | null,
+  page: Number(route.query.page) || 1,
+  pageSize: 20,
+})
 const items = ref<Notice[]>([])
+const classes = ref<NoticeClass[]>([])
 const total = ref(0)
 const loading = ref(false)
+const isFuture = (iso: string) => new Date(iso).getTime() > Date.now()
+
+async function loadClasses() {
+  try {
+    classes.value = await noticeApi.classes()
+  } catch {
+    classes.value = []
+  }
+}
 
 async function load() {
   loading.value = true
   try {
-    const r = await noticeApi.list({ manage: 1, q: q.q || undefined, audience: q.audience || undefined, page: q.page, pageSize: q.pageSize })
+    const r = await noticeApi.list({
+      manage: 1,
+      scope: q.classGroupId ? 'class' : q.scope,
+      classGroupId: q.classGroupId || undefined,
+      q: q.q || undefined,
+      audience: q.audience || undefined,
+      page: q.page,
+      pageSize: q.pageSize,
+    })
     items.value = r.items
     total.value = r.total
   } finally {
@@ -35,7 +59,15 @@ async function load() {
   }
 }
 function sync() {
-  router.replace({ query: { q: q.q || undefined, audience: q.audience || undefined, page: q.page > 1 ? String(q.page) : undefined } })
+  router.replace({
+    query: {
+      q: q.q || undefined,
+      audience: q.audience || undefined,
+      scope: q.scope !== 'school' ? q.scope : undefined,
+      classGroupId: q.classGroupId ? String(q.classGroupId) : undefined,
+      page: q.page > 1 ? String(q.page) : undefined,
+    },
+  })
   load()
 }
 function search() {
@@ -48,14 +80,23 @@ const show = ref(false)
 const preview = ref(false)
 const saving = ref(false)
 const formRef = ref<FormInstance>()
-const empty = () => ({ id: 0, title: '', content: '', audience: 'STAFF', pinned: false, campusId: null as number | null })
+const empty = () => ({
+  id: 0,
+  title: '',
+  content: '',
+  audience: 'STAFF',
+  pinned: false,
+  campusId: null as number | null,
+  classGroupId: null as number | null,
+  publishedAt: null as Date | string | null,
+})
 const form = reactive(empty())
 /** 预览用（直接写 form.content 会触发 vue-tsc 3 的类型推断问题） */
 const previewText = computed(() => form.content)
 const rules = computed(() => ({
   title: [{ required: true, message: tr('service.text.enterATitle') }],
   content: [{ required: true, message: tr('service.text.enterContent') }],
-  audience: [{ required: true, message: tr('service.text.selectAnAudience') }],
+  audience: form.classGroupId ? [] : [{ required: true, message: tr('service.text.selectAnAudience') }],
 }))
 
 function openCreate() {
@@ -64,7 +105,16 @@ function openCreate() {
   show.value = true
 }
 function openEdit(n: Notice) {
-  Object.assign(form, { id: n.id, title: n.title, content: n.content, audience: n.audience, pinned: n.pinned, campusId: n.campusId })
+  Object.assign(form, {
+    id: n.id,
+    title: n.title,
+    content: n.content,
+    audience: n.audience,
+    pinned: n.pinned,
+    campusId: n.campusId,
+    classGroupId: n.classGroupId ?? null,
+    publishedAt: n.publishedAt ? new Date(n.publishedAt) : null,
+  })
   preview.value = false
   show.value = true
 }
@@ -72,7 +122,15 @@ async function save() {
   await formRef.value?.validate()
   saving.value = true
   try {
-    const body = { title: form.title, content: form.content, audience: form.audience, pinned: form.pinned, campusId: form.campusId || null }
+    const body = {
+      title: form.title,
+      content: form.content,
+      audience: form.classGroupId ? 'STUDENT' : form.audience,
+      pinned: form.pinned,
+      campusId: form.classGroupId ? null : (form.campusId || null),
+      classGroupId: form.classGroupId || null,
+      ...(form.publishedAt ? { publishedAt: form.publishedAt } : {}),
+    }
     if (form.id) await noticeApi.update(form.id, body)
     else await noticeApi.create(body)
     ElMessage.success(tr('service.text.published'))
@@ -89,11 +147,20 @@ async function remove(n: Notice) {
   load()
 }
 async function togglePin(n: Notice) {
-  await noticeApi.update(n.id, { title: n.title, content: n.content, audience: n.audience, pinned: !n.pinned, campusId: n.campusId })
+  await noticeApi.update(n.id, {
+    title: n.title,
+    content: n.content,
+    audience: n.audience,
+    pinned: !n.pinned,
+    campusId: n.campusId,
+    classGroupId: n.classGroupId ?? null,
+    publishedAt: n.publishedAt,
+  })
   load()
 }
 
 onMounted(() => {
+  loadClasses()
   load()
   if (route.query.create === '1') {
     openCreate()
@@ -111,31 +178,48 @@ onMounted(() => {
     </div>
     <div class="page-card">
       <div class="toolbar">
+        <el-select v-model="q.scope" style="width: 140px" @change="() => { if (q.scope === 'school') q.classGroupId = null; search() }">
+          <el-option value="school" :label="tr('service.text.schoolNoticeOnly')" />
+          <el-option value="class" :label="tr('service.text.classNotice')" />
+          <el-option value="all" :label="tr('service.text.allNoticeScopes')" />
+        </el-select>
+        <el-select
+          v-if="q.scope !== 'school'"
+          v-model="q.classGroupId"
+          clearable
+          filterable
+          :placeholder="tr('service.text.targetClass')"
+          @change="search"
+        >
+          <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.name}（${c.campus.name}）`" />
+        </el-select>
         <el-input v-model="q.q" :placeholder="tr('service.text.searchTitles')" clearable prefix-icon="Search" @keyup.enter="search" @clear="search" />
         <DictSelect v-model="q.audience" dict="audiences" :placeholder="tr('service.text.recipients')" @change="search" />
         <el-button type="primary" @click="search">{{ tr('common.search') }}</el-button>
       </div>
       <el-table v-loading="loading" :data="items">
         <el-table-column :label="tr('service.text.title')" min-width="240">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <el-tag v-if="row.pinned" type="danger" size="small" effect="plain" style="margin-right: 6px">{{ tr('service.text.pinned') }}</el-tag>
+            <el-tag v-if="row.classGroup" type="primary" size="small" effect="plain" style="margin-right: 6px">{{ row.classGroup.name }}</el-tag>
+            <el-tag v-if="isFuture(row.publishedAt)" type="warning" size="small" effect="plain" style="margin-right: 6px">{{ tr('service.text.scheduledBadge') }}</el-tag>
             <span style="font-weight: 600">{{ row.title }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="tr('service.text.audience')" width="90">
-          <template #default="{ row }"><DictTag dict="audiences" :value="row.audience" /></template>
+          <template #default="{ row }: any"><DictTag dict="audiences" :value="row.audience" /></template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="tr('common.campus')" width="110">
-          <template #default="{ row }">{{ row.campus?.name ?? tr('common.allCampuses') }}</template>
+          <template #default="{ row }: any">{{ row.campus?.name ?? tr('common.allCampuses') }}</template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="tr('service.text.publishedBy')" width="110">
-          <template #default="{ row }">{{ row.author?.name }}</template>
+          <template #default="{ row }: any">{{ row.author?.name }}</template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="tr('service.text.publishedAt')" width="150">
-          <template #default="{ row }">{{ fmtDateTime(row.publishedAt) }}</template>
+          <template #default="{ row }: any">{{ fmtDateTime(row.publishedAt) }}</template>
         </el-table-column>
         <el-table-column :label="tr('common.operation')" :width="isMobile ? 110 : 170" fixed="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <el-button link type="primary" @click="openEdit(row as Notice)">{{ tr('common.edit') }}</el-button>
             <el-button v-if="!isMobile" link @click="togglePin(row as Notice)">
               {{ row.pinned ? tr('service.text.unpin') : tr('service.text.pinned') }}
@@ -161,10 +245,20 @@ onMounted(() => {
       :title="form.id ? tr('service.text.editNotice') : tr('service.text.publishNotice')"
       :width="dlgWidth"
       :close-on-click-modal="false">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="80px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item :label="tr('service.text.title')" prop="title"><el-input v-model="form.title" maxlength="200" show-word-limit /></el-form-item>
-        <el-form-item :label="tr('service.text.recipients')" prop="audience"><DictSelect v-model="form.audience" dict="audiences" radio /></el-form-item>
-        <el-form-item :label="tr('common.campus')"><CampusSelect v-model="form.campusId" :placeholder="tr('common.allCampuses')" /></el-form-item>
+        <el-form-item :label="tr('service.text.targetClass')">
+          <el-select v-model="form.classGroupId" clearable filterable style="width: 100%" :placeholder="tr('service.text.targetClassPh')">
+            <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.name}（${c.campus.name}）`" />
+          </el-select>
+          <div v-if="form.classGroupId" class="muted">{{ tr('service.text.classNoticeScopeHint') }}</div>
+        </el-form-item>
+        <el-form-item v-if="!form.classGroupId" :label="tr('service.text.recipients')" prop="audience"><DictSelect v-model="form.audience" dict="audiences" radio /></el-form-item>
+        <el-form-item v-if="!form.classGroupId" :label="tr('common.campus')"><CampusSelect v-model="form.campusId" :placeholder="tr('common.allCampuses')" /></el-form-item>
+        <el-form-item :label="tr('service.text.scheduledPublish')">
+          <el-date-picker v-model="form.publishedAt" type="datetime" clearable :placeholder="tr('service.text.scheduledPublishPh')" style="width: 100%" />
+          <div class="muted">{{ tr('service.text.scheduledHint') }}</div>
+        </el-form-item>
         <el-form-item :label="tr('service.text.pinned')"><el-switch v-model="form.pinned" /></el-form-item>
         <el-form-item :label="tr('service.text.content')" prop="content">
           <div style="width: 100%">

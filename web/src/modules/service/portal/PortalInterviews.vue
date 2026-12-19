@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDict } from '@/stores/dict'
-import { fmtDateTime, fmtTime, tz } from '@/utils/time'
+import { fmtDate, fmtDateTime, fmtTime, tz } from '@/utils/time'
 import DictTag from '@/components/DictTag.vue'
 import { portalApi, type InterviewKind, type PortalBooking, type PortalRecord } from '../api'
 import PortalSurface from './components/PortalSurface.vue'
@@ -105,7 +105,8 @@ const fields = computed(() => [
   { key: 'liberalArts', label: tr('service.text.humanities') },
   { key: 'math', label: tr('service.text.mathematics') },
   { key: 'targetSchools', label: tr('service.text.targetInstitutionsAndMajors') },
-  { key: 'guidance', label: tr('service.text.admissionsGuidance') }
+  { key: 'guidance', label: tr('service.text.admissionsGuidance') },
+  { key: 'nextAction', label: tr('learning.profile.nextAction') }
 ] as const)
 watch(kind, load)
 onMounted(load)
@@ -195,7 +196,7 @@ onMounted(load)
               <dl>
                 <template v-for="field in fields" :key="field.key">
                   <dt>{{ field.label }}</dt>
-                  <dd class="preserve">{{ r[field.key] || tr('service.text.notProvided') }}</dd>
+                  <dd class="preserve">{{ r[field.key] || tr('service.text.notProvided') }}<template v-if="field.key === 'nextAction' && r.nextAction && r.nextActionDue">（{{ tr('learning.profile.nextActionDue', { date: fmtDate(r.nextActionDue) }) }}）</template></dd>
                 </template>
               </dl>
             </article>

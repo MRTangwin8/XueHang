@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
-import { portalOn } from '@/utils/portal'
+import { portalOn, ruleOn } from '@/utils/portal'
 import { updateTitle } from '@/utils/title'
 import { http } from '@/api/http'
 
@@ -19,11 +19,15 @@ export const portalChildren: RouteRecordRaw[] = Object.values(portalModules)
   .sort((a, b) => (a.meta?.order ?? 50) - (b.meta?.order ?? 50))
 
 const routes: RouteRecordRaw[] = [
+  { path: '/guardian/view', component: () => import('@/modules/residence/GuardianView.vue'), meta: { public: true, title: 'res.guardian' } },
   { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true, title: 'page.install' } },
   { path: '/forgot-password', component: () => import('@/views/ForgotPassword.vue'), meta: { public: true, title: 'page.forgotPassword' } },
   { path: '/reset-password', component: () => import('@/views/ResetPassword.vue'), meta: { public: true, title: 'page.resetPassword' } },
   { path: '/login', component: () => import('@/views/Login.vue'), meta: { public: true, title: 'page.login' } },
   { path: '/portal/login', component: () => import('@/views/PortalLogin.vue'), meta: { public: true, title: 'page.studentLogin' } },
+  // 公开测验链接（不登录即可作答）
+  { path: '/q/:token', component: () => import('@/modules/quiz/public/PublicQuiz.vue'), meta: { public: true, title: 'quiz.menu.public' } },
+  { path: '/s/:token', props: true, component: () => import('@/modules/survey/Respond.vue'), meta: { public: true, title: 'survey.kind.PUBLIC' } },
   {
     path: '/portal',
     component: () => import('@/layouts/PortalLayout.vue'),
@@ -76,8 +80,14 @@ router.beforeEach(async (to) => {
   if (isPortal) {
     const dict = useDict()
     await dict.load().catch(() => undefined)
-    const key = to.path.split('/')[2] ?? ''
+    const key = to.meta.needs ?? to.path.split('/')[2] ?? ''
     if (!portalOn(key)) return '/portal/home'
+  }
+  // 受业务规则开关控制的页面（如学期制教务）：规则关闭时不可访问
+  if (to.meta.rule) {
+    const dict = useDict()
+    await dict.load().catch(() => undefined)
+    if (!ruleOn(to.meta.rule)) return isPortal ? '/portal/home' : '/403'
   }
   if (!isPortal && auth.me?.type === 'student') return '/portal'
   if (!isPortal && to.meta.perm && !auth.can(to.meta.perm)) return '/403'

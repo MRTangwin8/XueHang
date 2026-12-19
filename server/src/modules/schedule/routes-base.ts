@@ -8,6 +8,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, hasPerm, perm, staff } from '../../plugins/auth'
 import type { FastifyRequest } from 'fastify'
 import { audit } from '../../lib/audit'
+import { assertNotTermSection } from '../../lib/termsection'
 
 const zBool = z.union([z.boolean(), z.enum(['true', 'false', '1', '0'])]).transform((v) => v === true || v === 'true' || v === '1')
 
@@ -99,6 +100,7 @@ export default async function (app: FastifyInstance) {
         include: {
           campus: { select: { id: true, name: true } },
           teacher: { select: { id: true, name: true } },
+          section: { select: { id: true } },
           _count: { select: { students: true, sessions: { where: { status: { not: 'CANCELLED' } } } } },
         },
       }),
@@ -106,8 +108,9 @@ export default async function (app: FastifyInstance) {
     ])
     const roomIds = [...new Set(rows.map((r) => r.defaultRoomId).filter((v): v is number => !!v))]
     const rooms = roomIds.length ? await prisma.room.findMany({ where: { id: { in: roomIds } }, select: { id: true, name: true } }) : []
-    const items = rows.map(({ _count, ...r }) => ({
+    const items = rows.map(({ _count, section, ...r }) => ({
       ...r,
+      rosterLocked: !!section,
       defaultRoom: rooms.find((x) => x.id === r.defaultRoomId) ?? null,
       studentCount: _count.students,
       sessionCount: _count.sessions,
@@ -123,6 +126,7 @@ export default async function (app: FastifyInstance) {
         campus: { select: { id: true, name: true } },
         teacher: { select: { id: true, name: true } },
         product: { select: { id: true, name: true } },
+        section: { select: { id: true } },
         students: { include: { student: { select: { id: true, name: true, studentNo: true, status: true, phone: true } } }, orderBy: { joinedAt: 'asc' } },
       },
     })
@@ -131,7 +135,7 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const manager = hasPerm(me, 'class.manage') || hasPerm(me, 'schedule.edit')
     if (manager) {
-      if (!hasPerm(me, '*') && me.dataScope !== 'ALL' && me.campusId && c.campusId !== me.campusId) throw forbidden('无权查看其他校区的班课')
+      assertCampus(me, c.campusId)
     } else if (c.teacherId !== me.id) {
       const teaches = await prisma.session.count({ where: { classGroupId: id, teacherId: me.id } })
       if (!teaches) throw forbidden('只能查看自己任课的班课')
@@ -142,8 +146,10 @@ export default async function (app: FastifyInstance) {
       prisma.session.groupBy({ by: ['status'], where: { classGroupId: id }, _count: true }),
       prisma.session.findFirst({ where: { classGroupId: id, status: 'SCHEDULED', startAt: { gte: new Date() } }, orderBy: { startAt: 'asc' }, include: { room: { select: { name: true } } } }),
     ])
+    const { section, ...detail } = c
     return {
-      ...c,
+      ...detail,
+      rosterLocked: !!section,
       defaultRoom,
       students: c.students.map((s) => ({ ...s.student, joinedAt: s.joinedAt })),
       sessionStats: Object.fromEntries(sessionStats.map((g) => [g.status, g._count])),
@@ -183,6 +189,7 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const { studentIds: _ignored, ...b } = parse(zClass.partial(), req.body)
     const cur = await ownClass(req, id)
+    await assertNotTermSection(id, 'class')
     if (b.campusId !== undefined) assertCampus(staff(req), b.campusId)
     await validateClassRefs({ ...b, campusId: b.campusId ?? cur.campusId })
     const c = await prisma.classGroup.update({ where: { id }, data: b })
@@ -193,6 +200,7 @@ export default async function (app: FastifyInstance) {
   app.delete('/classes/:id', { preHandler: perm('class.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     const cur = await ownClass(req, id)
+    await assertNotTermSection(id, 'class')
     const future = await prisma.session.count({ where: { classGroupId: id, status: 'SCHEDULED', startAt: { gte: new Date() } } })
     if (future) throw badRequest(`该班还有 ${future} 节未上的课次，请先取消后再删除`)
     await prisma.classGroup.update({ where: { id }, data: { deletedAt: new Date() } })
@@ -203,6 +211,7 @@ export default async function (app: FastifyInstance) {
   app.post('/classes/:id/restore', { preHandler: perm('class.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     await ownClass(req, id, true)
+    await assertNotTermSection(id, 'class')
     const r = await prisma.classGroup.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } })
     if (!r.count) throw notFound('班课不存在或未删除')
     await audit(req, 'restore', 'ClassGroup', id)
@@ -213,6 +222,7 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const { studentIds } = parse(z.object({ studentIds: z.array(zId).min(1, '请选择学员') }), req.body)
     await ownClass(req, id)
+    await assertNotTermSection(id)
     const exists = await prisma.classGroupStudent.findMany({ where: { classGroupId: id, studentId: { in: studentIds } }, select: { studentId: true } })
     const have = new Set(exists.map((e) => e.studentId))
     const add = [...new Set(studentIds)].filter((s) => !have.has(s))
@@ -225,6 +235,7 @@ export default async function (app: FastifyInstance) {
   app.delete('/classes/:id/students/:studentId', { preHandler: perm('class.manage') }, async (req) => {
     const { id, studentId } = parse(z.object({ id: zId, studentId: zId }), req.params)
     await ownClass(req, id)
+    await assertNotTermSection(id)
     const r = await prisma.classGroupStudent.deleteMany({ where: { classGroupId: id, studentId } })
     if (!r.count) throw notFound('该学员不在班级中')
     await audit(req, 'removeStudent', 'ClassGroup', id, { studentId })

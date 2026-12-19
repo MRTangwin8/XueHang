@@ -10,6 +10,8 @@ import { badRequest } from './errors'
 import { loadEdu } from './educonfig'
 import { DEFAULT_RULES, DICT_HIDDEN, DICTS, EDITABLE_DICTS, RULES, type EditableDictKey, type Rules, PORTAL_HOME_SECTIONS, PORTAL_MODULES } from '../dict'
 
+import { isIpRule } from './ipmatch'
+
 const HM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间格式应为 HH:mm')
 const int = (min: number, max: number) =>
   z.coerce.number({ error: '请输入数字' }).int('必须是整数').min(min, `不能小于 ${min}`).max(max, `不能大于 ${max}`)
@@ -23,6 +25,25 @@ export const rulesSchema = z
     vipRecordRequired: z.boolean(),
     sessionRoomRequired: z.boolean(),
     classAutoExtendWeeks: int(0, 26),
+    teacherCheckIn: z.boolean(),
+    studentCheckIn: z.boolean(),
+    studentCheckInLateMinutes: int(0, 120),
+    studentCheckInIps: z.string().trim().max(1000).refine((v) => !v || v.split(/[\s,，]+/).filter(Boolean).every(isIpRule), 'IP 格式不对，请填写如 203.0.113.10 或 203.0.113.0/24'),
+    makeupStatuses: z.array(z.enum(['ABSENT', 'LEAVE', 'LATE', 'EARLY_LEAVE'])).min(1, '至少选择一种点名状态').max(4),
+    makeupDays: int(1, 90),
+    academicEnabled: z.boolean(),
+    residenceEnabled: z.boolean(), residencePortal: z.boolean(),
+    residenceRemindDays: z.array(int(1, 730)).min(1).max(12).transform(days => [...new Set(days)].sort((a,b) => b-a)),
+    residenceUnitMinutes: int(1, 240), residenceLeaveCounts: z.boolean(), residenceLateRule: int(0, 100),
+    residenceIncludeVip: z.boolean(), residenceThreshold: int(0, 100), residenceLowMonths: int(1, 36),
+    guardianEnabled: z.boolean(), guardianMinorCanOptOut: z.boolean(), guardianLinkDays: int(1, 365),
+    academicCreditCap: int(0, 200),
+    alertEnabled: z.boolean(),
+    alertAbsenceStreak: int(2, 10),
+    alertOverdueCount: int(1, 20),
+    alertLowRate: int(0, 100),
+    alertLowRateMin: int(1, 50),
+    alertWindowDays: int(7, 120),
     interviewCancelLockHours: int(0, 168),
     interviewConfirmText: z.string().trim().max(200),
     documentEditHours: int(0, 720),
@@ -56,6 +77,7 @@ export const rulesSchema = z
     portalWelcomeTitle: z.string().trim().max(60),
     portalWelcomeText: z.string().trim().max(200),
     portalHomeShowFiles: z.boolean(),
+    portalQuizPractice: z.boolean(),
     portalGradeShowRank: z.boolean(),
     portalGradeShowAverage: z.boolean(),
     portalGradeShowBest: z.boolean(),
@@ -89,7 +111,40 @@ async function writeJson(key: string, value: unknown) {
 /** 默认下拉选项（首次加载时记录，用于「恢复默认」） */
 const DEFAULT_DICTS = Object.fromEntries(EDITABLE_DICTS.map((k) => [k, [...(DICTS[k] as readonly string[])]])) as Record<EditableDictKey, string[]>
 
-function applyRules(saved: Partial<Rules> | null) {
+/** 新增「学生端功能」/「首页板块」之前保存过规则的站点：这些是当时已有的项 */
+const LEGACY_PORTAL_MODULES = ['timetable', 'grades', 'vip', 'interviews', 'documents', 'prints']
+const LEGACY_HOME_SECTIONS = ['today', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints']
+type StoredRules = Partial<Rules> & { portalModulesSeen?: string[]; portalHomeSectionsSeen?: string[] }
+
+/**
+ * 把没见过的新项加进已保存的列表：放在默认顺序里它前面最近的那一项之后（找不到就放最前），
+ * 这样新的首页板块出现在默认位置，而不是总排在最后。
+ */
+export function addUnseen<T extends string>(list: T[], defaults: readonly T[], seen: readonly string[]): T[] {
+  const out = [...list]
+  defaults.forEach((m, i) => {
+    if (seen.includes(m) || out.includes(m)) return
+    let at = 0
+    for (let j = i - 1; j >= 0; j--) {
+      const k = out.indexOf(defaults[j])
+      if (k >= 0) { at = k + 1; break }
+    }
+    out.splice(at, 0, m)
+  })
+  return out
+}
+
+/** 以后新增的学生端功能 / 首页板块默认开启：保存规则时记下当时已有的项，没见过的新项自动加入 */
+function withNewPortalItems(saved: StoredRules | null): Partial<Rules> | null {
+  if (!saved) return saved
+  const { portalModulesSeen, portalHomeSectionsSeen, ...rest } = saved
+  if (rest.portalModules) rest.portalModules = addUnseen(rest.portalModules, PORTAL_MODULES, portalModulesSeen ?? LEGACY_PORTAL_MODULES)
+  if (rest.portalHomeSections) rest.portalHomeSections = addUnseen(rest.portalHomeSections, PORTAL_HOME_SECTIONS, portalHomeSectionsSeen ?? LEGACY_HOME_SECTIONS)
+  return rest
+}
+
+function applyRules(stored: StoredRules | null) {
+  const saved = withNewPortalItems(stored)
   const merged = { ...structuredClone(DEFAULT_RULES), ...(saved ?? {}) }
   const r = rulesSchema.safeParse(merged)
   Object.assign(RULES, r.success ? r.data : structuredClone(DEFAULT_RULES))
@@ -106,7 +161,7 @@ function applyDicts(saved: Partial<Record<EditableDictKey, { values: string[]; h
 }
 
 export async function loadSettings() {
-  applyRules(await readJson<Partial<Rules>>('rules'))
+  applyRules(await readJson<StoredRules>('rules'))
   applyDicts(await readJson('dicts'))
   await loadEdu()
 }
@@ -128,8 +183,11 @@ export async function saveRules(patch: unknown): Promise<Rules> {
     const first = r.error.issues[0]
     throw badRequest(`参数错误（${first?.path.map(String).join('.')}）：${first?.message ?? ''}`, r.error.issues)
   }
-  await writeJson('rules', r.data)
-  applyRules(r.data)
+  // 记下保存时已有的学生端功能 / 首页板块：管理员刚取消勾选的项不会被当成「新项」自动打开
+  const stored = { ...r.data, portalModulesSeen: [...PORTAL_MODULES], portalHomeSectionsSeen: [...PORTAL_HOME_SECTIONS] }
+  if (r.data.residenceEnabled && !RULES.residenceEnabled) await (await import('../modules/residence/upgrade')).migrateVisa()
+  await writeJson('rules', stored)
+  applyRules(stored)
   return structuredClone(RULES)
 }
 

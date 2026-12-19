@@ -34,6 +34,7 @@ model Campus {
   sessions           Session[]
   interviewSlots     InterviewSlot[]
   notices            Notice[]
+  academicTerms      AcademicTerm[]
   sharedFiles        SharedFile[]
   wageReviewCampuses WageReviewCampus[]
   assessments        Assessment[]

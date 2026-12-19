@@ -50,6 +50,11 @@ model ClassGroup {
   students    ClassGroupStudent[]
   sessions    Session[]
   assessments Assessment[]
+  courseUnits CourseUnit[]
+  gradebook   Gradebook?
+  /// 学期制教务：开讲科目信息（为空 = 普通班课）
+  section     AcademicSection?
+  notices     Notice[]
 }
 
 model ClassGroupStudent {
@@ -64,6 +69,7 @@ model ClassGroupStudent {
 
 /// VIP 班级（课时包）
 model VipPackage {
+  renewals     RenewalContact[]
   id           Int       @id @default(autoincrement())
   studentId    Int
   student      Student   @relation(fields: [studentId], references: [id])
@@ -112,6 +118,7 @@ model SessionSeries {
 
 /// 统一课次：班课 / VIP / 其他占用（会议、活动）
 model Session {
+  trials       TrialBooking[]
   id           Int            @id @default(autoincrement())
   campusId     Int
   campus       Campus         @relation(fields: [campusId], references: [id])
@@ -135,18 +142,35 @@ model Session {
   confirmedBy  String? /// STUDENT | AUTO | STAFF
   note         String?
   createdById  Int?
+  /// 老师签到 / 签退（工资可按实际授课时长计算）
+  checkInAt    DateTime?
+  checkOutAt   DateTime?
+  /// 学期时间割：生成这节课的时间割 id（AcademicSection.slots[].id）；为空 = 补讲或普通课次
+  termSlot       String?
+  /// 时间割原定的开始时间和教室（标记休讲 / 时间变更 / 教室变更用，生成后不再改）
+  plannedStartAt DateTime?
+  plannedRoomId  Int?
+  /// 讲义通知：最后一次通知学员时的状态（如 CANCELLED、开始时间 + 教室），后台任务据此合并、去重
+  noticeState    String?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
   attendances  Attendance[]
   lessonRecord LessonRecord?
   wageClaims   WageClaim[]
+  assignments  Assignment[]
+  courseUnits  CourseUnit[]
+  checkin           SessionCheckin?
+  attendanceChanges AttendanceChange[]
+  makeupPack        MakeupPack?
+  makeupProgress    MakeupProgress[]
 
   @@index([roomId, startAt])
   @@index([teacherId, startAt])
   @@index([startAt])
   @@index([vipPackageId])
   @@index([classGroupId])
+  @@index([classGroupId, termSlot, plannedStartAt])
 }
 
 /// 课堂记录（班课 / VIP 通用）
@@ -175,6 +199,12 @@ model Attendance {
   note         String? /// 教师备注
   recordedById Int?
   recordedAt   DateTime @default(now())
+  /// 来源：STAFF 老师点名 | SELF 学生自助签到（老师改动后变为 STAFF，签到时间保留）
+  source        String    @default("STAFF")
+  checkedInAt   DateTime?
+  checkinIp     String?
+  /// 学生端浏览器的随机设备标识：同一设备给多名学员签到时在点名表提示
+  checkinDevice String?
 
   @@unique([sessionId, studentId])
   @@index([studentId])

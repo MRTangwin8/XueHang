@@ -90,14 +90,10 @@ const fileIcon = (name: string) => {
           <span v-if="auth.me?.roleNames?.length" class="dot">·</span>
           <span v-if="auth.me?.roleNames?.length">{{ auth.me?.roleNames?.join(' / ') }}</span>
         </div>
-        <div class="summary" v-if="data">
-          <i18n-t v-if="todoTotal" keypath="home.summary.todos" scope="global">
-            <template #n><b>{{ todoTotal }}</b></template>
-          </i18n-t>
+        <div class="summary" v-if="!loading && data">
+          <template v-if="todoTotal">{{ tr('home.summary.todos', { n: todoTotal }) }}</template>
           <template v-else>{{ tr('home.text.nothingPendingHaveAProductiveDay') }}</template>
-          <i18n-t v-if="data.todaySessions.length" keypath="home.summary.classes" scope="global">
-            <template #n><b>{{ data.todaySessions.length }}</b></template>
-          </i18n-t>{{ tr('home.summary.period') }}
+          <template v-if="data.todaySessions.length">{{ tr('home.summary.classes', { n: data.todaySessions.length }) }}</template>{{ tr('home.summary.period') }}
         </div>
       </div>
       <div class="quick">
@@ -225,7 +221,6 @@ const fileIcon = (name: string) => {
 .sub { margin-top: 6px; opacity: 0.85; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; }
 .dot { opacity: 0.6; }
 .summary { margin-top: 14px; font-size: 14px; opacity: 0.95; }
-.summary b { font-size: 18px; margin: 0 2px; }
 .quick { display: flex; flex-direction: column; gap: 10px; width: 300px; position: relative; z-index: 1; }
 .quick-card {
   display: flex;

@@ -51,6 +51,7 @@ export const studentSchema = z.object({
   emergencyRelation: zOptStr,
   emergencyPhone: zOptStr,
   visaStatus: zOptStr,
+  nationality: z.string().trim().max(100).nullish().transform(v => v === '' ? null : v),
   arrivedAt: optDate,
   enrollTerm: zOptStr,
   campusId: z.coerce.number({ error: '请选择校区' }).int().positive('请选择校区'),
@@ -100,6 +101,7 @@ const FIELD_NAMES: Partial<Record<ProfileField, string>> = {
 /** 校验字典值、老师身份、成绩与合格信息条数，返回规整后的成绩 / 合格数据 */
 export async function validateStudentInput(input: StudentInput) {
   for (const f of PROFILE_FIELDS) {
+    if (RULES.residenceEnabled && f === 'visaStatus') continue
     if (NO_REQUIRED.includes(f)) continue
     const c = fieldConf(f)
     if (!c.required || c.hidden) continue
@@ -187,6 +189,7 @@ export async function validateStudentInput(input: StudentInput) {
 /** 档案字段（不含 exams / admissions） */
 export function profileData(input: StudentInput, customFields: Record<string, unknown>) {
   const { exams: _e, admissions: _a, customFields: _c, ...rest } = input
+  if (RULES.residenceEnabled) delete rest.visaStatus
   return { ...rest, customFields: Object.keys(customFields).length ? JSON.stringify(customFields) : null }
 }
 
@@ -208,6 +211,10 @@ export async function replaceExamsAndAdmissions(
 
 /** 学号 S{YYYY}{3位序号}，按年递增，避开已存在的（含已删除） */
 export async function nextStudentNo(tx: Tx | typeof prisma = prisma): Promise<string> {
+  return (await studentNumberSequence(tx))()
+}
+
+export async function studentNumberSequence(tx: Tx | typeof prisma) {
   const prefix = `${RULES.studentNoPrefix}${dayjs().tz(DEFAULT_TZ).format('YYYY')}`
   const rows = await tx.student.findMany({ where: { studentNo: { startsWith: prefix } }, select: { studentNo: true } })
   let max = 0
@@ -215,7 +222,7 @@ export async function nextStudentNo(tx: Tx | typeof prisma = prisma): Promise<st
     const n = Number(r.studentNo.slice(prefix.length))
     if (Number.isInteger(n) && n > max) max = n
   }
-  return `${prefix}${String(max + 1).padStart(3, '0')}`
+  return () => `${prefix}${String(++max).padStart(3, '0')}`
 }
 
 /** 学生端初始密码统一由 lib/password.generatePassword 生成（10 位随机） */

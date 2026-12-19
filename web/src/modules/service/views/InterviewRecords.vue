@@ -7,7 +7,7 @@ import StudentSelect from '@/components/StudentSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
-import { fmtDateTime } from '@/utils/time'
+import { fmtDate, fmtDateTime } from '@/utils/time'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
 import { interviewApi, type InterviewRecord } from '../api'
 import RecordDialog from '../components/RecordDialog.vue'
@@ -100,6 +100,12 @@ onMounted(load)
         </el-table-column>
         <el-table-column v-if="!mobile" :label="tr('service.text.teacher')">
           <template #default="{ row }: any">{{row.teacher?.name}}</template>
+        </el-table-column>
+        <el-table-column v-if="!mobile" :label="tr('learning.profile.nextAction')" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }: any">
+            <template v-if="row.nextAction">{{ row.nextAction }}<span v-if="row.nextActionDue" :class="new Date(row.nextActionDue).getTime() < Date.now() ? 'text-danger' : 'muted'">（{{ fmtDate(row.nextActionDue) }}）</span></template>
+            <span v-else class="muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column :label="tr('common.operation')">
           <template #default="{ row }: any">

@@ -9,6 +9,7 @@ import { notifyStudent } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { RULES } from '../../dict'
 import { confirmSession } from './service'
+import { syncWageLater } from '../service/wage-rules'
 import { extendWeeklyClasses } from './extend'
 
 const INTERVAL_MS = 10 * 60_000
@@ -30,6 +31,7 @@ export async function autoConfirmVip(log?: FastifyInstance['log']): Promise<numb
       const ok = await prisma.$transaction((tx) => confirmSession(tx, s.id, 'AUTO'))
       if (!ok) continue
       n++
+      syncWageLater([s.id], log)
       if (s.vipPackage) {
         await notifyStudent(s.vipPackage.studentId, `VIP 课时已自动确认：${fmtZoned(s.startAt, 'MM/DD HH:mm', s.campus.timezone)} ${s.hours}h`, {
           content: `「${s.vipPackage.name}」${fmtZoned(s.startAt, 'YYYY-MM-DD HH:mm', s.campus.timezone)} 的课次已于下课 ${RULES.vipAutoConfirmHours} 小时后自动确认。`,

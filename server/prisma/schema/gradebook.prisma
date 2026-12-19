@@ -1,0 +1,92 @@
+// ============================================================
+// 加权成绩册：一个班课一本。成绩项引用本班的测验 / 作业 / 考试 / 出勤率，或手动录入
+// ============================================================
+
+/// 班课的加权成绩册
+model Gradebook {
+  id            Int        @id @default(autoincrement())
+  classGroupId  Int        @unique
+  classGroup    ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  /// 分类 JSON：[{ id, name, weight, dropLowest }]。id 稳定不变，改名不影响成绩项
+  categories    String     @default("[]")
+  /// 未交：skip 不计 | zero 已过本人截止且应交的记 0 分
+  missingPolicy String     @default("skip")
+  /// 测验多次作答取哪一次：first | best | last
+  quizBasis     String     @default("best")
+  /// 等级刻度 JSON：[{ letter, min }]（min 为得分率 %，从高到低）；空 = 系统默认刻度
+  scale         String?
+  /// 学生端可见（只看本人，只算已公开的成绩项）
+  published     Boolean    @default(false)
+  publishedAt   DateTime?
+  updatedById   Int?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  items     GradebookItem[]
+  overrides GradebookOverride[]
+}
+
+/// 成绩项
+model GradebookItem {
+  id          Int       @id @default(autoincrement())
+  gradebookId Int
+  gradebook   Gradebook @relation(fields: [gradebookId], references: [id], onDelete: Cascade)
+  /// 所属分类的 id（Gradebook.categories 里的 id）
+  categoryId  String
+  /// QUIZ 测验 | HOMEWORK 作业 | ASSESSMENT 考试 | ATTENDANCE 出勤率 | MANUAL 手动列
+  source      String
+  /// 来源 ID：Paper / Assignment / Assessment；出勤率和手动列为空
+  sourceId    Int?
+  /// 考试的某一科（科目 key）；空 = 总分
+  subjectKey  String?
+  name        String
+  /// 手动列的满分；其他来源以来源自身的满分为准
+  maxScore    Float?
+  /// 出勤率的统计区间（空 = 不限）
+  fromDate    DateTime?
+  toDate      DateTime?
+  /// 已公开：学生能看到这一项，并计入学生看到的总分
+  visible     Boolean   @default(true)
+  sort        Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  scores GradebookScore[]
+
+  @@index([gradebookId])
+}
+
+/// 手动列的分数；以及任一成绩项对个别学员「免计」（如病假）
+model GradebookScore {
+  id          Int           @id @default(autoincrement())
+  itemId      Int
+  item        GradebookItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  studentId   Int
+  score       Float?
+  excused     Boolean       @default(false)
+  note        String?
+  updatedById Int?
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([itemId, studentId])
+}
+
+/// 最终成绩的手动调整：必须写理由，保留调整时系统算出的分数；撤销后保留记录
+model GradebookOverride {
+  id          Int       @id @default(autoincrement())
+  gradebookId Int
+  gradebook   Gradebook @relation(fields: [gradebookId], references: [id], onDelete: Cascade)
+  studentId   Int
+  score       Float?
+  letter      String?
+  /// 调整时系统计算的得分率
+  computed    Float?
+  reason      String
+  createdById Int
+  createdAt   DateTime  @default(now())
+  /// 撤销时间：空 = 有效。同一学员最多一条有效记录
+  revokedAt   DateTime?
+  revokedById Int?
+
+  @@index([gradebookId, studentId])
+}

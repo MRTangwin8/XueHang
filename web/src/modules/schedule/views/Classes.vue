@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 班课管理：CRUD + 学生名单 + 排课（批量） */
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import CampusSelect from '@/components/CampusSelect.vue'
@@ -19,6 +19,8 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+/** 班课管理里的「课程内容」入口（教务有「全部班课的课程内容」权限时显示） */
+const canCourse = computed(() => auth.can('course.manage'))
 const isMobile = useIsMobile()
 const dlgWidth = useDialogWidth('560px')
 
@@ -193,26 +195,28 @@ function viewTimetable(c: ClassGroup) {
           }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : 300" fixed="right">
+        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : canCourse ? 370 : 300" fixed="right">
           <template #default="{ row }: any">
             <el-button v-if="row.status === 'ACTIVE'" link type="primary" @click="schedule(row)">{{ t('schedule.scheduleSessions') }}</el-button>
             <el-button link type="primary" @click="openStudents(row)">{{ t('schedule.student') }}</el-button>
             <template v-if="!isMobile">
+              <el-button v-if="canCourse" link type="primary" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-button>
               <el-button link type="primary" @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-button>
-              <el-button link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
+              <el-button v-if="!row.rosterLocked" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
               <el-button link type="primary" @click="toggleFinish(row)">{{
                 row.status === 'ACTIVE' ? t('schedule.endCourse') : t('common.restore')
               }}</el-button>
-              <el-button link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
+              <el-button v-if="!row.rosterLocked" link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
             </template>
             <el-dropdown v-else trigger="click">
               <el-button link type="primary">{{ t('common.more') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item v-if="canCourse" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-dropdown-item>
                   <el-dropdown-item @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-dropdown-item>
-                  <el-dropdown-item @click="openEdit(row)">{{ t('common.edit') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="!row.rosterLocked" @click="openEdit(row)">{{ t('common.edit') }}</el-dropdown-item>
                   <el-dropdown-item @click="toggleFinish(row)">{{ row.status === 'ACTIVE' ? t('schedule.endCourse') : t('common.restore') }}</el-dropdown-item>
-                  <el-dropdown-item @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="!row.rosterLocked" @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -292,7 +296,8 @@ function viewTimetable(c: ClassGroup) {
             t('schedule.next', { p0: fmtMonthDay(detail.nextSession.startAt), p1: fmtTime(detail.nextSession.startAt), p2: detail.nextSession.room?.name })
           }}</template>
         </div>
-        <div class="add-row">
+        <el-alert v-if="detail.rosterLocked" :title="t('service.text.rosterLocked')" type="info" :closable="false" />
+        <div v-else class="add-row">
           <StudentSelect v-model="addIds" multiple status="ENROLLED" :placeholder="t('schedule.searchAndAddStudents')" style="flex: 1" />
           <el-button type="primary" :disabled="!addIds.length" @click="addStudents">{{ t('schedule.add') }}</el-button>
         </div>
@@ -300,7 +305,7 @@ function viewTimetable(c: ClassGroup) {
           <el-table-column :label="t('profile.name')" prop="name" />
           <el-table-column :label="t('auth.studentNo')" prop="studentNo" />
           <el-table-column :label="t('schedule.joined')" width="100"><template #default="{ row }: any">{{ fmtDate(row.joinedAt) }}</template></el-table-column>
-          <el-table-column width="70">
+          <el-table-column v-if="!detail.rosterLocked" width="70">
           <template #default="{ row }: any">
           <el-button link type="danger" @click="removeStudent(row.id, row.name)">{{ t('schedule.remove') }}</el-button>
           </template>

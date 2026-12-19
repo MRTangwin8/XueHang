@@ -1,0 +1,222 @@
+// ============================================================
+// 学期制教务（业务规则 academicEnabled 总开关，默认关闭）
+// 开讲科目 = 班课 + AcademicSection（1 对 1）：作业、课程内容、点名、成绩册全部复用班课
+// 节次表保存在 Setting「academic.periods」：{ [campusId]: [{ no, start, end }] }
+// ============================================================
+
+/// 学期
+model AcademicTerm {
+  id        Int       @id @default(autoincrement())
+  campusId  Int
+  campus    Campus    @relation(fields: [campusId], references: [id])
+  /// 如「2027 年度前期」
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  /// 正式选课期
+  regStart  DateTime?
+  regEnd    DateTime?
+  /// 修改期结束（追加 / 取消）；空 = 正式选课结束即截止
+  changeEnd DateTime?
+  /// 本学期学分上限；空 = 用业务规则的默认值
+  creditCap Float?
+  /// PLANNING 准备中 | ACTIVE 进行中 | CLOSED 已结束
+  status    String    @default("PLANNING")
+  note      String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  sections AcademicSection[]
+
+  @@index([campusId, startDate])
+}
+
+/// 科目目录
+model AcademicCourse {
+  id              Int       @id @default(autoincrement())
+  /// 所属校区；空 = 全部校区共用
+  campusId        Int?
+  /// 科目代码（同一校区内不重复，由接口校验）
+  code            String
+  name            String
+  /// 英文名（英文成绩单用；空 = 用 name）
+  nameEn          String?
+  credits         Float
+  /// 科目类别（字典 academicCategories，如 必修 / 选修 / 自由）
+  category        String
+  description     String?
+  /// 先修科目 JSON：[courseId]（按 ID，不按代码）
+  prerequisiteIds String?
+  /// 已及格后允许重修
+  allowRetake     Boolean   @default(false)
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  sections AcademicSection[]
+  grades   CourseGrade[]
+
+  @@index([campusId, code])
+}
+
+/// 开讲科目（与班课一对一）
+model AcademicSection {
+  id            Int            @id @default(autoincrement())
+  classGroupId  Int            @unique
+  classGroup    ClassGroup     @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  termId        Int
+  term          AcademicTerm   @relation(fields: [termId], references: [id])
+  courseId      Int
+  course        AcademicCourse @relation(fields: [courseId], references: [id])
+  /// 定员；空 = 不限
+  capacity      Int?
+  /// 已占座位：选课时用条件更新增减，防止并发超员
+  seatsTaken    Int            @default(0)
+  /// 时间割 JSON：[{ id, weekday(1–7，1=周一), period, roomId }]，id 稳定不变
+  slots         String         @default("[]")
+  /// FCFS 先到先得 | LOTTERY 抽签 | FIXED 教务指定（不开放选课）
+  selectionMode String         @default("FCFS")
+  /// シラバス JSON：{ objectives, plan: [{ week, topic }], evaluation, textbooks, notes }
+  syllabus      String?
+  /// 抽签：执行时间（每个科目只能执行一次）和记录 JSON { seed, algorithm, priority, ranking, by }
+  lotteryAt     DateTime?
+  lotteryLog    String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  registrations CourseRegistration[]
+  grades        CourseGrade[]
+
+  @@index([termId])
+  @@index([courseId])
+}
+
+/// 选课记录：一人一个开讲科目一条，状态变化写 RegistrationLog
+model CourseRegistration {
+  id        Int             @id @default(autoincrement())
+  termId    Int
+  sectionId Int
+  section   AcademicSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  studentId Int
+  student   Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// APPLIED 已申请（抽签前）| CONFIRMED 已确认（占座并已入班）| WAITLIST 候补 | LOST 落选 | DROPPED 已取消
+  status    String
+  /// 抽签 / 候补顺位
+  rank      Int?
+  /// STUDENT 学生选课 | STAFF 教务登记
+  source    String          @default("STUDENT")
+  decidedAt DateTime?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([sectionId, studentId])
+  @@index([termId, studentId])
+  @@index([sectionId, status])
+}
+
+/// 选课操作记录（申请、确认、取消、候补递补、抽签、教务登记）
+model RegistrationLog {
+  id        Int      @id @default(autoincrement())
+  sectionId Int
+  studentId Int?
+  /// APPLY | CONFIRM | DROP | WAITLIST | PROMOTE | LOTTERY | STAFF_ADD | STAFF_DROP
+  action    String
+  detail    String?
+  byUserId  Int?
+  createdAt DateTime @default(now())
+
+  @@index([sectionId])
+  @@index([studentId])
+}
+
+/// 科目成绩：重修是新的一行（学员 + 开讲科目唯一）；认定学分（TRANSFER）没有开讲科目
+model CourseGrade {
+  id            Int              @id @default(autoincrement())
+  studentId     Int
+  student       Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  sectionId     Int?
+  section       AcademicSection? @relation(fields: [sectionId], references: [id])
+  termId        Int?
+  courseId      Int
+  course        AcademicCourse   @relation(fields: [courseId], references: [id])
+  /// GRADE 修读成绩 | TRANSFER 认定（转入 / 免修）
+  kind          String           @default("GRADE")
+  /// 以下在确认时存成快照：学分、分数、等级、GP、是否及格、是否计入 GPA
+  credits       Float
+  score         Float?
+  letter        String?
+  gp            Float?
+  passed        Boolean          @default(false)
+  countsInGpa   Boolean          @default(true)
+  /// DRAFT 草稿 | SUBMITTED 已提交 | CONFIRMED 已确认（学生可见）
+  status        String           @default("DRAFT")
+  note          String?
+  submittedById Int?
+  submittedAt   DateTime?
+  confirmedById Int?
+  confirmedAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  logs CourseGradeLog[]
+
+  @@unique([studentId, sectionId])
+  @@index([studentId, status])
+  @@index([courseId])
+}
+
+/// 成绩修改记录（确认后改分必须写理由）
+model CourseGradeLog {
+  id        Int         @id @default(autoincrement())
+  gradeId   Int
+  grade     CourseGrade @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  /// CREATE | SUBMIT | CONFIRM | UPDATE | REOPEN
+  action    String
+  before    String?
+  after     String?
+  reason    String?
+  byUserId  Int?
+  createdAt DateTime    @default(now())
+
+  @@index([gradeId])
+}
+
+/// 学科 / 课程：毕业要件挂在这里
+model Program {
+  id           Int       @id @default(autoincrement())
+  /// 所属校区；空 = 全部校区
+  campusId     Int?
+  name         String
+  nameEn       String?
+  /// 毕业要件 JSON：{ totalCredits, byCategory: [{ category, minCredits }] }
+  requirements String?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  students Student[]
+}
+
+/// 成绩单签发记录：内容以签发时的快照为准，可作废、补发
+model TranscriptIssue {
+  id         Int       @id @default(autoincrement())
+  /// 签发编号（唯一）
+  serial     String    @unique
+  studentId  Int
+  student    Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// zh-CN | ja | en
+  lang       String
+  snapshot   String
+  issuedById Int
+  issuedAt   DateTime  @default(now())
+  voidedAt   DateTime?
+  voidedById Int?
+  voidReason String?
+  /// 补发时指向被替代的签发记录
+  replacesId Int?
+
+  @@index([studentId])
+}
