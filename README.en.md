@@ -1,14 +1,18 @@
-# Xuehang · Teaching Management Platform
+[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
-An open-source **CRM + teaching management system** for training institutions of all kinds: exam-prep schools, K-12 tutoring centers, language schools, and vocational or hobby training. One system covers lead follow-up, enrollment and payments, lesson scheduling, grades, and student services.
+# XueHang · Teaching Management Platform
 
-Differences between industries are handled by **industry presets**. Exam types, grade subjects, student profile fields, dropdown options, and teaching subjects can all be imported in one click and adjusted afterwards.
+Open-source CRM and teaching management for Japanese language schools, exam prep centers, K–12 tutoring and vocational training. Staff can follow a student from first inquiry to published grades. Students can check schedules, submit homework and file requests on their phones.
 
-[简体中文](README.md) · [Features](docs/功能介绍.md) · [User guide](docs/使用指南.md) · [Deployment](docs/部署指南.md)
+Japanese exam prep (default), Chinese K–12 tutoring, language training and a minimal general preset. Customize exams, certificates, subjects, profile fields and dropdowns. Reimporting preserves existing data. Import the subjects taught in one click and edit them later.
 
-![Grade statistics](docs/screenshots/en-grades-stats.png)
+Guides in Chinese: [Features](docs/功能介绍.md) · [User guide](docs/使用指南.md) · [Deployment](docs/部署指南.md)
+
+![Dashboard](docs/screenshots/dashboard.png)
 
 ## Highlights
+
+Three features are off by default. Turn them on individually under Business rules: **Enable term-based academic affairs** · **Enable residence management** · **Enable guardian briefings**
 
 - **Industry presets.** Four presets ship with the system: Japan exam-prep school, China K-12 tutoring center, language school, and a minimal general training center. Pick one during installation and re-import or switch at any time.
 - **Grade management.** Create quizzes, monthly or mock exams, mid-terms, and finals from subject templates, then enter scores in a grid or paste them from Excel. Totals are calculated automatically (sum, average, or manual entry) and students are ranked. Each assessment shows per-subject averages, pass rates, and a score distribution, exports to Excel, and can be published to the student portal. Student pages include a trend chart.
@@ -24,49 +28,88 @@ Differences between industries are handled by **industry presets**. Exam types, 
 - **Student self check-in.** The teacher shows a code that changes every 30 seconds plus a QR code (full screen for a projector). Students type it or scan it in the student portal and the roll call fills in. Check-ins from the same device are flagged, check-in can be limited to the school network, and teacher changes are logged.
 - **Question bank and online quizzes.** Single / multiple choice, true-false, ordering, fill-in and essay questions (graded by teachers), with shared reading or listening material. Import from an Excel template or the EJU Vocabulary Tool's JSON. Build quizzes from fixed questions or random draws, and limit how often listening audio can be played. Assign quizzes to classes or students in the student portal, where students also get a wrong-answer notebook and free practice; or share a public link for placement tests, with respondents optionally added as CRM leads. Objective questions are graded automatically, with Excel export and transfer into Grades. Item analysis shows difficulty, discrimination, option choices and KR-20 reliability, and flags questions with a likely wrong key or an overly attractive distractor.
 - **Pay generated from lessons.** When a lesson is confirmed, a pay claim is created for the teacher from configurable rules (per hour, per lesson or per student-hour; fixed rate or the teacher's own rate × multiplier; stackable weekend, holiday and evening premiums), paid by scheduled time or by actual check-in / check-out time. Cancelled or corrected lessons are recalculated or adjusted automatically, adjustments can be approved in bulk by filter, and transport is paid once per teaching day.
-- **Role-based access.** Permissions work together with own / campus / all data scopes, and each account can be given extra campuses to manage. Scheduling and grade permissions are fine-grained (group lessons are scheduled by the academic office by default; grades split into view, enter, publish, and manage). Payroll review scopes can be set per reviewer.
+- **Role-based access.** Permissions work together with own / campus / all data scopes, and each account can be given extra campuses to manage. Scheduling and grade permissions are fine-grained (group lessons are scheduled by the academic office by default; grades split into view, enter, publish, and manage). Payroll review scopes can be set per reviewer. **Read-only admin role.** A built-in role that can view everything but change nothing, for public demos or auditors.
 - **Student timetable.** The student portal shows group classes and one-to-one lessons together in a week / month calendar, with room, teacher, attendance and lesson notes; finished one-to-one lessons can be confirmed right there.
 - **Two portals, eight languages, mobile ready.** Staff and students have separate portals, with responsive layouts and eight interface languages.
-- **Read-only admin role.** A built-in role that can view everything but change nothing, for public demos or auditors.
 - **Flexible deployment.** Ships with a Docker image and a one-command deploy script. Runs on SQLite, MySQL / MariaDB, or PostgreSQL, with a browser-based first-run installer. SMTP email covers notification emails and password recovery.
+- **From inquiry to renewal** — The admissions board groups leads by stage. Use the follow-up calendar to plan calls, book trial lessons and record feedback. After enrollment, track remaining one-to-one hours, renewals, installments and overdue balances.
+- **Coursework and missed lessons** — Teachers organize materials, homework and quizzes into units and schedule class announcements. A catch-up pack brings together published content, assignments and recording links for absent students. Completing it leaves attendance unchanged.
+- **Practice with immediate feedback** — Students check objective questions one at a time and see explanations. Checked answers are locked. Practice does not count toward the gradebook. For graded quizzes, adjust time or attempts per student and analyze difficulty, discrimination and answer choices.
+- **Gradebook and bilingual learning reports** — Weight quizzes, homework, exams, attendance and manual entries by category. Overrides require a reason. Teachers can publish reports for a selected period in one or two languages for students to read.
+- **Term-based academic affairs** — Set up terms, periods, timetables and syllabi. Offer first-come or lottery registration with waiting lists. Once academic staff confirm grades submitted by teachers, review GPA and graduation credits and issue transcripts in Chinese, Japanese or English.
+- **Student requests** — Custom forms and attachments, one or two approval steps, returns for corrections and downloadable results. Works without term-based academic affairs.
+- **Applications to Japanese institutions** — Track choices by school and admissions round, check documents and deadlines, and record entrance exam and interview feedback. Count successful applicants separately from offers. Students have read-only access to their own progress.
+- **Bulk import** — Import leads, basic student records and draft term grades from Excel.
+- **Residence management for Japanese language schools** — Check status of residence, expiration dates and permission for activities outside that status in Residence overview. Receive staged expiry reminders, calculate attendance by instructional unit, follow up on sustained low attendance and export three Japanese–Chinese Excel reports.
+- **Guardian briefing** — Register up to three guardians per student. Email time-limited, read-only links without creating accounts. Monthly emails and shared views respect privacy settings. Schools decide whether minors can opt out.
 
 ## Screenshots
 
-| Room board | Grade entry |
+| Room bookings | Week view |
 |---|---|
-| ![Room board](docs/screenshots/schedule-board.png) | ![Grade entry](docs/screenshots/grades-entry.png) |
+| ![Room bookings](docs/screenshots/schedule-board.png) | ![Week view](docs/screenshots/schedule-week.png) |
 
-| Student score trend | Configurable exam records |
+| Grade entry | Statistics |
 |---|---|
-| ![Student grades](docs/screenshots/student-grades.png) | ![Exam records](docs/screenshots/student-form.png) |
+| ![Grade entry](docs/screenshots/grades-entry.png) | ![Statistics](docs/screenshots/grades-stats.png) |
 
-| Industry presets (Japanese UI) | Exam type settings |
+| Grade trends | Exams and certificates |
 |---|---|
-| ![Presets](docs/screenshots/ja-settings-presets.png) | ![Exam types](docs/screenshots/settings-exams.png) |
+| ![Grade trends](docs/screenshots/student-grades.png) | ![Exams and certificates](docs/screenshots/student-form.png) |
 
-| CRM | Student timetable (group + one-to-one) |
+| Industry presets | Exam types |
 |---|---|
-| ![CRM](docs/screenshots/crm-customers.png) | ![Timetable](docs/screenshots/portal-timetable.png) |
+| ![Industry presets](docs/screenshots/settings-presets.png) | ![Exam types](docs/screenshots/settings-exams.png) |
 
-| Timetable (group classes + one-to-one) | Admin search (Ctrl+K) |
+| Leads | CRM reports |
 |---|---|
-| ![Timetable](docs/screenshots/timetable.png) | ![Search](docs/screenshots/global-search.png) |
+| ![Leads](docs/screenshots/crm-customers.png) | ![CRM reports](docs/screenshots/crm-stats.png) |
 
-| Print / wage currency: JPY, CNY or custom text | Managed campuses |
+| Student profile | Orders |
+|---|---|
+| ![Student profile](docs/screenshots/student-detail.png) | ![Orders](docs/screenshots/orders.png) |
+
+| My timetable | Student home |
+|---|---|
+| ![My timetable](docs/screenshots/portal-timetable.png) | ![Student home](docs/screenshots/portal-home.png) |
+
+| Timetable | Global search |
+|---|---|
+| ![Timetable](docs/screenshots/timetable.png) | ![Global search](docs/screenshots/global-search.png) |
+
+| Currency | Managed campuses |
 |---|---|
 | ![Currency](docs/screenshots/rules-currency.png) | ![Managed campuses](docs/screenshots/user-managed-campuses.png) |
 
+| English interface | Japanese interface |
+|---|---|
+| ![English interface](docs/screenshots/en-grades-stats.png) | ![Japanese interface](docs/screenshots/ja-settings-presets.png) |
+
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Mobile: my timetable" width="260" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="Mobile: my grades" width="260" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-board.png" alt="Mobile: room board" width="260" />
+  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Mobile timetable" width="260" />
+  <img src="docs/screenshots/mobile-portal-grades.png" alt="Mobile grades" width="260" />
+  <img src="docs/screenshots/mobile-board.png" alt="Mobile room bookings" width="260" />
 </p>
 
-## Modules
+| Quiz player | Pay rules |
+|---|---|
+| ![Quiz player](docs/screenshots/quiz-player.png) | ![Pay rules](docs/screenshots/wage-rules.png) |
 
-| Module | Main functions |
+| Submissions | Marking |
+|---|---|
+| ![Submissions](docs/screenshots/hw-detail.png) | ![Marking](docs/screenshots/hw-grade.png) |
+
+| Course content | My courses |
+|---|---|
+| ![Course content](docs/screenshots/course-space.png) | ![My courses](docs/screenshots/portal-course.png) |
+
+| Student alerts | Self check-in |
+|---|---|
+| ![Student alerts](docs/screenshots/alerts.png) | ![Self check-in](docs/screenshots/checkin-dialog.png) |
+
+## Feature overview
+
+| Module | Features |
 |---|---|
 | Information center | Recent notices and files, role-dependent tasks, today's lessons and consultations, personal and staff daily reports |
 | CRM | My customers, shared pool, all customers, follow-ups, channels, partner organizations, reports, rankings |
@@ -83,28 +126,47 @@ Differences between industries are handled by **industry presets**. Exam types, 
 | Academic terms (off by default) | Course catalog, timetables, enrollment, waitlists and lotteries, course grades, GPA, graduation requirements and official transcripts in Chinese, Japanese or English |
 | Student applications | Configurable forms, attachments, one or two review steps, revisions and downloadable results, independent of academic terms |
 | Surveys and teaching evaluations | Anonymous or named responses, class evaluations, reminders, teacher summaries and public surveys with opt-in CRM leads |
+| Operations | Admissions pipeline, follow-up calendar, trial bookings and feedback, low VIP hours, renewals, installments, arrears and totals by currency |
+| Applications to Japanese institutions | Schools, rounds, preferences, documents, deadlines, tests, interviews, offers and successful applicants; read-only student view |
+| Bulk import | Import leads, basic student profiles and draft term grades from Excel |
+| Residence management (off by default) | Status history, expiry alerts, attendance by instructional unit, unmarked lessons listed separately, advising tasks and three Chinese–Japanese Excel reports |
+| Guardian briefings (off by default) | Contacts, temporary read-only links by email, monthly briefings, privacy preferences and sharing rules for minors |
 | HR | Wage claim review, per-person summaries, Excel export, reviewer scopes |
 | System settings | Site branding and texts, business rules and dropdowns, **grades & profile settings** (presets / exam types / grade templates / profile fields), email, staff accounts, roles, campuses, subjects, audit log |
 | Student portal | Home, **my timetable** (group + one-to-one, week / month), **my courses**, homework, class check-in, quizzes, **my grades**, lesson hours, bookings, document review, printing, notices, downloads |
+
+Menus and actions depend on permissions. Rules and limitations — Guides in Chinese: [Features](docs/功能介绍.md)
 
 ## Industry presets
 
 | Preset | Exams & certificates | Grade templates | Profile adjustments |
 |---|---|---|---|
 | Japan exam-prep school (default) | JLPT, EJU (3 sittings, 8 subjects), TOEFL, TOEIC, IELTS | EJU humanities / sciences mock, JLPT mock, single-subject quiz | Full admissions profile |
-| China K-12 tutoring center | Zhongkao, Gaokao, Cambridge English, competitions | Primary 3 subjects, junior high 5 subjects, senior high (sciences / humanities) | "Grade" and "Current school" fields; visa and arrival fields hidden |
-| Language school | IELTS (band average), TOEFL, TOEIC, CET-4/6, JLPT with sections | IELTS / TOEFL / TOEIC / JLPT mocks | "English name", course track, learning goal |
+| China K-12 tutoring center | Zhongkao, Gaokao (Chinese, math, foreign language, physics, chemistry, biology, politics, history and geography), Cambridge English, competitions | Primary Chinese, math and English, junior high 5 subjects, senior high (sciences / humanities), single-subject quiz | "Grade" and "Current school" fields; visa and arrival fields hidden |
+| Language school | IELTS (band average), TOEFL, TOEIC, CET-4/6, JLPT with sections | IELTS / TOEFL / TOEIC / JLPT mocks, single-subject quiz | "English name", course track, learning goal |
 | General training center (minimal) | Certificates / level exams | Theory + practical, single-subject quiz | Lean profile |
 
 Importing never deletes data. Exam types already used by student records are kept but hidden, existing dropdown options are kept but hidden, and teaching subjects are only ever added.
 
-## Tech stack
+## Languages
 
-Node.js 22+ (24 recommended), npm workspaces, TypeScript · Fastify 5, Prisma 7, Zod 4, JWT, bcrypt, Nodemailer · SQLite / MySQL / MariaDB / PostgreSQL · Vue 3, Vite 8, Element Plus, Pinia, vue-i18n 11 · ExcelJS.
+Simplified Chinese (`zh-CN`) · English (`en`) · Japanese (`ja`) · French (`fr`) · Spanish (`es`) · Russian (`ru`) · Brazilian Portuguese (`pt`) · German (`de`)
+
+Select a language in the switcher. The browser remembers your choice. Preset exams, subjects and options are translated; custom labels, names and notices are not.
+
+## Technology
+
+| Technology layer | Technology |
+|---|---|
+| Runtime | Node.js 22+ · npm workspaces · TypeScript |
+| Server `server/` | Fastify 5 · Prisma 7 (multi-file schema and driver adapters) · Zod 4 · JWT · bcrypt · Nodemailer |
+| Database | SQLite · MySQL / MariaDB · PostgreSQL |
+| Frontend `web/` | Vue 3 · Vite 8 · Element Plus · Pinia · Vue Router · vue-i18n 11 |
+| Export | ExcelJS |
 
 ## Quick start
 
-**Docker, one command (recommended):**
+### One-command Docker deployment (recommended)
 
 ```bash
 git clone https://github.com/MRTangwin8/XueHang.git
@@ -114,24 +176,43 @@ git clone https://github.com/MRTangwin8/XueHang.git
 cd XueHang && ./deploy.sh
 ```
 
-The script builds the image, starts the service, and prints the install code. By default the container listens only on `127.0.0.1:8080`, and you put Nginx or IIS in front of it as a reverse proxy with HTTPS; then finish the setup wizard in your browser. For a quick trial without a proxy, run `DIRECT=1 ./deploy.sh` and open `http://server-ip:8080`. The image contains no database server: SQLite is the default, or enter an existing MySQL / PostgreSQL in the wizard. All data lives in `./data`. See the [deployment guide](docs/部署指南.md) for Nginx / IIS configuration, backups, upgrades, and setting up a read-only demo site.
+The service listens locally on port 8080 by default. Configure an HTTPS reverse proxy with Nginx or IIS. Open the site, enter the setup code printed in the terminal, select a database and preset, and create an administrator. SQLite is the default. You can connect an existing MySQL, MariaDB or PostgreSQL server. Persistent files live in `./data`.
 
-**From source:**
+The script builds the image, starts the service and prints the setup code. For a quick trial: — `DIRECT=1 ./deploy.sh` → `http://server-ip:8080`.
+
+Back up external databases separately. Proxy setup, upgrades, backups, read-only demos and deployment without Docker — Guides in Chinese: [Deployment](docs/部署指南.md)
+
+### Run from source
 
 ```bash
 npm install
-npm run dev:server   # terminal 1: backend (install mode when no database is configured)
-npm run dev:web      # terminal 2: frontend
+npm run dev:server
 ```
 
-If `DATABASE_URL` is not set, the backend starts in install mode. Open `http://localhost:5173` and enter the install code, which is printed in the console and also saved to `server/.install-token`. The wizard then walks you through choosing a database, setting up the site and campus, picking an **industry preset**, and creating the administrator. For production, build the frontend (`cd web && npm run build`) and serve it behind a reverse proxy such as Nginx; see the [deployment guide](docs/部署指南.md).
+```bash
+npm run dev:web
+```
 
-**Local development with demo data:** copy `server/.env.example` to `server/.env`, set a random `JWT_SECRET`, then:
+Node.js 24 is recommended. Run the commands from the repository root in separate terminals for the server and web app. Without `DATABASE_URL`, open `http://localhost:5173/` and enter the code from the terminal or `server/.install-token`. Students use `/portal`. For production, build first with `cd web && npm run build`.
+
+The wizard sets up the database, site, campus, preset and administrator, then starts the application in the same process. Use a reverse proxy in production. Guides in Chinese: [Deployment](docs/部署指南.md)
+
+### Local development and demo
+
+For an isolated local demo, copy `server/.env.example` to `server/.env`, keep the development SQLite URL and set a random `JWT_SECRET`.
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+Initialize the demo database from the repository root:
 
 ```bash
 npm run db:generate -w server
 cd server && npx prisma db push && npm run db:seed && cd ..
 ```
+
+Start each service in a separate terminal:
 
 ```bash
 npm run dev:server
@@ -141,21 +222,44 @@ npm run dev:server
 npm run dev:web
 ```
 
-Staff portal: `http://localhost:5173/`; student portal: `http://localhost:5173/portal`. Demo logins are `admin` / `admin123`, staff `jw01`, `sales01`, `t01`–`t04`, `sw01` / `123456`, and students `S2026001`–`S2026006` / `123456`. These accounts exist only in the local demo database.
+Staff: `http://localhost:5173/` · Students: `http://localhost:5173/portal`
 
-## Languages
+### Demo accounts
 
-Simplified Chinese, English, Japanese, French, Spanish, Russian, Portuguese (Brazil), and German. Built-in preset names (exams, subjects, options) are translated. Names you type yourself and other business content are not.
+| Role | Login | Password |
+|---|---|---|
+| Super administrator | `admin` | `admin123` |
+| Academic affairs | `jw01` | `123456` |
+| Sales | `sales01` | `123456` |
+| Teacher | `t01`–`t04` | `123456` |
+| Office staff | `sw01` | `123456` |
+| Read-only administrator (demo) | `demo` | `demo123456` |
+| Student portal | `S2026001`–`S2026006` | `123456` |
 
-## Security
+These accounts exist only in the local demo database created by `npm run db:seed`. The setup wizard locks them when importing demo data. An administrator must unlock them and reset their passwords.
 
-Passwords are hashed, failed logins are rate-limited, and JWT authentication is used. Every API checks permissions, uploads are validated by type and file signature, uploaded files require login to access, and operations are logged. Before going live, read the [security notes](docs/安全说明.md).
+## Documentation
+
+Guides in Chinese:
+
+| Document | Contents |
+|---|---|
+| [Features](docs/功能介绍.md) | Features, business rules and limitations |
+| [User guide](docs/使用指南.md) | Workflows for administrators, academic staff, sales, teachers, office staff and students |
+| [Deployment](docs/部署指南.md) | Setup, databases, builds, proxies, backups and launch checks |
+| [Security](docs/安全说明.md) | Safeguards, known issues and launch checklist |
+| [Third-party licenses](docs/第三方许可.md) | Dependency license audit |
+| [Development guidelines](docs/开发约定.md) · [Localization guidelines](docs/i18n约定.md) | Directory structure, APIs and localization |
+
+## Security and backups
+
+Passwords are hashed and failed logins rate-limited. APIs check JWTs and permissions. Uploads are checked by type and file signature, require login to access and are covered by activity logging. Use HTTPS and a strong random `JWT_SECRET`, disable demo accounts and back up the database and uploads. Configure SMTP for email alerts, guardian links and password resets. Guardian links also require the public site URL (`siteUrl`). Before launch — Guides in Chinese: [Security](docs/安全说明.md)
 
 ## License
 
-[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for copyright and third-party notes.
+[Apache License 2.0](LICENSE) · Copyright and third-party notices: [NOTICE](NOTICE)
 
-## Feedback & support
+## Feedback and support
 
-- Feature requests and bug reports: please [open an issue](https://github.com/MRTangwin8/XueHang/issues).
-- Deployment help: email [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com).
+- Feature requests and bug reports: [GitHub Issues](https://github.com/MRTangwin8/XueHang/issues)
+- Deployment help: [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com)

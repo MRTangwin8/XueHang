@@ -1,0 +1,265 @@
+[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+
+# XueHang · Plataforma de gestión educativa
+
+CRM y sistema de gestión educativa de código abierto para escuelas de japonés, academias de preparación de exámenes, centros de apoyo escolar y formación profesional. El personal gestiona desde la primera consulta hasta la publicación de las notas. El alumnado puede consultar horarios, entregar tareas y presentar solicitudes desde el móvil.
+
+Preparación de exámenes en Japón (predeterminada), apoyo escolar en China, idiomas y plantilla general simplificada. Personalice exámenes, certificados, materias, campos y listas. La reimportación conserva los datos existentes. Importe también las materias impartidas con un clic y edítelas después.
+
+Guías en chino: [Funciones](docs/功能介绍.md) · [Guía de uso](docs/使用指南.md) · [Despliegue](docs/部署指南.md)
+
+![Panel](docs/screenshots/dashboard.png)
+
+## Funciones destacadas
+
+Estas tres funciones están desactivadas de forma predeterminada. Actívelas por separado en «Reglas de negocio»: **Activar la gestión por períodos** · **Activar gestión de residencia** · **Activar boletín**
+
+- **Plantillas sectoriales** — Elija al instalar entre preparación de exámenes en Japón, apoyo escolar en China, idiomas o una plantilla general simplificada. Puede volver a importarlas en cualquier momento.
+- **Gestión de notas** — Cree exámenes mensuales, simulacros, parciales y finales con plantillas por materia. Pegue notas desde Excel y obtenga la nota global por suma, promedio o entrada manual. Consulte puestos, medias, tasas de aprobados, distribución y evolución individual. Exporte a Excel y publique en el portal.
+- **Exámenes y certificados** — Configure niveles, máximos, materias, convocatorias y meses fijos para JLPT, EJU, IELTS (promedio), TOEFL, Zhongkao, Gaokao o CET.
+- **Fichas personalizadas** — Decida qué campos se ven y cuáles son obligatorios. Cambie «Estudios» por «Curso» o «Escuela de idiomas» por «Centro actual».
+- **Del primer contacto a la matrícula** — Asuma contactos de la bolsa común y registre seguimiento, matrícula, paquetes de clases, pagos y reembolsos.
+- **Reserva de aulas** — Clases grupales, individuales (VIP) y otras reservas comparten calendario. Programe en bloque por fechas y días de la semana con detección de conflictos de aula, docente y estudiante.
+- **Saldo de horas** — Distinga horas individuales totales, confirmadas, pendientes y disponibles. El estudiante puede confirmarlas o el centro activar la confirmación automática tras la clase.
+- **Servicios educativos** — Asistencia, citas de orientación y entrevistas, revisión de documentos, cobro de impresiones, avisos y descargas.
+- **Tareas por sesión** — Añada adjuntos, fecha límite y calificación opcional. Se admite texto, fotos, PDF y audio. Califique y comente cada entrega, devuelva fotos anotadas o pida otra versión. Se conserva el historial. Hay recordatorios manuales y automáticos antes del plazo y una cola común de tareas, respuestas abiertas y documentos.
+- **Contenido del curso** — Genere unidades desde las sesiones con archivos, enlaces de vídeo, texto, pruebas y tareas para antes, durante y después de clase. Programe la publicación, copie a otros grupos, consulte aperturas y transfiera las notas de tareas. El alumnado accede desde «Mis cursos».
+- **Alertas y seguimiento** — El tutor recibe y confirma alertas configurables por ausencias consecutivas, tareas vencidas o baja asistencia. Se excluyen permisos, clases sin pasar lista y exenciones. La ficha muestra asistencia, tareas y pruebas de 30 o 90 días, temas difíciles, saldo VIP y próximos pasos de la orientación.
+- **Registro de asistencia** — Proyecte un código que cambia cada 30 segundos y un QR. Al introducirlo o escanearlo se actualiza la lista. Se señalan dispositivos repetidos, se puede exigir la red del centro y se registran correcciones.
+- **Banco de preguntas y pruebas** — Selección simple y múltiple, verdadero/falso, ordenación, huecos y respuestas abiertas de corrección docente con lecturas y audios compartidos. Importe Excel o JSON de la herramienta de vocabulario EJU, elija preguntas fijas o aleatorias, limite reproducciones y asigne por grupo o estudiante. Incluye cuaderno de errores, práctica libre, pruebas públicas con alta opcional de contactos, corrección automática, exportación Excel y transferencia de notas. El análisis muestra dificultad, discriminación, opciones, fiabilidad KR-20 y avisa de claves dudosas o distractores demasiado atractivos.
+- **Retribución docente** — Al confirmar la sesión se genera una solicitud por hora, clase o número de asistentes, con tarifa fija o multiplicador personal. Acumule complementos nocturnos, festivos y de fin de semana sobre la duración prevista o fichada. Los cambios y cancelaciones generan recálculos o ajustes aprobables en lote con filtros. Transporte por día.
+- **Permisos** — Acceso por cargo a datos propios, de sede o globales y sedes adicionales por cuenta. Por defecto, gestión académica programa las clases grupales. Separe consulta, entrada, publicación y gestión de notas. Defina el ámbito de cada revisor de nóminas y use el administrador de solo lectura para auditorías o demostraciones.
+- **Horario del alumnado** — En la vista semanal o mensual se muestran clases grupales e individuales, aula, docente, asistencia y registro. Las horas individuales se confirman allí al terminar.
+- **Dos portales** — Accesos independientes para personal y alumnado, adaptados a móviles y disponibles en ocho idiomas.
+- **Despliegue** — Imagen Docker, script de instalación y asistente web con SQLite, MySQL, MariaDB o PostgreSQL. SMTP permite enviar avisos y recuperar contraseñas.
+- **De la captación a la renovación** — El tablero de admisiones agrupa los contactos por etapa. El calendario permite planificar llamadas, reservar clases de prueba y registrar impresiones. Tras la matrícula, controle las horas individuales restantes, las renovaciones, las cuotas y los pagos vencidos.
+- **Cursos y recuperación** — El profesorado organiza materiales, tareas y pruebas por unidad y programa anuncios para cada grupo. Quien falta a clase recibe un paquete con contenidos publicados, tareas y enlaces a grabaciones. Completarlo no modifica la asistencia.
+- **Práctica con corrección inmediata** — Cada respuesta de corrección automática se puede comprobar y consultar con su explicación. Una vez comprobada, queda bloqueada. La práctica no cuenta para la nota. En las pruebas evaluables se pueden ajustar tiempos e intentos por estudiante y analizar dificultad, discriminación y distribución de respuestas.
+- **Libro de calificaciones e informes bilingües** — Pondere por categoría las pruebas, tareas, exámenes, asistencia y notas manuales. Los ajustes requieren justificación. Publique informes de aprendizaje del período seleccionado en uno o dos idiomas para el alumnado.
+- **Gestión académica por períodos** — Configure períodos, franjas horarias, horarios y programas. Gestione la inscripción por orden de llegada o sorteo, con lista de espera. Una vez que secretaría valide las notas del profesorado, revise el promedio (GPA) y los créditos necesarios y emita certificados de notas en chino, japonés o inglés.
+- **Solicitudes** — Formularios personalizados, adjuntos, aprobación en uno o dos pasos, devolución para completar datos y descarga del resultado. Funciona sin activar la gestión por períodos.
+- **Acceso a centros de Japón** — Organice las preferencias por centro y convocatoria, compruebe documentos y fechas y registre comentarios sobre pruebas y entrevistas. Distinga entre personas admitidas y plazas ofrecidas. Cada estudiante solo puede consultar su propio progreso.
+- **Importación masiva** — Importe desde Excel contactos, fichas básicas del alumnado y borradores de notas del período.
+- **Gestión de residencia en escuelas de japonés** — En «Lista de residencias», consulte la situación migratoria, la fecha de vencimiento y el permiso para realizar actividades adicionales. Reciba avisos escalonados, calcule la asistencia por unidades lectivas, intervenga ante tasas bajas persistentes y exporte tres informes Excel en japonés y chino.
+- **Boletín para tutores** — Registre hasta tres tutores por estudiante y envíeles enlaces temporales de solo lectura por correo, sin crear cuentas. El boletín mensual y la página respetan la privacidad del estudiante. El centro decide si los menores pueden desactivar el acceso.
+
+## Capturas de pantalla
+
+| Reserva de aulas | Vista semanal |
+|---|---|
+| ![Reserva de aulas](docs/screenshots/schedule-board.png) | ![Vista semanal](docs/screenshots/schedule-week.png) |
+
+| Registro de notas | Estadísticas |
+|---|---|
+| ![Registro de notas](docs/screenshots/grades-entry.png) | ![Estadísticas](docs/screenshots/grades-stats.png) |
+
+| Evolución de notas | Exámenes y certificados |
+|---|---|
+| ![Evolución de notas](docs/screenshots/student-grades.png) | ![Exámenes y certificados](docs/screenshots/student-form.png) |
+
+| Plantillas sectoriales | Tipos de examen |
+|---|---|
+| ![Plantillas sectoriales](docs/screenshots/settings-presets.png) | ![Tipos de examen](docs/screenshots/settings-exams.png) |
+
+| Contactos | Informes CRM |
+|---|---|
+| ![Contactos](docs/screenshots/crm-customers.png) | ![Informes CRM](docs/screenshots/crm-stats.png) |
+
+| Ficha del estudiante | Pedidos |
+|---|---|
+| ![Ficha del estudiante](docs/screenshots/student-detail.png) | ![Pedidos](docs/screenshots/orders.png) |
+
+| Mi horario | Inicio del estudiante |
+|---|---|
+| ![Mi horario](docs/screenshots/portal-timetable.png) | ![Inicio del estudiante](docs/screenshots/portal-home.png) |
+
+| Horario | Búsqueda global |
+|---|---|
+| ![Horario](docs/screenshots/timetable.png) | ![Búsqueda global](docs/screenshots/global-search.png) |
+
+| Moneda | Sedes gestionadas |
+|---|---|
+| ![Moneda](docs/screenshots/rules-currency.png) | ![Sedes gestionadas](docs/screenshots/user-managed-campuses.png) |
+
+| Interfaz en inglés | Interfaz en japonés |
+|---|---|
+| ![Interfaz en inglés](docs/screenshots/en-grades-stats.png) | ![Interfaz en japonés](docs/screenshots/ja-settings-presets.png) |
+
+<p align="center">
+  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Horario móvil" width="260" />
+  <img src="docs/screenshots/mobile-portal-grades.png" alt="Notas en el móvil" width="260" />
+  <img src="docs/screenshots/mobile-board.png" alt="Aulas en el móvil" width="260" />
+</p>
+
+| Prueba | Reglas salariales |
+|---|---|
+| ![Prueba](docs/screenshots/quiz-player.png) | ![Reglas salariales](docs/screenshots/wage-rules.png) |
+
+| Entregas | Corrección |
+|---|---|
+| ![Entregas](docs/screenshots/hw-detail.png) | ![Corrección](docs/screenshots/hw-grade.png) |
+
+| Contenido del curso | Mis cursos |
+|---|---|
+| ![Contenido del curso](docs/screenshots/course-space.png) | ![Mis cursos](docs/screenshots/portal-course.png) |
+
+| Alertas del alumnado | Registro de asistencia |
+|---|---|
+| ![Alertas del alumnado](docs/screenshots/alerts.png) | ![Registro de asistencia](docs/screenshots/checkin-dialog.png) |
+
+## Resumen de funciones
+
+| Módulo | Funciones |
+|---|---|
+| Centro de información | Avisos y archivos recientes, tareas por cargo, clases y citas de hoy, informes diarios propios y del equipo |
+| CRM | Contactos propios, compartidos y totales, seguimiento, canales, colaboradores, informes y clasificación |
+| Alumnado | Matrícula, estudiantes asignados y todos, expedientes, exámenes, certificados, admisiones, notas, pedidos, pagos, devoluciones, cursos y paquetes |
+| Gestión académica | Reserva de aulas, horarios, vista mensual, programación en bloque, clases individuales y grupales, aulas |
+| Área docente | Avisos, horario, estudiantes asignados, registro de clases, descargas y solicitudes de pago |
+| Servicios educativos | Asistencia, reserva y registro de orientaciones y entrevistas, revisión, impresión, anuncios y materiales |
+| Tareas | Por sesión o grupo, lista de entregas, corrección, reenvío, avisos de plazo, pendientes y traslado de notas |
+| Contenido | Unidades antes, durante y después de clase, generación, publicación programada o en bloque, visitas, avisos y copia entre grupos |
+| Alertas y asistencia | Ausencias seguidas, retrasos y baja asistencia, confirmación, resumen individual, proyección de clave y QR, dispositivos repetidos, restricción IP e historial |
+| Ajustes de pruebas | Ampliación individual de plazos, intentos y duración |
+| Aprendizaje | Corrección por pregunta, recuperación de clases, avisos programados por grupo e informes en uno o dos idiomas |
+| Libro de calificaciones | Pruebas, tareas, exámenes, asistencia y entradas manuales ponderadas, exenciones, historial de ajustes y publicación |
+| Períodos y matrícula (desactivados por defecto) | Franjas, catálogo, horarios, inscripción, lista de espera, sorteo, notas, GPA, requisitos de graduación y certificados en chino, japonés o inglés |
+| Solicitudes | Formularios personalizados, adjuntos, aprobación en uno o dos pasos, devolución para completar datos y descarga del resultado. Funciona sin activar la gestión por períodos. |
+| Encuestas y evaluación docente | Respuestas anónimas o identificadas, evaluación por grupo, avisos, resúmenes y alta en CRM con consentimiento en encuestas públicas |
+| Operaciones | Etapas de captación, calendario de seguimiento, reservas y comentarios de clases de prueba, saldo VIP, renovaciones, cuotas, impagos y totales por moneda |
+| Admisiones en Japón | Centros, convocatorias, preferencias, documentos, calendario, exámenes, entrevistas, personas admitidas y ofertas; consulta sin edición para estudiantes |
+| Importación masiva | Contactos, fichas básicas del alumnado y borradores de notas del período desde Excel |
+| Gestión de residencia (desactivada por defecto) | Historial, vencimientos, asistencia por unidad, clases sin lista aparte, orientación y tres informes Excel en chino y japonés |
+| Boletín para tutores (desactivado por defecto) | Contactos, enlaces temporales de solo lectura por correo, boletín mensual, privacidad y reglas para menores |
+| Recursos humanos | Revisión de pagos, resumen individual, exportación a Excel y alcance de revisión |
+| Configuración | Nombre, logo, acceso, colores, reglas, listas, plantillas, exámenes, notas, fichas, correo, identificadores, cargos, sedes, materias y registro |
+| Portal del estudiante | Inicio, semana o mes con grupos y clases individuales, cursos, tareas, asistencia, pruebas, notas, horas, citas, revisión, impresión, avisos y descargas |
+
+Los menús y acciones dependen de los permisos. Reglas y límites — Guías en chino: [Funciones](docs/功能介绍.md)
+
+## Plantillas sectoriales
+
+| Plantilla | Exámenes y certificados | Modelos de notas | Datos del estudiante |
+|---|---|---|---|
+| Preparación en Japón (predeterminada) | JLPT, EJU (3 convocatorias, 8 materias), TOEFL, TOEIC, IELTS | Simulacros EJU de letras y ciencias, JLPT y prueba por materia | Expediente completo de admisión |
+| Apoyo escolar en China | Zhongkao, Gaokao (chino, matemáticas, idioma extranjero, física, química, biología, política, historia y geografía), Cambridge English y concursos | Primaria: chino, matemáticas e inglés; secundaria: 5 materias; bachillerato: ciencias o letras; prueba por materia | Curso y centro actual sustituyen a titulación y escuela de idiomas; se ocultan visado y llegada a Japón |
+| Idiomas | IELTS (media), TOEFL, TOEIC, CET-4/6, JLPT por sección | Simulacros IELTS, TOEFL, TOEIC, JLPT y prueba por materia | Nombre en inglés en vez de transcripción latina, especialidad y objetivo |
+| General simplificada | Certificados y niveles | Teoría y práctica, prueba por materia | Campos básicos |
+
+La importación conserva los datos. Se ocultan los tipos de examen en uso y las opciones anteriores sin borrarlos. Solo se añaden materias impartidas.
+
+## Idiomas
+
+Chino simplificado (`zh-CN`) · Inglés (`en`) · Japonés (`ja`) · Francés (`fr`) · Español (`es`) · Ruso (`ru`) · Portugués de Brasil (`pt`) · Alemán (`de`)
+
+El navegador recuerda el idioma elegido en el selector. Se traducen exámenes, materias y opciones de las plantillas, pero no etiquetas propias, nombres ni avisos.
+
+## Tecnologías
+
+| Capa | Tecnología |
+|---|---|
+| Entorno | Node.js 22+ · npm workspaces · TypeScript |
+| Servidor `server/` | Fastify 5 · Prisma 7 (esquema en varios archivos y adaptadores de controladores) · Zod 4 · JWT · bcrypt · Nodemailer |
+| Base de datos | SQLite · MySQL / MariaDB · PostgreSQL |
+| Interfaz `web/` | Vue 3 · Vite 8 · Element Plus · Pinia · Vue Router · vue-i18n 11 |
+| Exportación | ExcelJS |
+
+## Inicio rápido
+
+### Despliegue de Docker con un comando (recomendado)
+
+```bash
+git clone https://github.com/MRTangwin8/XueHang.git
+```
+
+```bash
+cd XueHang && ./deploy.sh
+```
+
+Por defecto, el servicio solo escucha en el puerto local 8080. Configure un proxy inverso HTTPS con Nginx o IIS. Abra el sitio, introduzca el código de la terminal, elija la base de datos y la plantilla y cree un administrador. Se usa SQLite por defecto. También puede conectar un servidor MySQL, MariaDB o PostgreSQL existente. Los archivos persistentes se guardan en `./data`.
+
+El script crea la imagen, inicia el servicio y muestra el código. Para una prueba rápida — `DIRECT=1 ./deploy.sh` → `http://server-ip:8080`.
+
+Haga copias independientes de las bases externas. Proxy, actualizaciones, copias, demo de solo lectura e instalación sin Docker — Guías en chino: [Despliegue](docs/部署指南.md)
+
+### Ejecución desde el código fuente
+
+```bash
+npm install
+npm run dev:server
+```
+
+```bash
+npm run dev:web
+```
+
+Se recomienda Node.js 24. Desde la raíz del repositorio, inicie el servidor y la interfaz en terminales distintas. Si no ha definido `DATABASE_URL`, abra `http://localhost:5173/` y use el código de la terminal o de `server/.install-token`. El alumnado accede por `/portal`. Antes de pasar a producción, ejecute `cd web && npm run build`.
+
+El asistente configura la base, el sitio, la sede, la plantilla y el administrador y activa la aplicación en el mismo proceso. Use un proxy inverso en producción. Guías en chino: [Despliegue](docs/部署指南.md)
+
+### Desarrollo local y demostración
+
+Para una demostración local aislada, copie `server/.env.example` a `server/.env`, conserve la URL de SQLite de desarrollo y defina un `JWT_SECRET` aleatorio.
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+Inicialice la base de demostración desde la raíz del repositorio:
+
+```bash
+npm run db:generate -w server
+cd server && npx prisma db push && npm run db:seed && cd ..
+```
+
+Inicie los servicios en dos terminales:
+
+```bash
+npm run dev:server
+```
+
+```bash
+npm run dev:web
+```
+
+Personal: `http://localhost:5173/` · Estudiantes: `http://localhost:5173/portal`
+
+### Cuentas de demostración
+
+| Rol | Cuenta | Contraseña |
+|---|---|---|
+| Superadministrador | `admin` | `admin123` |
+| Gestión académica | `jw01` | `123456` |
+| Ventas | `sales01` | `123456` |
+| Docente | `t01`–`t04` | `123456` |
+| Administración | `sw01` | `123456` |
+| Administrador de solo lectura (demo) | `demo` | `demo123456` |
+| Portal del estudiante | `S2026001`–`S2026006` | `123456` |
+
+Estas cuentas solo existen en la base local de demostración creada con `npm run db:seed`. Si se importan los datos de ejemplo con el asistente, se bloquean automáticamente. Un administrador debe desbloquearlas y restablecer las contraseñas.
+
+## Documentación
+
+Guías en chino:
+
+| Documento | Contenido |
+|---|---|
+| [Funciones](docs/功能介绍.md) | Funciones, reglas y límites |
+| [Guía de uso](docs/使用指南.md) | Operaciones de administración, gestión académica, ventas, docentes, secretaría y estudiantes |
+| [Despliegue](docs/部署指南.md) | Instalación, bases, compilación, proxy, copias y puesta en producción |
+| [Seguridad](docs/安全说明.md) | Medidas, problemas conocidos y comprobaciones previas |
+| [Licencias de terceros](docs/第三方许可.md) | Auditoría de licencias de dependencias |
+| [Normas de desarrollo](docs/开发约定.md) · [Localización](docs/i18n约定.md) | Directorios, API y traducciones |
+
+## Seguridad y copias de respaldo
+
+Se protegen las contraseñas con hash, se limitan los intentos fallidos y se comprueban JWT y permisos de API. Se validan el tipo y la firma de los archivos, se exige iniciar sesión para acceder a ellos y se registran las operaciones. Utilice HTTPS y un `JWT_SECRET` aleatorio robusto, desactive las cuentas de demostración y haga copias de la base y los archivos subidos. Configure SMTP para avisos, enlaces y recuperación de contraseñas. Los enlaces para tutores requieren también la URL pública (`siteUrl`). Antes de publicar — Guías en chino: [Seguridad](docs/安全说明.md)
+
+## Licencia
+
+[Apache License 2.0](LICENSE) · Derechos de autor y avisos de terceros: [NOTICE](NOTICE)
+
+## Comentarios y soporte
+
+- Solicitudes de funciones y errores: [GitHub Issues](https://github.com/MRTangwin8/XueHang/issues)
+- Ayuda con el despliegue: [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com)
