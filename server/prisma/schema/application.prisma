@@ -5,6 +5,7 @@
 
 /// 申请类型（后台配置）
 model ApplicationType {
+  academicAction String?
   id          Int       @id @default(autoincrement())
   /// 适用校区；空 = 全部校区
   campusId    Int?
@@ -30,6 +31,10 @@ model ApplicationType {
 
 /// 学生提交的申请
 model Application {
+  change StudentStatusChange?
+  excuse ExcusedAbsence?
+  certificate CertificateIssue?
+  attempts CourseGradeAttempt[]
   id           Int             @id @default(autoincrement())
   typeId       Int
   type         ApplicationType @relation(fields: [typeId], references: [id])

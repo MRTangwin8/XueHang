@@ -32,6 +32,12 @@ export const rulesSchema = z
     makeupStatuses: z.array(z.enum(['ABSENT', 'LEAVE', 'LATE', 'EARLY_LEAVE'])).min(1, '至少选择一种点名状态').max(4),
     makeupDays: int(1, 90),
     academicEnabled: z.boolean(),
+    graduatePortal: z.boolean(), examEligibilityRate: z.coerce.number().min(0).max(100), examLateRule: int(0,100),
+    diplomaLabel: z.string().trim().min(1).max(50),
+    diplomaNoFormat: z.string().max(80).regex(/^(?=.*\{FY\})(?=.*\{PROGRAM\})(?=.*\{SEQ:[1-9]\})(?:[A-Za-z0-9_.-]|\{FY\}|\{PROGRAM\}|\{SEQ:[1-9]\})+$/),
+    certificateNoFormat: z.string().max(80).regex(/^(?=.*\{FY\})(?=.*\{SEQ:[1-9]\})(?:[A-Za-z0-9_.-]|\{FY\}|\{SEQ:[1-9]\})+$/),
+    intakeEnabled: z.boolean(), intakeLinkDays: int(1,365), intakeUploadMB: int(1,100), intakeDailyUploads: int(1,1000), intakeCoeMonths: int(1,60),
+    intakeDocRemindDays: int(0,365), intakeTuitionRemindDays: int(0,365), intakeCoeExpireRemindDays: int(0,365), intakeArrivalRemindDays: int(0,365), intakeRetentionMonths: int(1,120),
     residenceEnabled: z.boolean(), residencePortal: z.boolean(),
     residenceRemindDays: z.array(int(1, 730)).min(1).max(12).transform(days => [...new Set(days)].sort((a,b) => b-a)),
     residenceUnitMinutes: int(1, 240), residenceLeaveCounts: z.boolean(), residenceLateRule: int(0, 100),
@@ -186,6 +192,7 @@ export async function saveRules(patch: unknown): Promise<Rules> {
   // 记下保存时已有的学生端功能 / 首页板块：管理员刚取消勾选的项不会被当成「新项」自动打开
   const stored = { ...r.data, portalModulesSeen: [...PORTAL_MODULES], portalHomeSectionsSeen: [...PORTAL_HOME_SECTIONS] }
   if (r.data.residenceEnabled && !RULES.residenceEnabled) await (await import('../modules/residence/upgrade')).migrateVisa()
+  if (r.data.academicEnabled && !RULES.academicEnabled) await (await import('../modules/application/presets')).ensureCertificate()
   await writeJson('rules', stored)
   applyRules(stored)
   return structuredClone(RULES)

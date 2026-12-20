@@ -5,7 +5,7 @@ export default {
       "types": "Tipos de solicitud",
       "portal": "Solicitudes"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Solicitud de certificado",
       "ENROLLMENT_CERT": "Certificado de matrícula",
       "GRADE_CERT": "Certificado de notas",
       "LEAVE": "Pausa de estudios",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Examen de recuperación",
       "ADDRESS": "Cambio de domicilio"
     },
-    "labels": {
+    "labels": { kind: "Tipo", lang: "Idioma",
       "purpose": "Finalidad",
       "copies": "Número de copias",
       "start": "Fecha de inicio",

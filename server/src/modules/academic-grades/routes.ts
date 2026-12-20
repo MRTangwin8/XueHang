@@ -15,6 +15,11 @@ import { registerTranscripts, requirements } from './transcript'
 
 const teacher = { preHandler: staffOnly }
 const programBody = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/).nullish(),
+  durationYears: zId.max(6).optional(), maxYears: zId.max(50).nullish(), leaveYears: z.number().int().min(0).max(30).optional(),
+  countLeave: z.boolean().optional(), minAttendance: z.number().min(0).max(100).nullish(),
+  promotionRules: z.array(z.object({ year: zId.max(6), minCredits: z.number().min(0).max(1000), requiredCourseIds: z.array(zId).optional() }))
+    .max(6).refine(rows => new Set(rows.map(r => r.year)).size === rows.length).optional(),
   campusId: zId.nullable(), name: z.string().trim().min(1).max(100), nameEn: z.string().trim().max(180).nullish(),
   active: z.boolean().default(true), requirements: z.object({
     totalCredits: z.number().min(0).max(1000).multipleOf(0.5),
@@ -34,17 +39,27 @@ async function saveProgram(req: FastifyRequest, id?: number) {
       const previous = await tx.program.findFirst({ where: { id, ...scope(me), deletedAt: null } })
       if (!previous) throw forbidden()
       if (previous.campusId !== b.campusId) throw badRequest('学科所属校区不能修改')
+      if (previous.code && b.code !== undefined && b.code !== previous.code) {
+        // 序列与毕业编号同事务创建，作废或转学科后仍保留。兼容旧版以学科 ID 发号的记录。
+        const issued = await tx.registrarSequence.findFirst({ where: { OR: [
+          { key: { startsWith: `D:${previous.code}:` } }, { key: { startsWith: `D${id}:` } },
+        ] } })
+        if (issued || await tx.diplomaNumber.count({ where: { change: { review: { programId: id } } } }))
+          throw conflict('已分配毕业编号，不能修改学科代码')
+      }
     }
     if (b.campusId) await campusTz(tx, b.campusId)
     const categories = b.requirements.byCategory.map(r => r.category)
     if (new Set(categories).size !== categories.length) throw badRequest('科目类别不能重复')
     const allowed = (await config(tx)).categories
     if (categories.some(c => !allowed.includes(c))) throw badRequest('请选择已有的科目类别')
-    const data = { ...b, requirements: JSON.stringify(b.requirements) }
+    const ids = [...new Set(b.promotionRules?.flatMap(r => r.requiredCourseIds ?? []))]
+    if (ids.length && await tx.academicCourse.count({ where: { id: { in: ids }, deletedAt: null, OR: [{ campusId: null }, { campusId: b.campusId }] } }) !== ids.length) throw forbidden()
+    const data = { ...b, promotionRules: JSON.stringify(b.promotionRules), requirements: JSON.stringify(b.requirements) }
     return id ? tx.program.update({ where: { id }, data }) : tx.program.create({ data })
   })
   await audit(req, id ? 'update' : 'create', 'Program', row.id)
-  return { ...row, requirements: requirements(row.requirements) }
+  return { ...row, promotionRules:JSON.parse(row.promotionRules ?? '[]'), requirements: requirements(row.requirements) }
 }
 
 export default async function (app: FastifyInstance) {
@@ -102,7 +117,7 @@ export default async function (app: FastifyInstance) {
       prisma.academicCourse.findMany({ where: { ...filter, active: true }, select: { ...label, code: true, credits: true, campusId: true }, orderBy: { code: 'asc' } }),
       prisma.program.findMany({ where: filter, orderBy: { name: 'asc' } }), config(prisma),
     ])
-    return { all: !limit, campuses, courses, categories, programs: programs.map(p => ({ ...p, requirements: requirements(p.requirements) })) }
+    return { all: !limit, campuses, courses, categories, programs: programs.map(p => ({ ...p, promotionRules:JSON.parse(p.promotionRules ?? '[]'), requirements: requirements(p.requirements) })) }
   })
   app.post('/programs', review, async req => saveProgram(req))
   app.put('/programs/:id', review, async req => saveProgram(req, parse(zIdParam, req.params).id))
@@ -122,11 +137,17 @@ export default async function (app: FastifyInstance) {
       const program = programId ? await tx.program.findFirst({ where: { id: programId, active: true, deletedAt: null } }) : null
       if (programId && !program) throw forbidden()
       const where = { id: { in: studentIds }, deletedAt: null, campus: { deletedAt: null }, ...scope(me, program?.campusId ?? undefined) }
-      const result = await tx.student.updateMany({ where, data: { programId, academicYear } })
+      const before = await tx.student.findMany({where,select:{id:true,academicYear:true,programId:true,status:true}})
+      if (before.some(s => programId !== undefined && s.programId && s.programId !== programId)) throw forbidden('请通过学籍异动办理')
+      const result = await tx.student.updateMany({ where, data: { programId, academicYear, registrarVersion: { increment: 1 } } })
+      if (academicYear !== undefined) {
+        await tx.operationLog.createMany({data:before.map(s=>({action:'yearCorrection',entity:'Student',entityId:String(s.id),userId:me.id,
+          detail:JSON.stringify({before:s.academicYear,after:academicYear})}))})
+      }
       if (result.count !== new Set(studentIds).size) throw forbidden('部分学员不存在，或不在您的数据范围内')
       return result
     })
-    await audit(req, 'assign', 'Program', programId, { studentIds, academicYear })
+    await audit(req, academicYear !== undefined ? 'yearCorrection' : 'assign', 'Program', programId, { studentIds, academicYear })
     return result
   })
   app.post('/transfers', review, async req => {

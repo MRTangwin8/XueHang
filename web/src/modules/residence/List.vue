@@ -44,7 +44,7 @@ onMounted(async () => { await load(); classes.value = await api.get('/residence/
       <el-table-column prop="studentNo" sortable="custom" :label="t('auth.studentNo')" min-width="125" />
       <el-table-column :label="t('profile.name')" min-width="130"><template #default="{ row }: any"><el-button link type="primary" @click="selected=row.id;open=true">{{row.name}}</el-button></template></el-table-column>
       <el-table-column prop="nationality" :label="t('res.nationality')" min-width="100" />
-      <el-table-column :label="t('res.status')" min-width="120"><template #default="{ row }: any">{{dict.label('residenceStatuses',row.status)}}</template></el-table-column>
+      <el-table-column :label="t('res.status')" min-width="120"><template #default="{ row }: any">{{dict.label('residenceStatuses',row.status)}}<el-tag v-if="row.suspended" type="warning">{{t('reg.checkVisa')}}</el-tag></template></el-table-column>
       <el-table-column prop="days" sortable="custom" :label="t('res.expiresAt')" min-width="172"><template #default="{ row }: any">{{row.expiresAt}} <el-tag v-if="row.days!=null" :type="row.days<=30?'danger':row.days<=90?'warning':'success'">{{row.days}} {{t('res.day')}}</el-tag></template></el-table-column>
       <el-table-column :label="t('res.workPermit')" min-width="120"><template #default="{ row }: any">{{row.workPermit==null?'—':t(row.workPermit?'common.yes':'common.no')}}</template></el-table-column>
       <el-table-column prop="passportExpiresAt" :label="t('res.passportExpiresAt')" min-width="120" />

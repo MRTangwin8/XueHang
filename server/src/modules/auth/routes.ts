@@ -1,3 +1,4 @@
+import { portalAllowed } from '../../plugins/auth'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
@@ -55,7 +56,7 @@ export default async function (app: FastifyInstance) {
       await prisma.operationLog.create({ data: { action: 'login_failed', entity: 'Student', entityId: body.studentNo, ip: req.ip } })
       throw loginFail(left)
     }
-    if (!s!.portalEnabled) throw unauthorized('学生端账号未开通')
+    if (!s!.portalEnabled || !portalAllowed(s!.status)) throw unauthorized('学生端账号未开通')
     releaseAttempt(account, req.ip)
     let hash = s!.portalPasswordHash!
     if (needsRehash(hash)) {

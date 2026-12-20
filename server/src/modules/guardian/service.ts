@@ -33,7 +33,7 @@ export async function deliver(contactId: number, kind: Kind, now = new Date(), m
     // 乐观校验学员版本并保留原更新时间；退学、结业和删除同样先更新学员，再撤销链接。
     const target = await tx.guardianContact.findUnique({ where: { id: contactId }, select: { student: { select: { id: true, updatedAt: true } } } })
     if (!target) throw notFound()
-    const valid = await tx.student.updateMany({ where: { ...target.student, ...active }, data: { updatedAt: target.student.updatedAt } })
+    const valid = await tx.student.updateMany({ where: { ...target.student, ...active, ...(RULES.academicEnabled && kind === 'monthly' && { status: 'ENROLLED' }) }, data: { updatedAt: target.student.updatedAt } })
     if (!valid.count) throw notFound()
     const locked = await tx.guardianContact.updateMany({ where: { id: contactId, status: 'ACTIVE', student: active }, data: { status: 'ACTIVE' } })
     if (!locked.count) throw notFound()
@@ -86,7 +86,7 @@ export async function deliver(contactId: number, kind: Kind, now = new Date(), m
 
 export async function notifyGuardians(kind: Exclude<Kind, 'manual'>, now: Date, studentId?: number, mail = sendMail) {
   if (!RULES.guardianEnabled || !(await getSmtp()).enabled) return
-  const contacts = await prisma.guardianContact.findMany({ where: { studentId, status: 'ACTIVE', [kind]: true, student: active }, select: { id: true, student: { select: { campus: { select: { timezone: true } } } } } })
+  const contacts = await prisma.guardianContact.findMany({ where: { studentId, status: 'ACTIVE', [kind]: true, student: RULES.academicEnabled && kind==='monthly' ? {deletedAt:null,status:'ENROLLED'} : active }, select: { id: true, student: { select: { campus: { select: { timezone: true } } } } } })
   for (const c of contacts) {
     if (kind === 'monthly' && fmtZoned(now, 'DD', c.student.campus.timezone) !== '01') continue
     try { await deliver(c.id, kind, now, mail) } catch { console.error('[guardian] delivery skipped', kind, c.id) }

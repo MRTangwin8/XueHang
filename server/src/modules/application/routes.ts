@@ -1,3 +1,6 @@
+import { RULES } from '../../dict'
+import { z } from 'zod'
+import { ensureCertificate } from './presets'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
@@ -11,7 +14,7 @@ import { ensurePresets } from './presets'
 import { cancel, decision, definition, detail, list, query, resubmit, review, revision, snapshot, submission, submit } from './service'
 
 export default async function (app: FastifyInstance) {
-  app.addHook('onReady', ensurePresets)
+  app.addHook('onReady', async()=>{await ensurePresets();if(RULES.academicEnabled)await ensureCertificate()})
   const manage = { preHandler: perm('application.manage') }
   const portal = { preHandler: studentOnly }
   const employee = { preHandler: staffOnly }
@@ -22,7 +25,7 @@ export default async function (app: FastifyInstance) {
     const limit = campusLimit(me)
     const [types, campuses] = await Promise.all([
       prisma.applicationType.findMany({
-        where: { deletedAt: null, ...(limit && { campusId: { in: limit } }) }, orderBy,
+        where: { deletedAt: null, ...(!RULES.academicEnabled && { OR:[{preset:null},{preset:{not:'CERTIFICATE'}}] }), ...(limit && { campusId: { in: limit } }) }, orderBy,
         include: { _count: { select: { applications: true } } },
       }),
       prisma.campus.findMany({ where: { deletedAt: null, ...(limit && { id: { in: limit } }) }, select: { id: true, name: true }, orderBy: { sort: 'asc' } }),
@@ -36,6 +39,8 @@ export default async function (app: FastifyInstance) {
     app.route({ method, url: method === 'POST' ? '/types' : '/types/:id', ...manage, handler: async req => {
       const me = staff(req)
       const b = parse(definition, req.body)
+      if (!RULES.academicEnabled) delete b.academicAction
+      if (method==='PUT' && b.academicAction && await prisma.applicationType.count({where:{id:parse(zIdParam,req.params).id,preset:'CERTIFICATE'}})) throw notFound()
       const campusId = b.campusId ?? null
       assertCampus(me, campusId)
       if (campusId && !await prisma.campus.count({ where: { id: campusId, deletedAt: null } })) throw notFound()
@@ -68,9 +73,19 @@ export default async function (app: FastifyInstance) {
     const items = await prisma.applicationType.findMany({
       where: { active: true, deletedAt: null, OR: [{ campusId: student(req).campusId }, { campusId: null }] }, orderBy,
     })
-    return items.map(t => ({ id: t.id, ...snapshot(t) }))
+    return items.filter(t => (RULES.academicEnabled || t.preset !== 'CERTIFICATE') && (!RULES.academicEnabled || student(req).status !== 'GRADUATED' || t.preset === 'CERTIFICATE')).map(t => ({ id: t.id, ...snapshot(t) }))
   })
-  app.post('/portal/upload', portal, req => upload(req))
+  app.post('/portal/upload', portal, async req => {
+    const me=student(req)
+    if (RULES.academicEnabled && me.status==='GRADUATED') {
+      const {typeId,requestId}=parse(z.object({typeId:zId.optional(),requestId:zId.optional()}),req.query)
+      if (requestId) {
+        const row=await loadApplication(me,requestId)
+        if (row.status!=='RETURNED' || JSON.parse(row.typeSnapshot).preset!=='CERTIFICATE') throw notFound()
+      } else if (!typeId || !await prisma.applicationType.count({where:{id:typeId,preset:'CERTIFICATE',active:true,deletedAt:null,OR:[{campusId:null},{campusId:me.campusId}]}})) throw notFound()
+    }
+    return upload(req)
+  })
   app.post('/portal/requests', portal, req => {
     const b = parse(submission.extend({ typeId: zId }), req.body)
     return submit(req, b.typeId, b)

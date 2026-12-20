@@ -47,7 +47,7 @@ export default async function (app: FastifyInstance) {
     if (isEligibleSession(s)) {
       const [atts, progs] = await Promise.all([
         prisma.attendance.findMany({
-          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null } },
+          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }) } },
           orderBy: { studentId: 'asc' },
           select: { studentId: true, status: true, student: { select: { name: true, studentNo: true } } },
         }),
@@ -124,7 +124,7 @@ export default async function (app: FastifyInstance) {
 
     const atts = await prisma.attendance.findMany({
       where: {
-        studentId: me.id,
+        studentId: me.id, student:{...(RULES.academicEnabled && { status: 'ENROLLED' })},
         status: { in: RULES.makeupStatuses },
         session: {
           kind: 'CLASS',

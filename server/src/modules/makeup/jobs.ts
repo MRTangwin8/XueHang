@@ -42,7 +42,7 @@ export async function scanMakeupNotifications(now = new Date()): Promise<number>
       attendances: {
         some: {
           status: { in: RULES.makeupStatuses },
-          student: { deletedAt: null, portalEnabled: true },
+          student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
         },
       },
     },
@@ -58,7 +58,7 @@ export async function scanMakeupNotifications(now = new Date()): Promise<number>
       attendances: {
         where: {
           status: { in: RULES.makeupStatuses },
-          student: { deletedAt: null, portalEnabled: true },
+          student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
         },
         select: { studentId: true },
       },

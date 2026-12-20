@@ -6,6 +6,7 @@
 
 /// 学期
 model AcademicTerm {
+  reviews PromotionReview[]
   id        Int       @id @default(autoincrement())
   campusId  Int
   campus    Campus    @relation(fields: [campusId], references: [id])
@@ -63,6 +64,12 @@ model AcademicCourse {
 
 /// 开讲科目（与班课一对一）
 model AcademicSection {
+  examRate Float?
+  allowResit Boolean @default(false)
+  examLockedAt DateTime?
+  examLockedById Int?
+  eligibility ExamEligibility[]
+  excuses ExcusedAbsence[]
   id            Int            @id @default(autoincrement())
   classGroupId  Int            @unique
   classGroup    ClassGroup     @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
@@ -133,6 +140,8 @@ model RegistrationLog {
 
 /// 科目成绩：重修是新的一行（学员 + 开讲科目唯一）；认定学分（TRANSFER）没有开讲科目
 model CourseGrade {
+  mark String?
+  attempts CourseGradeAttempt[]
   id            Int              @id @default(autoincrement())
   studentId     Int
   student       Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -185,6 +194,15 @@ model CourseGradeLog {
 
 /// 学科 / 课程：毕业要件挂在这里
 model Program {
+  code String? @unique
+  durationYears Int @default(4)
+  maxYears Int?
+  leaveYears Int @default(2)
+  countLeave Boolean @default(false)
+  promotionRules String?
+  minAttendance Float?
+  reviews PromotionReview[]
+  transfers StudentStatusChange[]
   id           Int       @id @default(autoincrement())
   /// 所属校区；空 = 全部校区
   campusId     Int?

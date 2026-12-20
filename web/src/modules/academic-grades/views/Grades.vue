@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Attempt from '@/modules/registrar/Attempt.vue'
 import { computed, ref, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -15,7 +16,7 @@ const canTeach = computed(() => roster.value?.section.canTeach && !auth.me?.read
 const canReview = computed(() => roster.value?.section.canReview && !auth.me?.readOnly)
 const drafts = computed(() => roster.value?.rows.filter(r => r.grade?.status === 'DRAFT') ?? [])
 const submitted = (r: Row) => r.grade?.status === 'SUBMITTED'
-const editing = ref<Row>(), visible = ref(false), by = ref<'score' | 'letter'>('score')
+const editing = ref<Row>(), visible = ref(false), by = ref<'score' | 'letter' | 'W' | 'INC'>('score')
 const score = ref<number>(), letter = ref(''), reason = ref('')
 const pending = ref(route.query.pending === '1' && auth.can('academic.grade'))
 async function refreshSections() {
@@ -71,7 +72,7 @@ async function save() {
   if (!grade || busy.value) return
   busy.value = true
   try {
-    await grades.edit(grade.id, { ...(by.value === 'score' ? { score: score.value } : { letter: letter.value }), reason: reason.value.trim() || undefined })
+    await grades.edit(grade.id, { ...(by.value === 'score' ? { score: score.value } : by.value==='letter' ? { letter: letter.value } : {mark:by.value}), reason: reason.value.trim() || undefined })
     visible.value = false; ElMessage.success(t('common.saved')); await load()
   } finally { busy.value = false }
 }
@@ -84,6 +85,7 @@ async function save() {
         <el-option v-for="s in sections" :key="s.id" :value="s.id" :label="`${s.term.name} · ${s.course.code} · ${s.classGroup.name}`" />
       </el-select>
       <el-button icon="Refresh" :disabled="busy" :aria-label="t('common.refresh')" @click="refreshSections" />
+      <el-button v-if="sectionId" @click="$router.push({path:'/academic/eligibility',query:{section:sectionId}})">{{t('reg.exams')}}</el-button>
       <el-checkbox v-if="auth.can('academic.grade')" v-model="pending" :disabled="busy" @change="refreshSections">{{ t('home.todos.gradeReview') }}</el-checkbox>
       <template v-if="canTeach">
         <el-button :disabled="busy || !roster?.rows.length" @click="act('generate')">{{ t('transcript.generate') }}</el-button>
@@ -103,12 +105,13 @@ async function save() {
         <el-table-column prop="student.name" :label="t('search.student')" min-width="135" fixed />
         <el-table-column prop="student.studentNo" :label="t('report.preview.studentNo')" min-width="110" />
         <el-table-column :label="t('transcript.score')" min-width="85"><template #default="{ row }">{{ row.grade?.score ?? '—' }}</template></el-table-column>
-        <el-table-column :label="t('transcript.letter')" min-width="90"><template #default="{ row }">{{ row.grade?.letter ?? '—' }}</template></el-table-column>
+        <el-table-column :label="t('transcript.letter')" min-width="90"><template #default="{ row }">{{ row.grade?.mark ? t('reg.'+row.grade.mark) : row.grade?.letter ?? '—' }}</template></el-table-column>
         <el-table-column label="GP" width="72"><template #default="{ row }">{{ row.grade?.gp ?? '—' }}</template></el-table-column>
         <el-table-column :label="t('common.status')" min-width="130"><template #default="{ row }">
           <el-tag :type="row.grade?.status === 'CONFIRMED' ? 'success' : row.grade?.status === 'SUBMITTED' ? 'warning' : 'info'">{{ t(`transcript.${row.grade?.status ?? 'pending'}`) }}</el-tag>
         </template></el-table-column>
         <el-table-column prop="grade.note" :label="t('common.remark')" min-width="125" />
+        <el-table-column v-if="canReview" min-width="145"><template #default="{ row }: any"><Attempt v-if="row.grade?.status==='CONFIRMED' && !['NE','W'].includes(row.grade.mark)" :grade="row.grade" @saved="load" /></template></el-table-column>
         <el-table-column fixed="right" width="92"><template #default="{ row }">
           <el-button v-if="(canTeach && row.grade?.status === 'DRAFT') || (canReview && row.grade?.status === 'CONFIRMED')" link type="primary" :disabled="busy" @click="edit(row as Row)">{{ t('common.edit') }}</el-button>
         </template></el-table-column>
@@ -116,8 +119,8 @@ async function save() {
     </template>
     <el-dialog v-model="visible" :width="width" :title="editing?.student.name">
       <el-form label-position="top" @submit.prevent>
-        <el-radio-group v-model="by"><el-radio value="score">{{ t('transcript.score') }}</el-radio><el-radio value="letter">{{ t('transcript.letter') }}</el-radio></el-radio-group>
-        <el-form-item :label="t(`transcript.${by}`)">
+        <el-radio-group v-model="by"><el-radio value="score">{{ t('transcript.score') }}</el-radio><el-radio value="letter">{{ t('transcript.letter') }}</el-radio><el-radio value="W">{{t('reg.W')}}</el-radio><el-radio value="INC">{{t('reg.INC')}}</el-radio></el-radio-group>
+        <el-form-item v-if="by==='letter' || by==='score'" :label="t(`transcript.${by}`)">
           <el-input-number v-if="by === 'score'" v-model="score" :min="0" :max="100" :precision="2" />
           <el-select v-else v-model="letter"><el-option v-for="s in roster?.scale" :key="s.letter" :value="s.letter" /></el-select>
         </el-form-item>
@@ -127,7 +130,7 @@ async function save() {
         </template>
       </el-form>
       <template #footer><el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="busy" :disabled="(by === 'score' ? score == null : !letter) || (editing?.grade?.status === 'CONFIRMED' && !reason.trim())" @click="save">{{ t('common.save') }}</el-button>
+        <el-button type="primary" :loading="busy" :disabled="(by === 'score' ? score == null : by==='letter' && !letter) || (editing?.grade?.status === 'CONFIRMED' && !reason.trim())" @click="save">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
   </div></div>

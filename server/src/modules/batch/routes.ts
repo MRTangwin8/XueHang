@@ -215,7 +215,7 @@ export default async function (app: FastifyInstance) {
         hash.update(JSON.stringify(scale))
         for (const line of lines) {
           const r = map.get(line.studentNo!)
-          if (!r || r.grade?.status !== 'DRAFT' || safeExcelText(r.student.name).trim() !== line.name) line.error = 'invalid'
+          if (!r || r.grade?.status !== 'DRAFT' || r.grade.mark || await tx.courseGradeAttempt.count({ where: { gradeId: r.grade.id } }) || safeExcelText(r.student.name).trim() !== line.name) line.error = 'invalid'
           else if (seen.has(line.studentNo!)) line.error = 'duplicate'
           else {
             seen.add(line.studentNo!)

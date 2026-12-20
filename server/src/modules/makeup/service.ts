@@ -108,7 +108,7 @@ export async function checkStudentEligibility(sessionId: number, studentId: numb
       },
     }),
     prisma.attendance.findUnique({
-      where: { sessionId_studentId: { sessionId, studentId } },
+      where: { sessionId_studentId: { sessionId, studentId }, student:{...(RULES.academicEnabled && { status: 'ENROLLED' })} },
       select: { status: true },
     }),
   ])

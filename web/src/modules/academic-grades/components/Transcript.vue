@@ -57,7 +57,7 @@ const printPage = () => window.print()
           </tr></thead>
           <tbody><tr v-for="g in term.rows" :key="g.id">
             <td>{{ g.course.code }}</td><td>{{ title(g.course) }}</td><td>{{ g.course.category }}</td><td>{{ g.credits }}</td>
-            <td>{{ g.score ?? '—' }}</td><td>{{ g.kind === 'TRANSFER' ? tr('transcript.transfer') : g.letter }}</td><td>{{ g.countsInGpa ? g.gp ?? '—' : '—' }}</td>
+            <td>{{ g.score ?? '—' }}</td><td>{{ g.kind === 'TRANSFER' ? tr('transcript.transfer') : g.mark ? tr('reg.'+g.mark) : g.letter }}</td><td>{{ g.countsInGpa ? g.gp ?? '—' : '—' }}</td>
           </tr></tbody>
         </table></div>
       </section>

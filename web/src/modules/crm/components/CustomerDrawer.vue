@@ -12,6 +12,7 @@ import { useIsMobile } from '@/utils/format'
 import { fmtDateTime, tz } from '@/utils/time'
 import { crmApi, fromPicker, type CustomerDetail, type FollowUp } from '../api'
 import CustomerForm from './CustomerForm.vue'
+import IntakeCreate from '@/modules/intake/Customer.vue'
 
 const { t } = useI18n()
 
@@ -152,6 +153,7 @@ const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, '')}`
           <el-button v-if="c.canEdit && !deleted" icon="Edit" @click="editOpen = true">{{ t('common.edit') }}</el-button>
           <el-button v-if="isMine && !deleted && !c.studentId" icon="Upload" @click="release">{{ t('crm.messages.moveToPool') }}</el-button>
           <el-button v-if="inPool && !deleted && auth.can('crm.pool')" type="primary" icon="Pointer" @click="claim">{{ t('crm.messages.claim') }}</el-button>
+          <IntakeCreate v-if="dict.rules?.intakeEnabled && !auth.me?.readOnly && !deleted && !c.studentId && (isMine || auth.can('intake.manage'))" :key="c.id" :customer="c" />
           <el-button v-if="c.studentId" type="success" plain icon="User" @click="toStudent">{{ t('crm.messages.viewStudent') }}</el-button>
           <el-button v-else-if="auth.can('student.enroll') && !deleted && !inPool" type="success" icon="Promotion" @click="toStudent">{{
               t('crm.messages.enrollAsStudent')

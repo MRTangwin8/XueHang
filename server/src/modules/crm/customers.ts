@@ -217,7 +217,8 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const c = await editableCustomer(me, id)
     if (c.studentId) throw conflict('该客户已转为学员，不能删除')
-    await prisma.customer.update({ where: { id }, data: { deletedAt: new Date() } })
+    const removed = await prisma.customer.updateMany({ where: { id, applicants: { none: {} } }, data: { deletedAt: new Date() } })
+    if (!removed.count) throw conflict('客户已有出愿记录，不能删除')
     await audit(req, 'delete', 'Customer', id, { name: c.name })
     return { ok: true }
   })

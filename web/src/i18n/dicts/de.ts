@@ -1,4 +1,9 @@
 export default {
+  statusChangeReasons: {"个人原因":"Persönlich","健康原因":"Gesundheit","经济原因":"Finanziell","学业原因":"Studienbedingt","其他":"Sonstiges"},
+  excusedReasons: {"忌引":"Trauerfall","法定传染病":"Meldepflichtige Krankheit","官方活动":"Offizielle Veranstaltung","就职活动":"Arbeitssuche","其他":"Sonstiges"},
+  intakeRelations: {"本人":"Selbst","父":"Vater","母":"Mutter","配偶":"Ehepartner","其他":"Sonstige"},
+  intakeDurations: {"1年":"1 Jahr","1年3个月":"15 Monate","1年6个月":"18 Monate","1年9个月":"21 Monate","2年":"2 Jahre"},
+  intakeBureaus: {"東京出入国在留管理局":"Tokio","大阪出入国在留管理局":"Osaka","名古屋出入国在留管理局":"Nagoya","福岡出入国在留管理局":"Fukuoka","札幌出入国在留管理局":"Sapporo","仙台出入国在留管理局":"Sendai","広島出入国在留管理局":"Hiroshima","高松出入国在留管理局":"Takamatsu"},
   guardianRelations: {"FATHER":"Vater","MOTHER":"Mutter","OTHER":"Sonstige"},
   residenceStatuses: {"留学":"Studium","家族滞在":"Familienaufenthalt","定住者":"Langzeitaufenthalt","永住者":"Daueraufenthalt","日本人の配偶者等":"Ehepartner oder Kind japanischer Staatsangehöriger","その他":"Sonstige"},
   "genders": {

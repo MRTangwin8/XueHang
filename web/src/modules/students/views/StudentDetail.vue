@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import History from '@/modules/registrar/History.vue'
+import { ruleOn } from '@/utils/portal'
 import { useI18n } from 'vue-i18n'
 /** 学员详情：档案 / 成绩 / 合格信息 / 订单（有权限才显示）/ 班课与 VIP */
 import { computed, reactive, ref, watch } from 'vue'
@@ -18,6 +20,7 @@ import MyTimetable from '@/modules/schedule/views/portal/MyTimetable.vue'
 import StudentLearning from '@/modules/learning/components/StudentLearning.vue'
 import StudentReports from '@/modules/report/components/StudentReports.vue'
 import Residence from '@/modules/residence/Detail.vue'
+import { api } from '@/api/http'
 import Contacts from '@/modules/residence/Contacts.vue'
 import Targets from '@/modules/admissions/Targets.vue'
 import { computeTotal, localName, useEdu, type ExamTypeDef, customFieldText } from '@/utils/edu'
@@ -34,6 +37,13 @@ const isMobile = useIsMobile()
 const smallDlg = useDialogWidth('420px')
 
 const s = ref<StudentDetail | null>(null)
+const intake = ref<any>()
+watch([() => s.value?.id, () => dict.rules?.intakeEnabled], async ([studentId, enabled]) => {
+  intake.value = null
+  if (!studentId || !enabled || s.value?.deletedAt) return
+  const data = await api.get<any>('/intake/student/' + studentId)
+  if (s.value?.id === studentId && data.term) intake.value = data
+})
 const loading = ref(false)
 // 标签页与地址栏 ?tab= 同步（学员预警等页面可直接打开「学习概况」）
 const tab = ref(typeof route.query.tab === 'string' ? route.query.tab : 'profile')
@@ -199,7 +209,7 @@ function onMore(cmd: string) {
               <el-button icon="MoreFilled">{{ t('common.more') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-if="s.access.canManage" command="status">{{ t('students.messages.changeStatus') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="s.access.canManage && !ruleOn('academicEnabled')" command="status">{{ t('students.messages.changeStatus') }}</el-dropdown-item>
                   <el-dropdown-item v-if="s.access.canManage" command="password">{{ t('students.messages.resetPortalPassword') }}</el-dropdown-item>
                   <el-dropdown-item v-if="s.access.canDelete" command="delete" divided>
                     <span class="text-danger">
@@ -215,6 +225,7 @@ function onMore(cmd: string) {
       <div class="page-card">
         <el-tabs v-model="tab">
           <!-- 档案 -->
+          <el-tab-pane v-if="!s.deletedAt && ruleOn('academicEnabled') && auth.can('academic.grade')" name="registrar" :label="t('reg.record')" lazy><History :key="s.id" :id="s.id" /></el-tab-pane>
           <el-tab-pane :label="t('students.messages.record')" name="profile">
             <h3 class="page-title">{{ t('students.messages.basicInformation') }}</h3>
             <el-descriptions :column="isMobile ? 1 : 3" border size="small">
@@ -274,6 +285,11 @@ function onMore(cmd: string) {
           <!-- 学习概况（担当 / 签约老师、教务） -->
           <el-tab-pane v-if="!s.deletedAt && dict.rules?.residenceEnabled && (auth.can(['residence.view','residence.manage']) || s.mainTeacher?.id === auth.me?.id)" name="residence" :label="t('res.title')" lazy>
             <Residence :key="s.id" :student-id="s.id" @saved="load" />
+          </el-tab-pane>
+          <el-tab-pane v-if="intake && !s.deletedAt && dict.rules?.intakeEnabled" name="intake" :label="t('intake.record')">
+            <h3>{{ intake.term.name }} · COE {{ intake.coeResult ? t('intake.' + intake.coeResult) : '—' }}</h3>
+            <p v-for="k in ['submittedAt','issuedAt','expiresAt','arrivedAt']" :key="k">{{ t('intake.' + k) }} · {{ intake[k]?.slice(0,10) || '—' }}</p>
+            <el-timeline><el-timeline-item v-for="(e,i) in intake.events" :key="i" :timestamp="fmtDate(e.createdAt)">{{ t('intake.' + e.after) }}</el-timeline-item></el-timeline>
           </el-tab-pane>
           <el-tab-pane v-if="!s.deletedAt && dict.rules?.guardianEnabled && auth.can(['student.edit','student.all'])" name="guardian" :label="t('res.guardian')" lazy>
             <Contacts :key="s.id" :student-id="s.id" />

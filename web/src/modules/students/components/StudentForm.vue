@@ -19,7 +19,7 @@ import { emptyAdmission, studentsApi, type StudentFormModel } from '../api'
 const { t } = useI18n()
 const edu = useEdu()
 
-defineProps<{ showSales?: boolean }>()
+defineProps<{ showSales?: boolean; fromIntake?: boolean }>()
 const form = defineModel<StudentFormModel>({ required: true })
 const dict = useDict()
 const formEl = ref<FormInstance>()
@@ -95,7 +95,7 @@ defineExpose({ validate })
         </el-col>
         <el-col v-if="edu.show('nameAlt')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('nameAlt')" :prop="prop('nameAlt')">
-            <el-input v-model="form.nameAlt" maxlength="60" />
+            <el-input v-model="form.nameAlt" maxlength="60" :readonly="fromIntake" />
           </el-form-item>
         </el-col>
         <el-col v-if="edu.show('gender')" :xs="24" :sm="12" :md="8">
@@ -162,7 +162,7 @@ defineExpose({ validate })
         </el-col>
         <el-col v-if="edu.show('arrivedAt')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('arrivedAt')" :prop="prop('arrivedAt')">
-            <el-date-picker v-model="form.arrivedAt" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+            <el-date-picker v-model="form.arrivedAt" :disabled="fromIntake" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col v-if="edu.show('enrollTerm')" :xs="24" :sm="12" :md="8">
@@ -172,7 +172,7 @@ defineExpose({ validate })
         </el-col>
         <el-col :xs="24" :sm="12" :md="8">
           <el-form-item :label="t('common.campus')" prop="campusId">
-            <CampusSelect v-model="form.campusId" :placeholder="t('students.messages.selectCampus')" :clearable="false" style="width: 100%" />
+            <CampusSelect v-model="form.campusId" :disabled="fromIntake" :placeholder="t('students.messages.selectCampus')" :clearable="false" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col v-if="edu.show('channel')" :xs="24" :sm="12" :md="8">

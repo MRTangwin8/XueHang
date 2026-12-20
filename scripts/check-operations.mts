@@ -191,7 +191,7 @@ try {
     for (const job of jobs) job.default(standalone)
   } finally { globalThis.setInterval = original }
   await standalone.close()
-  assert.equal(timers.length,3)
+  assert.equal(timers.length,4)
   assert.ok(timers.every(timer=>timer._destroyed))
   console.log(`PASS: ${checks} HTTP checks — trials, scope, renewal reminders, plans and payment allocation`)
 } finally {

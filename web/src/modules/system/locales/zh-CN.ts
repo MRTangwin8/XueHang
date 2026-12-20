@@ -216,6 +216,7 @@ export default {
         studentCheckIn: "学生自助签到（口令 / 二维码）", studentCheckInLateMinutes: "开课后多少分钟签到记为迟到", studentCheckInIps: "只允许从这些 IP 签到（校内网络）",
         alertEnabled: "学员预警", alertAbsenceStreak: "连续缺席几次提醒", alertOverdueCount: "逾期未交几份作业提醒", alertLowRate: "出勤率低于（%）提醒",
         alertLowRateMin: "至少已点名几节才算出勤率", alertWindowDays: "统计最近多少天",
+        graduatePortal: "毕业生可登录学生端", examEligibilityRate: "受验最低出席率 (%)", examLateRule: "每几次迟到或早退折算一次缺席（0 不折算）", diplomaLabel: "毕业编号名称", diplomaNoFormat: "毕业编号模板", certificateNoFormat: "证明书编号模板",
         academicEnabled: "启用学期制教务", academicCreditCap: "每学期学分上限",
         interviewCancelLockHours: "开始前不可取消小时数", interviewConfirmText: "预约确认提示语", documentEditHours: "提交后可修改小时数",
         documentMaxEdits: "最多修改次数", documentReturnDays: "返还期限（天）", documentRulesText: "文书规则说明", printPriceBW: "黑白单面价格（每张）",
@@ -227,7 +228,7 @@ export default {
         loginIpMaxFailures: "同一 IP 失败锁定次数", loginLockMinutes: "锁定分钟数", sessionDays: "登录有效天数",
       },
     },
-    dicts: { educations: "学历", subjectCategories: "科目分类", targetDegrees: "目标学位", visaStatuses: "签证状态", assessmentKinds: "考试类别", customerSources: "客户来源", followMethods: "跟进方式", organizationTypes: "机构类型", paymentKinds: "缴费类型", paymentMethods: "缴费方式", discountReasons: "优惠原因", docTypes: "文书类型", wageCategories: "工资类别" },
+    dicts: { statusChangeReasons: "学籍异动理由", excusedReasons: "公欠理由", educations: "学历", subjectCategories: "科目分类", targetDegrees: "目标学位", visaStatuses: "签证状态", assessmentKinds: "考试类别", customerSources: "客户来源", followMethods: "跟进方式", organizationTypes: "机构类型", paymentKinds: "缴费类型", paymentMethods: "缴费方式", discountReasons: "优惠原因", docTypes: "文书类型", wageCategories: "工资类别" },
     menu: {
       site: "站点设置",
       rules: "业务规则",

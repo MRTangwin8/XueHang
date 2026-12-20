@@ -16,7 +16,7 @@ export function requirements(value: string | null): Requirements {
 }
 
 /** 学生查看与签发共用字段白名单，不带出退回理由、修改记录或教职工 ID。 */
-async function snapshot(tx: Tx, studentId: number, me?: StaffPrincipal) {
+export async function snapshot(tx: Tx, studentId: number, me?: StaffPrincipal) {
   const person = await tx.student.findFirst({
     where: { id: studentId, deletedAt: null, campus: { deletedAt: null }, ...(me && scope(me)) },
     select: { ...label, studentNo: true, nameAlt: true, academicYear: true, campus: { select: { ...label, timezone: true } },
@@ -27,7 +27,7 @@ async function snapshot(tx: Tx, studentId: number, me?: StaffPrincipal) {
   const today = startOfZonedDay(new Date(), campus.timezone)
   const [rows, pending, rules] = await Promise.all([
     tx.courseGrade.findMany({ where: { studentId, status: 'CONFIRMED' },
-      select: { id: true, termId: true, courseId: true, kind: true, score: true, credits: true, letter: true,
+      select: { id: true, termId: true, courseId: true, kind: true, score: true, mark: true, credits: true, letter: true,
         gp: true, passed: true, countsInGpa: true, status: true, course: { select: { ...label, code: true, nameEn: true, category: true } },
         section: { select: { term: { select: { ...label, startDate: true } } } } },
       orderBy: [{ section: { term: { startDate: 'desc' } } }, { id: 'desc' }] }),

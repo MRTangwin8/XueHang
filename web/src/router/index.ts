@@ -19,6 +19,8 @@ export const portalChildren: RouteRecordRaw[] = Object.values(portalModules)
   .sort((a, b) => (a.meta?.order ?? 50) - (b.meta?.order ?? 50))
 
 const routes: RouteRecordRaw[] = [
+  { path: '/intake/upload', component: () => import('@/modules/intake/Upload.vue'), meta: { public: true, title: 'intake.upload' } },
+  { path: '/verify', component: () => import('@/modules/registrar/Verify.vue'), meta: { public: true, title: 'reg.verify' } },
   { path: '/guardian/view', component: () => import('@/modules/residence/GuardianView.vue'), meta: { public: true, title: 'res.guardian' } },
   { path: '/install', component: () => import('@/views/Install.vue'), meta: { public: true, title: 'page.install' } },
   { path: '/forgot-password', component: () => import('@/views/ForgotPassword.vue'), meta: { public: true, title: 'page.forgotPassword' } },

@@ -1,0 +1,163 @@
+/// 日历日期统一存 YYYY-MM-DD，按校区时区解释。pendingFor 在确认生效或撤销后清空。
+model StudentStatusChange {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields:[studentId], references:[id])
+  pendingFor Int? @unique
+  type String
+  effectiveOn String?
+  endOn String?
+  reason String?
+  note String?
+  applicationId Int? @unique
+  application Application? @relation(fields:[applicationId], references:[id])
+  targetProgramId Int?
+  targetProgram Program? @relation(fields:[targetProgramId], references:[id])
+  reviewId Int?
+  review PromotionReview? @relation(fields:[reviewId], references:[id])
+  status String @default("DRAFT")
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  confirmedById Int?
+  confirmedAt DateTime?
+  appliedAt DateTime?
+  cancelledById Int?
+  cancelledAt DateTime?
+  cancelReason String?
+  before String?
+  result String?
+  diploma DiplomaNumber?
+  filing ImmigrationFiling?
+  @@index([studentId,status])
+  @@index([status,effectiveOn])
+}
+model ImmigrationFiling {
+  id Int @id @default(autoincrement())
+  changeId Int @unique
+  change StudentStatusChange @relation(fields:[changeId], references:[id])
+  studentId Int
+  student Student @relation(fields:[studentId], references:[id])
+  dueOn String
+  filedOn String?
+  note String?
+  notifiedOn String?
+  cancelled Boolean @default(false)
+  @@index([dueOn])
+}
+model PromotionReview {
+  id Int @id @default(autoincrement())
+  type String
+  termId Int
+  term AcademicTerm @relation(fields:[termId], references:[id])
+  campusId Int
+  programId Int
+  program Program @relation(fields:[programId], references:[id])
+  year Int
+  graduateOn String?
+  complete Boolean @default(false)
+  repeatFailed Boolean @default(false)
+  status String @default("DRAFT")
+  createdById Int
+  createdAt DateTime @default(now())
+  lockedById Int?
+  lockedAt DateTime?
+  executedById Int?
+  executedAt DateTime?
+  items PromotionReviewItem[]
+  changes StudentStatusChange[]
+  @@index([campusId,status])
+}
+model PromotionReviewItem {
+  id Int @id @default(autoincrement())
+  reviewId Int
+  review PromotionReview @relation(fields:[reviewId],references:[id],onDelete:Cascade)
+  studentId Int
+  student Student @relation(fields:[studentId],references:[id])
+  snapshot String
+  recommended Boolean
+  reasons String
+  decision String @default("HOLD")
+  note String?
+  baseVersion Int?
+  appliedVersion Int?
+  @@unique([reviewId,studentId])
+}
+model RegistrarSequence {
+  key String @id
+  value Int
+}
+model DiplomaNumber {
+  id Int @id @default(autoincrement())
+  serial String @unique
+  studentId Int
+  student Student @relation(fields:[studentId], references:[id])
+  changeId Int @unique
+  change StudentStatusChange @relation(fields:[changeId], references:[id])
+  status String @default("VALID")
+  createdAt DateTime @default(now())
+}
+model CertificateIssue {
+  id Int @id @default(autoincrement())
+  serial String @unique
+  type String
+  lang String
+  studentId Int
+  student Student @relation(fields:[studentId],references:[id])
+  applicationId Int? @unique
+  application Application? @relation(fields:[applicationId],references:[id])
+  snapshot String
+  issuedById Int
+  issuedAt DateTime @default(now())
+  voidedById Int?
+  voidedAt DateTime?
+  voidReason String?
+  replacesId Int? @unique
+  salt String
+  issuedOn String
+  tokenHash String @unique
+  @@index([studentId,issuedAt])
+}
+model ExcusedAbsence {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields:[studentId],references:[id])
+  sectionId Int?
+  section AcademicSection? @relation(fields:[sectionId],references:[id])
+  startOn String?
+  endOn String?
+  reason String?
+  applicationId Int? @unique
+  application Application? @relation(fields:[applicationId],references:[id])
+  status String @default("DRAFT")
+  confirmedById Int?
+  confirmedAt DateTime?
+  @@index([studentId,status])
+}
+model ExamEligibility {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields:[studentId],references:[id])
+  sectionId Int
+  section AcademicSection @relation(fields:[sectionId],references:[id],onDelete:Cascade)
+  override Boolean?
+  reason String?
+  snapshot String?
+  eligible Boolean?
+  @@unique([sectionId,studentId])
+}
+model CourseGradeAttempt {
+  id Int @id @default(autoincrement())
+  gradeId Int
+  grade CourseGrade @relation(fields:[gradeId],references:[id])
+  type String
+  score Float?
+  letter String?
+  mark String?
+  rawScore Float?
+  byUserId Int
+  createdAt DateTime @default(now())
+  note String?
+  applicationId Int?
+  application Application? @relation(fields:[applicationId],references:[id])
+  @@index([gradeId])
+}

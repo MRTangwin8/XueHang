@@ -14,6 +14,8 @@ datasource db {
 }
 
 model Campus {
+  applicants Applicant[]
+  intakeTerms IntakeTerm[]
   id        Int       @id @default(autoincrement())
   code      String    @unique
   name      String
@@ -43,6 +45,7 @@ model Campus {
 
 /// 教职工账号（工号）。identity 区分 教师 / 职工
 model User {
+  applicants Applicant[]
   id           Int       @id @default(autoincrement())
   staffNo      String    @unique /// 工号，登录名
   name         String

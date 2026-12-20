@@ -50,12 +50,12 @@ async function save() {
       <el-input-number v-else-if="f.type === 'number'" v-model="body.data[f.key] as number" :controls="false" style="width: 100%" />
       <el-date-picker v-else-if="f.type === 'date'" v-model="body.data[f.key] as string" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       <el-select v-else-if="f.type === 'select'" v-model="body.data[f.key] as string" clearable>
-        <el-option v-for="opt in f.options" :key="opt" :value="opt" :label="opt" />
+        <el-option v-for="opt in f.options" :key="opt" :value="opt" :label="form.preset==='CERTIFICATE' && f.key==='kind' ? t('reg.'+opt) : opt" />
       </el-select>
       <el-checkbox v-else v-model="body.data[f.key] as boolean">{{ t('common.yes') }}</el-checkbox>
     </el-form-item>
     <el-form-item :label="t('application.attachments')" :required="form.needFile">
-      <Attachments v-model="body.files" v-model:uploading="uploading" :disabled="busy" />
+      <Attachments v-model="body.files" v-model:uploading="uploading" :type-id="type?.id" :request-id="row?.id" :disabled="busy" />
     </el-form-item>
     <div class="toolbar">
       <span class="spacer" />

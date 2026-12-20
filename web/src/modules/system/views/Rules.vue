@@ -22,6 +22,7 @@ const dicts = ref<(EditableDict & { savedValues: string[]; newValue: string })[]
 const months = Array.from({ length: 12 }, (_, i) => i + 1)
 
 const groups = [
+  { name: 'intake', fields: ['intakeEnabled','intakeLinkDays','intakeUploadMB','intakeDailyUploads','intakeCoeMonths','intakeDocRemindDays','intakeTuitionRemindDays','intakeCoeExpireRemindDays','intakeArrivalRemindDays','intakeRetentionMonths'] },
   { name: 'residence', fields: ['residenceEnabled','residencePortal','residenceRemindDays','residenceUnitMinutes','residenceLeaveCounts','residenceLateRule','residenceIncludeVip','residenceThreshold','residenceLowMonths'] },
   { name: 'guardian', fields: ['guardianEnabled','guardianMinorCanOptOut','guardianLinkDays'] },
   { name: 'vip', fields: ['vipAutoConfirmEnabled', 'vipAutoConfirmHours', 'vipStudentConfirm', 'vipRecordRequired'] },
@@ -32,7 +33,7 @@ const groups = [
   { name: 'student', fields: ['maxAdmissions'] },
   { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'] },
   { name: 'learning', fields: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'] },
-  { name: 'academic', fields: ['academicEnabled', 'academicCreditCap'] },
+  { name: 'academic', fields: ['academicEnabled', 'academicCreditCap','graduatePortal','examEligibilityRate','examLateRule','diplomaLabel','diplomaNoFormat','certificateNoFormat'] },
   { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
   { name: 'numbering', fields: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'] },
   { name: 'login', fields: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'] },
@@ -42,6 +43,8 @@ const groups = [
 ] as const
 
 const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
+  intakeEnabled:{kind:'switch'}, intakeLinkDays:{min:1,max:365}, intakeUploadMB:{min:1,max:100}, intakeDailyUploads:{min:1,max:1000}, intakeCoeMonths:{min:1,max:60},
+  intakeDocRemindDays:{min:0,max:365}, intakeTuitionRemindDays:{min:0,max:365}, intakeCoeExpireRemindDays:{min:0,max:365}, intakeArrivalRemindDays:{min:0,max:365}, intakeRetentionMonths:{min:1,max:120},
   vipAutoConfirmEnabled: { kind: 'switch' }, vipAutoConfirmHours: { min: 1, max: 720 }, vipStudentConfirm: { kind: 'switch' },
   interviewCancelLockHours: { min: 0, max: 168 }, interviewConfirmText: { kind: 'text' }, documentEditHours: { min: 0, max: 720 },
   documentMaxEdits: { min: 0, max: 10 }, documentReturnDays: { min: 1, max: 60 }, documentRulesText: { kind: 'text' },
@@ -64,6 +67,8 @@ const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
   residenceEnabled:{kind:'switch'}, residencePortal:{kind:'switch'}, residenceRemindDays:{kind:'days'}, residenceUnitMinutes:{min:1,max:240},
   residenceLeaveCounts:{kind:'switch'}, residenceLateRule:{min:0,max:100}, residenceIncludeVip:{kind:'switch'}, residenceThreshold:{min:0,max:100}, residenceLowMonths:{min:1,max:36},
   guardianEnabled:{kind:'switch'}, guardianMinorCanOptOut:{kind:'switch'}, guardianLinkDays:{min:1,max:365},
+  graduatePortal:{kind:'switch'}, examEligibilityRate:{min:0,max:100}, examLateRule:{min:0,max:100},
+  diplomaLabel:{kind:'line',max:50}, diplomaNoFormat:{kind:'line',max:80}, certificateNoFormat:{kind:'line',max:80},
   academicEnabled: { kind: 'switch' }, academicCreditCap: { min: 0, max: 200 },
   alertEnabled: { kind: 'switch' }, alertAbsenceStreak: { min: 2, max: 10 }, alertOverdueCount: { min: 1, max: 20 }, alertLowRate: { min: 0, max: 100 },
   alertLowRateMin: { min: 1, max: 50 }, alertWindowDays: { min: 7, max: 120 },
@@ -226,6 +231,7 @@ const version = useVersion()
             :name="group.name"
             :label="t(`system.rules.groups.${group.name}`)"
           >
+          <el-alert v-if="group.name === 'intake'" :title="t('intake.hint')" :closable="false" show-icon />
           <el-alert v-if="group.name === 'login'" :title="t('system.rules.newLoginHint')" type="warning" :closable="false" show-icon />
           <el-alert v-if="group.name === 'guardian' || group.name === 'residence'" :title="t('res.' + group.name + 'Hint')" :closable="false" show-icon />
           <div class="rule-grid">

@@ -1,11 +1,11 @@
 export default {
   application: {
     menu: { manage: '各种申请', types: '申请类型设置', portal: '各种申请' },
-    presets: {
+    presets: { CERTIFICATE: "证明书申请",
       ENROLLMENT_CERT: '在学证明书', GRADE_CERT: '成绩证明书', LEAVE: '休学申请', RESUME: '复学申请',
       WITHDRAW: '退学申请', ABSENCE: '公欠届', RETAKE: '追试申请', ADDRESS: '地址变更',
     },
-    labels: { purpose: '用途', copies: '份数', start: '开始日期', end: '结束日期', reason: '理由', date: '日期', subject: '科目', address: '新地址' },
+    labels: { kind: "种类", lang: "语言", purpose: '用途', copies: '份数', start: '开始日期', end: '结束日期', reason: '理由', date: '日期', subject: '科目', address: '新地址' },
     status: {
       SUBMITTED: '审批中', RETURNED: '待补充', APPROVED: '已同意，待办理',
       REJECTED: '已驳回', DONE: '已办结', CANCELLED: '已撤回',

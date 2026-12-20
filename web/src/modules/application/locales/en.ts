@@ -5,7 +5,7 @@ export default {
       "types": "Request types",
       "portal": "Requests"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Certificate request",
       "ENROLLMENT_CERT": "Certificate of enrollment",
       "GRADE_CERT": "Academic transcript",
       "LEAVE": "Leave of absence",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Make-up exam",
       "ADDRESS": "Change of address"
     },
-    "labels": {
+    "labels": { kind: "Type", lang: "Language",
       "purpose": "Purpose",
       "copies": "Number of copies",
       "start": "Start date",

@@ -35,3 +35,16 @@ export async function ensurePresets() {
     if (!(await prisma.setting.findUnique({ where: { key } }))) throw err
   }
 }
+
+export async function ensureCertificate() {
+  const key = 'migrated.registrar.certificate'
+  if (await prisma.setting.count({where:{key}})) return
+  const choices = (key:string,label:string,options:string[]) => customFieldSchema.parse({key,label,options,type:'select',required:true})
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.setting.create({data:{key,value:'1'}})
+      await tx.applicationType.create({data:{name:'证明书申请',preset:'CERTIFICATE',active:false,flow:'ONE',sort:9,
+        fields:JSON.stringify([choices('kind','种类',['ENROLLMENT','GRADUATION','EXPECTED']),choices('lang','语言',['zh-CN','ja','en']),...certificate])}})
+    })
+  } catch(e) { if (!await prisma.setting.count({where:{key}})) throw e }
+}

@@ -10,6 +10,7 @@ import { parse, pageQuery, pageArgs, paged, zIdParam, zId } from '../../lib/http
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, inCampus, invalidatePrincipal, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
 import { canEditCustomer, canViewCustomer } from '../crm/util'
+import { lockCustomer } from '../crm/customerLock'
 import { audit } from '../../lib/audit'
 import { DICTS } from '../../dict'
 import {
@@ -295,13 +296,16 @@ export default async function (app: FastifyInstance) {
     let created: { id: number; studentNo: string } | null = null
     for (let attempt = 0; attempt < 3 && !created; attempt++) {
       try {
+        const customer = customerId ? await prisma.customer.findFirst({ where: { id: customerId, deletedAt: null } }) : null
+        if (customerId && !customer) throw notFound('客户不存在')
+        if (customer) {
+          if (!canEditCustomer(me, customer) && !(customer.ownerId == null && canViewCustomer(me, customer))) throw forbidden('无权把该客户转为学员')
+          if (customer.studentId) throw conflict('该客户已转为学员')
+        }
         created = await prisma.$transaction(async (tx) => {
-          if (customerId) {
-            const c = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null } })
-            if (!c) throw notFound('客户不存在')
-            // 只能把自己名下（或有权管理 / 领取）的客户转为学员
-            if (!canEditCustomer(me, c) && !(c.ownerId == null && canViewCustomer(me, c))) throw forbidden('无权把该客户转为学员')
-            if (c.studentId) throw conflict('该客户已转为学员')
+          if (customer) {
+            await lockCustomer(tx, customer)
+            if (await tx.applicant.count({ where: { customerId: customer.id, deletedAt: null, closedAt: null } })) throw conflict('请先在入学流程中处理该客户')
           }
           const studentNo = await nextStudentNo(tx)
           const s = await tx.student.create({
@@ -334,6 +338,7 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const s = await loadStudentOr404(id)
     if (!canEditStudent(me, s)) throw forbidden('无权编辑该学员档案')
+    if (RULES.academicEnabled && req.body && typeof req.body === 'object' && ('status' in req.body || 'leftAt' in req.body)) throw forbidden('请通过学籍异动办理')
     const input = parse(studentSchema, req.body)
     if (input.campusId !== s.campusId) assertCampus(me, input.campusId, '无权把学员转到其他校区')
     const { exams, admissions } = await validateStudentInput(input)
@@ -360,6 +365,7 @@ export default async function (app: FastifyInstance) {
 
   // ---------------- 状态（在籍 / 休学 / 结业 / 退学） ----------------
   app.post('/:id/status', { preHandler: perm('student.edit') }, async (req) => {
+    if (RULES.academicEnabled) throw forbidden('请通过学籍异动办理')
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const body = parse(

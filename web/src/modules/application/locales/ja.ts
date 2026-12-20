@@ -5,7 +5,7 @@ export default {
       "types": "申請種別の設定",
       "portal": "各種申請"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "証明書交付申請",
       "ENROLLMENT_CERT": "在学証明書",
       "GRADE_CERT": "成績証明書",
       "LEAVE": "休学申請",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "追試申請",
       "ADDRESS": "住所変更"
     },
-    "labels": {
+    "labels": { kind: "種類", lang: "言語",
       "purpose": "用途",
       "copies": "部数",
       "start": "開始日",

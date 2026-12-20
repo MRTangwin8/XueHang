@@ -17,9 +17,9 @@ const students = ref<Student[]>([]), selected = ref<Student[]>([]), issues = ref
 const campusId = ref<number>(), programId = ref<number>(), q = ref(''), serial = ref('')
 const page = ref(1), total = ref(0), pageSize = 25
 const record = ref<Snapshot>(), issued = ref<Issued>(), dialog = ref('')
-type Choice = number | 'keep' | 'clear'
+type Choice = number | 'keep'
 const program = ref<Choice>('keep'), year = ref<Choice>('keep'), course = ref<number>(), credits = ref(1), note = ref('')
-const valueOf = (v: Choice) => v === 'keep' ? undefined : v === 'clear' ? null : v
+const valueOf = (v: Choice) => v === 'keep' ? undefined : v
 const lang = ref<Language>('zh-CN'), prior = ref<Issue>()
 const language = (code: string) => LOCALES.find(l => l.code === code)?.name
 const applicable = computed(() => options.value?.programs.filter(p => p.active && (!p.campusId || selected.value.every(s => s.campusId === p.campusId))))
@@ -160,10 +160,10 @@ async function invalidate(row: Issue) {
         <template v-if="dialog === 'assign'">
           <el-alert type="warning" :title="t('transcript.assignHint', { n: selected.length })" :closable="false" />
           <el-form-item :label="t('academic.reg.program')"><el-select v-model="program" filterable>
-            <el-option v-for="k in ['keep','clear']" :key="k" :label="t(`transcript.${k}`)" :value="k" />
+            <el-option :label="t('transcript.keep')" value="keep" />
             <el-option v-for="p in applicable" :key="p.id" :label="p.name" :value="p.id" /></el-select></el-form-item>
-          <el-form-item :label="t('academic.reg.year')"><el-select v-model="year">
-            <el-option v-for="k in ['keep','clear']" :key="k" :label="t(`transcript.${k}`)" :value="k" />
+          <el-form-item :label="t('reg.yearCorrection')"><el-select v-model="year">
+            <el-option :label="t('transcript.keep')" value="keep" />
             <el-option v-for="n in 6" :key="n" :value="n" /></el-select></el-form-item>
         </template>
         <template v-else-if="dialog === 'transfer'">

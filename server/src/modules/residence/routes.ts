@@ -26,7 +26,7 @@ const filter = pageQuery.extend({
 })
 const manage = { preHandler: perm('residence.manage') }
 const view = { preHandler: perm('residence.view', 'residence.manage') }
-const studentSelect = { id: true, name: true, studentNo: true, nationality: true, enrolledAt: true, residence: true } as const
+const studentSelect = { status:true, id: true, name: true, studentNo: true, nationality: true, enrolledAt: true, residence: true } as const
 async function list(me: StaffPrincipal, q: z.infer<typeof filter>, lowExport = false) {
   const now = new Date()
   const campuses = await prisma.campus.findMany({ where: { deletedAt: null }, select: { id: true, timezone: true } })
@@ -55,7 +55,7 @@ async function list(me: StaffPrincipal, q: z.infer<typeof filter>, lowExport = f
         leave: m.reduce((n, r) => n + r.leave, 0), missing: m.reduce((n, r) => n + r.missing, 0)
       } : m[lowExport && q.period === 'previous' ? 1 : 0]!
       rows.push({
-        id: s.id, name: s.name, studentNo: s.studentNo, nationality: s.nationality, status: info?.status, days,
+        id: s.id, name: s.name, studentNo: s.studentNo, suspended: RULES.academicEnabled && s.status === 'SUSPENDED', nationality: s.nationality, status: info?.status, days,
         expiresAt: dateOnly(info?.expiresAt), passportExpiresAt: dateOnly(info?.passportExpiresAt), workPermit: info?.workPermit, ...rates, stats
       })
     }

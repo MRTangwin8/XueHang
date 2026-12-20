@@ -15,6 +15,7 @@ export interface Form {
   fields: CustomField[]
 }
 export interface TypeEntry extends Form {
+  academicAction?: string | null
   id?: number
   campusId: number | null
   sort: number
@@ -65,10 +66,11 @@ export const applications = {
   available: () => api.get<Available[]>(`${root}/portal/types`),
   list: (portal: boolean, q: object) => api.get<Paged<RequestRow> & { todo: number }>(portal ? student : staff, q),
   detail: (portal: boolean, id: number) => api.get<Detail>(`${portal ? student : staff}/${id}`),
-  upload(file: File, resultId?: number) {
+  upload(file: File, resultId?: number, typeId?: number, requestId?: number) {
     const fd = new FormData()
     fd.append('file', file)
-    return api.post<Attachment>(resultId ? `${staff}/${resultId}/upload` : `${root}/portal/upload`, fd)
+    const query = requestId ? `?requestId=${requestId}` : typeId ? `?typeId=${typeId}` : ''
+    return api.post<Attachment>(resultId ? `${staff}/${resultId}/upload` : `${root}/portal/upload${query}`, fd)
   },
   submit: (typeId: number, data: Data) => api.post<{ id: number }>(student, { typeId, ...data }),
   resubmit: (row: Detail, data: Data) => api.post(`${student}/${row.id}/resubmit`, { ...data, ...version(row) }),

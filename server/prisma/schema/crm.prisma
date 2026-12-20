@@ -3,6 +3,7 @@
 // ============================================================
 
 model Channel {
+  applicants Applicant[]
   id        Int        @id @default(autoincrement())
   name      String     @unique
   sort      Int        @default(50)
@@ -13,6 +14,7 @@ model Channel {
 
 /// 合作机构（国内日语学校、中介等），含返点信息
 model Organization {
+  applicants Applicant[]
   id              Int       @id @default(autoincrement())
   campusId        Int?
   campus          Campus?   @relation(fields: [campusId], references: [id])
@@ -58,6 +60,7 @@ model OrgFollowUp {
 
 /// 潜在客户。ownerId 为空 = 公海客户
 model Customer {
+  applicants Applicant[]
   id              Int           @id @default(autoincrement())
   campusId        Int
   campus          Campus        @relation(fields: [campusId], references: [id])

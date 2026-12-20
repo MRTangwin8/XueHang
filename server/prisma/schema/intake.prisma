@@ -1,0 +1,170 @@
+model IntakeTerm {
+  id Int @id @default(autoincrement())
+  campusId Int
+  campus Campus @relation(fields: [campusId], references: [id])
+  name String
+  startsAt DateTime
+  docsDue DateTime
+  submissionDue DateTime
+  capacity Int
+  status String @default("OPEN")
+  applicants Applicant[]
+  @@unique([campusId, name])
+}
+
+/// Calendar dates use UTC midnight. closedFrom records the exact stage to reopen.
+model Applicant {
+  id Int @id @default(autoincrement())
+  termId Int
+  term IntakeTerm @relation(fields: [termId], references: [id])
+  campusId Int
+  campus Campus @relation(fields: [campusId], references: [id])
+  customerId Int?
+  customer Customer? @relation(fields: [customerId], references: [id])
+  organizationId Int?
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  channelId Int?
+  channel Channel? @relation(fields: [channelId], references: [id])
+  ownerId Int
+  owner User @relation(fields: [ownerId], references: [id])
+  studentId Int? @unique
+  student Student? @relation(fields: [studentId], references: [id])
+  reappliedFromId Int?
+  reappliedFrom Applicant? @relation("Reapplication", fields: [reappliedFromId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reapplications Applicant[] @relation("Reapplication")
+  name String
+  nativeName String?
+  gender String?
+  birthday DateTime?
+  nationality String?
+  email String?
+  phone String?
+  language String @default("zh-CN")
+  education String?
+  graduatedSchool String?
+  graduatedAt DateTime?
+  languageSchool String?
+  hours Int?
+  exams String @default("[]")
+  duration String?
+  course String?
+  sponsorName String?
+  relation String?
+  employer String?
+  occupation String?
+  income Float?
+  incomeCurrency String?
+  deposit Float?
+  depositCurrency String?
+  status String @default("APPLIED")
+  closedFrom String?
+  reason String?
+  closedAt DateTime?
+  note String?
+  version Int @default(0)
+  submittedAt DateTime?
+  receipt String?
+  bureau String?
+  coeResult String?
+  issuedAt DateTime?
+  delivery String?
+  expiresAt DateTime?
+  denial String?
+  tuitionAt DateTime?
+  tuition Float?
+  tuitionNote String?
+  sentAt DateTime?
+  tracking String?
+  visaAppliedAt DateTime?
+  visaResult String?
+  visaIssuedAt DateTime?
+  expectedAt DateTime?
+  flight String?
+  airport String?
+  pickup Boolean @default(false)
+  arrivedAt DateTime?
+  createdAt DateTime @default(now())
+  deletedAt DateTime?
+  docs ApplicantDoc[]
+  screenings ApplicantScreening[]
+  events ApplicantEvent[]
+  links IntakeLink[]
+  reminders IntakeReminder[]
+  @@index([termId, status])
+  @@index([campusId, ownerId])
+  @@index([customerId])
+}
+
+model ApplicantDoc {
+  id Int @id @default(autoincrement())
+  applicantId Int
+  applicant Applicant @relation(fields: [applicantId], references: [id])
+  name String
+  category String
+  required Boolean
+  translation Boolean
+  status String @default("MISSING")
+  feedback String?
+  files String @default("[]")
+  confirmedById Int?
+  confirmedAt DateTime?
+  sort Int @default(0)
+  @@index([applicantId, sort])
+}
+
+model IntakeChecklist {
+  id Int @id @default(autoincrement())
+  name String @unique
+  countries String
+  items String
+}
+
+model ApplicantScreening {
+  id Int @id @default(autoincrement())
+  applicantId Int
+  applicant Applicant @relation(fields: [applicantId], references: [id])
+  date DateTime
+  method String
+  examiner String
+  score Float?
+  result String
+  note String?
+  @@index([applicantId])
+}
+
+model ApplicantEvent {
+  id Int @id @default(autoincrement())
+  applicantId Int
+  applicant Applicant @relation(fields: [applicantId], references: [id])
+  action String
+  before String?
+  after String?
+  fields String?
+  actorId Int?
+  reason String?
+  createdAt DateTime @default(now())
+  @@index([applicantId, createdAt])
+}
+
+model IntakeLink {
+  id Int @id @default(autoincrement())
+  applicantId Int
+  applicant Applicant @relation(fields: [applicantId], references: [id])
+  tokenHash String @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdById Int
+  lastUsedAt DateTime?
+  uploadCount Int @default(0)
+  day String @default("")
+  daily Int @default(0)
+  @@index([applicantId])
+}
+
+model IntakeReminder {
+  applicantId Int
+  applicant Applicant @relation(fields: [applicantId], references: [id])
+  kind String
+  keyDate String
+  @@id([applicantId, kind, keyDate])
+}

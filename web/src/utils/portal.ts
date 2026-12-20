@@ -12,6 +12,7 @@ export function portalOn(key: string): boolean {
 /** 路由 meta.rule 指定的业务规则是否开启；规则还没加载时按关闭处理（这类功能默认关闭） */
 export function ruleOn(key?: string): boolean {
   if (!key) return true
+  if (key === 'registrarResidence') return ruleOn('academicEnabled') && ruleOn('residenceEnabled')
   if (key === 'residencePortal') return !!useDict().rules?.residenceEnabled && !!useDict().rules?.residencePortal
   return !!(useDict().rules as Record<string, unknown> | null | undefined)?.[key]
 }

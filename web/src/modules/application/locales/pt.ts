@@ -5,7 +5,7 @@ export default {
       "types": "Tipos de solicitação",
       "portal": "Solicitações"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Pedido de certificado",
       "ENROLLMENT_CERT": "Declaração de matrícula",
       "GRADE_CERT": "Histórico escolar",
       "LEAVE": "Trancamento de matrícula",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Prova de segunda chamada",
       "ADDRESS": "Alteração de endereço"
     },
-    "labels": {
+    "labels": { kind: "Tipo", lang: "Idioma",
       "purpose": "Finalidade",
       "copies": "Número de vias",
       "start": "Data de início",

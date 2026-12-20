@@ -5,7 +5,7 @@ export default {
       "types": "Types de demandes",
       "portal": "Demandes"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Demande d’attestation",
       "ENROLLMENT_CERT": "Certificat de scolarité",
       "GRADE_CERT": "Relevé de notes",
       "LEAVE": "Interruption des études",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Examen de rattrapage",
       "ADDRESS": "Changement d’adresse"
     },
-    "labels": {
+    "labels": { kind: "Type", lang: "Langue",
       "purpose": "Usage prévu",
       "copies": "Nombre d’exemplaires",
       "start": "Date de début",

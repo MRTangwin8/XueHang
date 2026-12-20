@@ -24,16 +24,25 @@ export async function runResidence(now = new Date()) {
   for (const { id: campusId, timezone: tz } of campuses) {
     const staff = users.filter(u => u.campusId === campusId || u.manageCampuses.some(c => c.campusId === campusId) || u.roles.some(r => r.role.dataScope === 'ALL' || r.role.permissions.some(p => p.code === '*')))
     const managers = staff.filter(u => u.roles.some(r => r.role.permissions.some(p => ['*', 'residence.manage'].includes(p.code))))
+    if (RULES.academicEnabled && managers.length) {
+      const today = fmtZoned(now,'YYYY-MM-DD',tz)
+      const { plus } = await import('../registrar/status')
+      const due = await prisma.immigrationFiling.findMany({where:{student:{campusId,deletedAt:null},cancelled:false,filedOn:null,dueOn:{in:[today,plus(today,3)]}},include:{student:{select:{studentNo:true}}}})
+      for (const f of due) await prisma.$transaction(async tx => {
+        if (!(await tx.immigrationFiling.updateMany({where:{id:f.id,cancelled:false,filedOn:null,OR:[{notifiedOn:null},{notifiedOn:{not:today}}]},data:{notifiedOn:today}})).count) return
+        for (const u of managers) await tx.notification.create({data:{userId:u.id,title:'入管届出',content:f.student.studentNo+' · '+f.dueOn,link:'/academic/filings'}})
+      })
+    }
     // 只对已经结束的自然月建案；没有课程的月份打断连续性。
     const month = offsetMonth(fmtZoned(now, 'YYYY-MM', tz), -1)
     const students = await prisma.student.findMany({
       where: { ...active, campusId }, select: {
-        id: true, name: true, studentNo: true, email: true, enrolledAt: true, mainTeacherId: true,
+        status: true, id: true, name: true, studentNo: true, email: true, enrolledAt: true, mainTeacherId: true,
         residenceCases: { where: { month }, select: { id: true } },
         residence: { select: { expiresAt: true, passportExpiresAt: true, reminders: { select: { kind: true, expiresAt: true, threshold: true } } } },
       }
     })
-    const stats = await attendance(students.filter(s => !s.residenceCases.length), tz, month, RULES.residenceLowMonths, now)
+    const stats = await attendance(students.filter(s => !s.residenceCases.length && (!RULES.academicEnabled || s.status === 'ENROLLED')), tz, month, RULES.residenceLowMonths, now)
     for (const s of students) {
       if (!RULES.residenceEnabled) return
       const studentId = s.id

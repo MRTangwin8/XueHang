@@ -1,3 +1,4 @@
+import { RULES } from './dict'
 import Fastify, { type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
@@ -11,7 +12,8 @@ import authPlugin, { authorizeFileRequest, filePrincipal } from './plugins/auth'
 import { canReadFile, HW_URL } from './modules/homework/service'
 import { canReadCourseFile, COURSE_URL } from './modules/course/service'
 import { APP_URL, canReadApplicationFile } from './modules/application/files'
-import { AppError } from './lib/errors'
+import { canRead as canReadIntake } from './modules/intake/files'
+import { AppError, notFound } from './lib/errors'
 import { UPLOAD_ROOT } from './lib/upload'
 import { loadSettings } from './lib/rules'
 import { VERSION_INFO } from './lib/version'
@@ -74,7 +76,10 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff')
     reply.header('X-Frame-Options', 'DENY')
-    const briefing = _req.url.split('?')[0] === '/guardian/view'
+    const pathname = _req.url.split('?')[0]
+    const noStore = /^\/(?:api\/registrar\/)?verify\/?$/.test(pathname) || /^\/intake\/upload\/?$/.test(pathname) || pathname.startsWith('/api/intake-public/')
+    if (noStore) reply.header('Cache-Control', 'no-store')
+    const briefing = noStore || /^\/guardian\/view\/?$/.test(pathname)
     reply.header('Referrer-Policy', briefing ? 'no-referrer' : 'same-origin')
     if (briefing) reply.header('X-Robots-Tag', 'noindex, nofollow')
     reply.header('Cross-Origin-Resource-Policy', 'same-origin')
@@ -82,6 +87,7 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
 
   // 上传文件需登录后才能访问（Cookie 或 Bearer），防止文件地址外泄后被任意下载
   app.addHook('onRequest', async (req, reply) => {
+    if (/^\/verify\/?$/.test(req.url.split('?')[0]) && !RULES.academicEnabled) return reply.code(404).send()
     if (!req.url.startsWith('/uploads/')) return
     // 站点 Logo 目录公开（登录页需要显示）；路径中含 .. 或编码字符的一律走鉴权
     if (/^\/uploads\/public\/[0-9a-f]{32}\.(png|jpe?g|webp)$/.test(req.url)) return
@@ -97,6 +103,12 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
     }
     // 第一级目录名去掉 Windows 会忽略的结尾点 / 空格和 :流名 后再比较（hw. 、hw::$DATA 都指向 hw）
     const top = (norm.split('/')[2] ?? '').split(':')[0]!.replace(/[. ]+$/, '')
+    if (top === 'intake') {
+      reply.header('Cache-Control', 'private, no-store')
+      const p = await filePrincipal(app, req)
+      if (!p || !await canReadIntake(p, raw)) return reply.status(404).send({ code: 'NOT_FOUND', message: '文件不存在' })
+      return
+    }
     if (top === 'hw') {
       const p = await filePrincipal(app, req)
       if (!p) return reply.status(401).send({ code: 'UNAUTHORIZED', message: '请先登录' })
@@ -132,6 +144,10 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
       }
       return item
     }) : value
+    if (req.routeOptions.url === '/api/registrar/verify' && (err as { statusCode?: number }).statusCode !== 429) {
+      const missing = notFound()
+      return reply.status(404).send({ code: missing.code, message: message(missing.message) })
+    }
     if (err instanceof AppError) {
       return reply.status(err.statusCode).send({ code: err.code, message: message(err.message), details: details(err.details) })
     }

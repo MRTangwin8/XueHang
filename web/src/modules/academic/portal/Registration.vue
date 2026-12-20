@@ -40,14 +40,14 @@ async function drop(row: Choice) {
         <TermSelect v-model="termId" :terms="terms" />
         <el-button icon="Refresh" :aria-label="t('common.refresh')" @click="load" />
         <span class="spacer" />
-        <router-link v-if="term" :to="{ path: '/portal/academic/syllabus', query: { termId } }">
+        <router-link v-if="term && data?.student.status==='ENROLLED'" :to="{ path: '/portal/academic/syllabus', query: { termId } }">
           <el-button type="primary" icon="Reading">{{ t('academic.syllabus') }} · {{ t('academic.reg.apply') }}</el-button>
         </router-link>
       </div>
       <el-empty v-if="!term" :description="t('academic.noTerm')" />
       <template v-else-if="data">
         <PhaseInfo :term="term" :phase="data.phase" />
-        <ChoiceList :data="data" :can-drop="data.phase !== 'CLOSED'" @drop="drop" />
+        <ChoiceList :data="data" :can-drop="data.student.status==='ENROLLED' && data.phase !== 'CLOSED'" @drop="drop" />
       </template>
     </div>
     <Timetable v-if="term && data" portal preview />

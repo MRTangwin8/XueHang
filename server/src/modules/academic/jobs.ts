@@ -1,3 +1,4 @@
+import { runChanges } from '../registrar/status'
 import type { FastifyInstance } from 'fastify'
 import { RULES } from '../../dict'
 import { prisma } from '../../lib/prisma'
@@ -63,6 +64,9 @@ export async function notifyLectures(now = new Date()) {
 }
 
 export default function (app: FastifyInstance) {
+  const tick = () => runChanges().catch(err => app.log.error(err))
+  void tick()
+  const changes = setInterval(tick, interval).unref()
   const timer = setInterval(() => notifyLectures().catch(err => app.log.error(err, '讲义通知发送失败')), interval).unref()
-  app.addHook('onClose', async () => { clearInterval(timer) })
+  app.addHook('onClose', async () => { clearInterval(timer); clearInterval(changes) })
 }

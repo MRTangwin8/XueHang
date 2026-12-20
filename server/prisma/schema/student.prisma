@@ -3,6 +3,17 @@
 // ============================================================
 
 model Student {
+  statusChanges StudentStatusChange[]
+  certificates CertificateIssue[]
+  diplomaNumbers DiplomaNumber[]
+  reviewItems PromotionReviewItem[]
+  excuses ExcusedAbsence[]
+  eligibility ExamEligibility[]
+  filings ImmigrationFiling[]
+  registrarVersion Int @default(0)
+  graduatedOn String?
+  diplomaNo String?
+  applicant Applicant?
   nationality String?
   residence ResidenceInfo?
   residenceCases ResidenceCase[]

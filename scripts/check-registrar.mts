@@ -1,0 +1,271 @@
+/** 项目根目录：node --import tsx scripts/check-registrar.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+
+const server = resolve(import.meta.dirname, '../server')
+const require = createRequire(join(server, 'package.json'))
+assert.match(readFileSync(join(server, 'prisma/schema/base.prisma'), 'utf8'), /provider\s*=\s*"sqlite"/, '请在 SQLite 工作副本运行')
+const dir = mkdtempSync(join(tmpdir(), 'xh-registrar-'))
+delete process.env.CERT_SECRET
+const file = join(dir, 'test.db')
+Object.assign(process.env, {
+  DATA_DIR: dir, DATABASE_URL: 'file:' + file.replaceAll('\\', '/'), JWT_SECRET: randomUUID(),
+  WEB_DIST: join(dir, 'no-web'), PRISMA_HIDE_UPDATE_MESSAGE: '1',
+})
+const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'diff', '--from-empty', '--to-schema', 'prisma/schema', '--script'], {
+  cwd: server, encoding: 'utf8', windowsHide: true,
+})
+const sqlite = new (require('better-sqlite3'))(file)
+try { sqlite.exec(sql) } finally { sqlite.close() }
+const { buildApp } = await import('../server/src/app.ts')
+const { prisma: db } = await import('../server/src/lib/prisma.ts')
+const { signToken } = await import('../server/src/plugins/auth.ts')
+const { RULES } = await import('../server/src/dict.ts')
+const { day,plus,runChanges } = await import('../server/src/modules/registrar/status.ts')
+const app = await buildApp({ jobs: false })
+let checks = 0
+async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
+  const res = await app.inject({ method, url: '/api/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
+  assert.equal(res.statusCode, expected, `${method} ${path}: ${res.statusCode} ${res.body.slice(0, 350)}`)
+  checks++
+  return res.json()
+}
+async function staff(name: string, campusId: number, perms: string[], readOnly = false) {
+  const role = await db.role.create({ data: { name, dataScope: 'CAMPUS', readOnly, permissions: { create: perms.map(code => ({ code })) } } })
+  const u = await db.user.create({ data: { name, staffNo: name, campusId, passwordHash: randomUUID(), roles: { create: { roleId: role.id } } } })
+  return { id: u.id, token: signToken(app, 'staff', u.id, u.passwordHash) }
+}
+try {
+  const { id: campusId } = await db.campus.create({ data: { name: 'East', code: 'E', timezone: 'Asia/Shanghai' } })
+  const west = await db.campus.create({ data: { name: 'West', code: 'W' } })
+  await app.ready()
+  const manager=await staff('Office',campusId,['*']), outside=await staff('Outside',west.id,['academic.grade'])
+  const teacher=await staff('Teacher',campusId,['gradebook.own'])
+  const now=new Date(),today=day(now,'Asia/Shanghai'),at=(n:number)=>new Date(plus(today,n)+'T04:00:00Z')
+  const program=await db.program.create({data:{name:'Engineering',campusId,code:'ENG',requirements:JSON.stringify({totalCredits:2,byCategory:[]}),promotionRules:JSON.stringify([{year:4,minCredits:2}])}})
+  const programId=program.id
+  const password=randomUUID(), portalPasswordHash=await (await import('../server/src/lib/password.ts')).hashPassword(password)
+  async function learner(name:string,year=4){
+    const s=await db.student.create({data:{name,studentNo:name,portalPasswordHash,campusId,programId,academicYear:year,birthday:new Date('2001-05-06'),enrolledAt:at(-1100),email:'private@example.org'}})
+    return {...s,token:signToken(app,'student',s.id,portalPasswordHash)}
+  }
+  const a=await learner('Zhao Wei'),studentId=a.id,b=await learner('B',2)
+  const login=(status:number)=>request('','POST','auth/student-login',{studentNo:a.studentNo,password},status)
+  await login(200)
+  const term=await db.academicTerm.create({data:{name:'Spring',campusId,status:'ACTIVE',startDate:at(-60),endDate:at(30),regStart:at(-20),regEnd:at(15)}}),termId=term.id
+  async function section(name:string,termId=term.id){
+    const {id:courseId}=await db.academicCourse.create({data:{name,code:name,credits:2,category:'必修',campusId}})
+    const {id:classGroupId}=await db.classGroup.create({data:{name,campusId,teacherId:teacher.id}})
+    const s=await db.academicSection.create({data:{termId,courseId,classGroupId,seatsTaken:1,capacity:1}})
+    await db.courseRegistration.create({data:{studentId,sectionId:s.id,termId,status:'CONFIRMED'}})
+    await db.classGroupStudent.create({data:{studentId,classGroupId,joinedAt:at(-40)}})
+    return s
+  }
+  async function lesson(classGroupId:number,n:number,status?:string){
+    const startAt=at(n)
+    return db.session.create({data:{campusId,classGroupId,kind:'CLASS',title:'Test',startAt,endAt:new Date(+startAt+3600000),...(status&&{attendances:{create:{studentId,status}}})}})
+  }
+  const get=(path:string,token=manager.token,expected=200)=>request(token,'GET','registrar/'+path,undefined,expected)
+  const post=(path:string,data:object,expected=200,token=manager.token)=>request(token,'POST','registrar/'+path,data,expected)
+  const current=()=>db.student.findUniqueOrThrow({where:{id:studentId}})
+  const {runResidence}=await import('../server/src/modules/residence/jobs.ts')
+  const {saveSmtp}=await import('../server/src/lib/mail.ts')
+  RULES.academicEnabled=false
+  await get('changes',manager.token,403)
+  await post('verify',{},404,'')
+  RULES.academicEnabled=true;RULES.residenceEnabled=true
+  const fy=Number(today.slice(0,4))-Number(today.slice(5,7)<'04')
+  assert.equal(await db.registrarSequence.count(),0)
+  const initial=await Promise.all([a,b].map(s=>post('certificates',{studentId:s.id,type:'ENROLLMENT',lang:'ja'})))
+  assert.deepEqual(initial.map(r=>r.serial).sort(),[`C${fy}-00001`,`C${fy}-00002`])
+  assert.match((await db.setting.findUniqueOrThrow({where:{key:'registrar.certificate.secret.v1'}})).value,/^[a-f0-9]{64}$/)
+  const {transaction}=await import('../server/src/modules/academic/registration.ts')
+  let calls=0
+  await transaction(async tx=>{
+    await tx.setting.create({data:{key:'test.rollback',value:'ok'}})
+    if (++calls===1) await tx.setting.create({data:{key:'test.rollback',value:'duplicate'}})
+  })
+  assert.equal(calls,2)
+  await get('students/'+studentId,outside.token,403)
+  await request(manager.token,'POST',`students/${studentId}/status`,{status:'LEFT'},403)
+  await request(manager.token,'PUT',`students/${studentId}`,{status:'LEFT'},403)
+  await request(manager.token,'POST','academic-grades/assign',{studentIds:[studentId],academicYear:7},400)
+  const past=await section('PAST'),future=await section('FUTURE'),kept=await section('KEEP')
+  const next=await db.academicTerm.create({data:{name:'Next',campusId,status:'ACTIVE',startDate:at(40),endDate:at(100),regStart:at(-5),regEnd:at(10)}})
+  const empty=await section('NO_SESSIONS',next.id)
+  await db.courseRegistration.create({data:{studentId:b.id,sectionId:empty.id,termId:next.id,status:'WAITLIST',rank:1}})
+  await lesson(past.classGroupId,-1,'ABSENT');await lesson(future.classGroupId,5);await lesson(kept.classGroupId,6)
+  const cancelled=await lesson(future.classGroupId,-2)
+  await db.session.update({where:{id:cancelled.id},data:{status:'CANCELLED'}})
+  await db.courseRegistration.create({data:{studentId:b.id,sectionId:future.id,termId,status:'WAITLIST',rank:1}})
+  for(const s of [future,kept])await db.courseGrade.create({data:{studentId,termId,sectionId:s.id,courseId:s.courseId,credits:2,status:s===future?'DRAFT':'SUBMITTED'}})
+  const change=(type:string,effectiveOn=today,extra={})=>post('changes',{studentId,type,effectiveOn,...extra})
+  const confirm=(c:any,extra={},expected=200)=>post('changes/'+c.id,{action:'confirm',version:c.version,cancelReason:null,...extra},expected)
+  const cancel=(c:any,expected=200)=>post('changes/'+c.id,{action:'cancel',version:c.version,cancelReason:'correction'},expected)
+  await post('changes',{studentId,type:'LEAVE',effectiveOn:today},400)
+  const other=await learner('C',2)
+  const held=await learner('Held',2),failed=await learner('Failed',2)
+  const promotion=await post('reviews',{termId,programId,year:2,type:'PROMOTION'})
+  const batch='reviews/'+promotion.id
+  const decisions=[b,other].map(s=>({studentId:s.id,decision:'PASS'}))
+  await post(batch,{action:'lock',decisions:[...decisions,{studentId:failed.id,decision:'FAIL'}]})
+  await db.student.update({where:{id:held.id},data:{programId:null}})
+  const repeat=await post('changes',{studentId:other.id,type:'REPEAT',effectiveOn:today})
+  await post(batch,{action:'execute'},409)
+  assert.equal((await get(batch)).status,'LOCKED')
+  assert.equal((await db.student.findUniqueOrThrow({where:{id:b.id}})).academicYear,2)
+  await cancel(repeat)
+  await post(batch,{action:'execute'})
+  assert.equal(await db.promotionReviewItem.count({where:{reviewId:promotion.id,appliedVersion:{not:null}}}),2)
+  await post('certificates',{studentId:failed.id,type:'ENROLLMENT',lang:'ja'})
+  await post('changes',{studentId:held.id,type:'REPEAT',effectiveOn:today})
+  await cancel(await post('changes',{studentId:b.id,type:'REPEAT',effectiveOn:today}))
+  await post(batch,{action:'undo',reason:'reconsider'})
+  assert.equal((await db.student.findUniqueOrThrow({where:{id:b.id}})).academicYear,2)
+  await post(batch,{action:'execute'})
+  await post('changes',{studentId:other.id,type:'REPEAT',effectiveOn:today})
+  await post(batch,{action:'undo',reason:'late'},409)
+  const long=await change('LEAVE',today,{endOn:plus(today,1100)})
+  await confirm(long,{},400);await cancel(long)
+  const type=await db.applicationType.findFirstOrThrow({where:{preset:'LEAVE'}})
+  await db.applicationType.update({where:{id:type.id},data:{active:true,academicAction:'LEAVE'}})
+  const application=await request(a.token,'POST','application/portal/requests',{typeId:type.id,data:{start:plus(today,1),end:plus(today,14),reason:'health'}})
+  await request(manager.token,'POST',`application/requests/${application.id}/review`,{step:2,version:1,action:'APPROVE'})
+  const leave=await db.studentStatusChange.findUniqueOrThrow({where:{applicationId:application.id}})
+  assert.equal(leave.status,'DRAFT');assert.equal((await current()).status,'ENROLLED')
+  const pending=await confirm(leave);assert.equal(pending.status,'CONFIRMED')
+  assert.equal(await runChanges(now),0)
+  assert.equal((await Promise.all([runChanges(at(1)),runChanges(at(1))])).reduce((x,y)=>x+y),1)
+  assert.equal((await current()).status,'SUSPENDED')
+  assert.equal(await db.courseGrade.count({where:{sectionId:future.id}}),0)
+  assert.equal(await db.courseRegistration.count({where:{sectionId:empty.id,studentId:b.id,status:'CONFIRMED'}}),1)
+  assert.equal(await db.courseRegistration.count({where:{sectionId:empty.id,studentId,status:'DROPPED'}}),1)
+  assert.equal(await db.courseRegistration.count({where:{studentId:b.id,status:'CONFIRMED',sectionId:future.id}}),1)
+  assert.equal(await db.courseRegistration.count({where:{studentId,status:'CONFIRMED'}}),2)
+  await request(a.token,'POST','academic/portal/registration/'+future.id,{},403)
+  await runResidence(now);assert.equal(await db.residenceCase.count({where:{studentId}}),0)
+  await cancel({...pending,version:pending.version+1});assert.equal((await current()).status,'ENROLLED')
+  assert.equal(await db.courseRegistration.count({where:{studentId,status:'CONFIRMED'}}),2)
+  await db.residenceInfo.create({data:{studentId,status:'留学'}})
+  await db.guardianContact.create({data:{studentId,slot:1,name:'G',relation:'OTHER',email:'g@example.org',language:'ja',createdById:manager.id,links:{create:{tokenHash:randomUUID(),expiresAt:at(20)}}}})
+  const left=await confirm(await change('WITHDRAW'))
+  await request(a.token,'GET','auth/me',undefined,401)
+  await login(401)
+  assert.equal(await db.guardianLink.count({where:{revokedAt:null}}),0)
+  const filing=(await get('filings'))[0];assert.equal(filing.dueOn,plus(today,14))
+  for(const n of [11,11,14])await runResidence(at(n))
+  assert.equal(await db.notification.count({where:{userId:manager.id,title:'入管届出'}}),2)
+  await post('filings/'+filing.id,{filedOn:today,note:'done'});await cancel(left)
+  const xlsx=await app.inject({url:'/api/registrar/register.xlsx',headers:{authorization:'Bearer '+manager.token}})
+  assert.equal(xlsx.rawPayload.subarray(0,2).toString(),'PK')
+  const cert={studentId,type:'EXPECTED',lang:'en',expectedOn:plus(today,40)}
+  await db.program.update({where:{id:programId},data:{requirements:JSON.stringify({totalCredits:20,byCategory:[]})}})
+  await post('certificates',cert,400)
+  const special=await post('certificates',{...cert,exception:'approved'})
+  assert.equal(special.url,null)
+  const required=(id:number)=>JSON.stringify([{year:1,minCredits:0,requiredCourseIds:[id]}])
+  await db.program.update({where:{id:programId},data:{requirements:program.requirements,promotionRules:required(future.courseId)}})
+  await post('certificates',cert,400)
+  await db.program.update({where:{id:programId},data:{promotionRules:required(kept.courseId),minAttendance:80}})
+  await post('certificates',cert,400)
+  await post('certificates',{...cert,exception:'attendance waiver'})
+  await db.program.update({where:{id:programId},data:{minAttendance:null}})
+  await post('certificates',cert)
+  const unrelated=await request(a.token,'POST','application/portal/requests',{typeId:type.id,data:{start:today,end:plus(today,3),reason:'health'}})
+  const grade=await db.courseGrade.create({data:{studentId,termId,sectionId:past.id,courseId:past.courseId,status:'CONFIRMED',credits:2,passed:true,gp:3,letter:'優'}})
+  const graduateOn=(now.getUTCFullYear()-1)+'-03-20'
+  const r=await post('reviews',{termId,programId,year:4,type:'GRADUATION',graduateOn}),path='reviews/'+r.id
+  const item=(await get(path)).items[0]
+  assert.equal(item.snapshot.earned,(await request(a.token,'GET','academic-grades/portal/grades')).earned)
+  await post(path,{action:'decide',decisions:[{studentId,decision:'PASS'}]});await post(path,{action:'lock'})
+  await post(path,{action:'refresh'},409)
+  await db.courseGrade.update({where:{id:grade.id},data:{credits:4}})
+  assert.equal((await get(path)).items[0].snapshot.earned,2)
+  await post(path,{action:'execute'})
+  const first=(await current()).diplomaNo!
+  assert.equal(first,`${now.getUTCFullYear()-2}-ENG-0001`)
+  const editCode=()=>request(manager.token,'PUT','academic-grades/programs/'+programId,{campusId,name:program.name,code:'NEW',requirements:JSON.parse(program.requirements!)},409)
+  assert.match((await editCode()).message,/已分配毕业编号/)
+  await post(path,{action:'undo',reason:'vote'})
+  await editCode()
+  assert.equal(await db.diplomaNumber.count({where:{serial:first,status:'VOID'}}),1)
+  await post(path,{action:'execute'});assert.notEqual((await current()).diplomaNo,first)
+  for(const path of ['academic/portal/registration/1','homework/portal/1/submit','quiz/portal/papers/1/start'])await request(a.token,'POST',path,{},403)
+  await login(200)
+  RULES.graduatePortal=false
+  await request(a.token,'GET','auth/me',undefined,401)
+  await login(401)
+  RULES.graduatePortal=true
+  const notice=await db.notification.create({data:{studentId,title:'Reminder'}})
+  await request(a.token,'POST',`common/notifications/${notice.id}/read`,{})
+  assert.ok((await db.notification.findUniqueOrThrow({where:{id:notice.id}})).readAt)
+  await request(a.token,'POST','common/notifications/read-all',{})
+  await request(a.token,'POST',`application/portal/requests/${unrelated.id}/cancel`,{step:2,version:1},404)
+  await request(a.token,'POST',`application/portal/upload?typeId=${type.id}`,{},404)
+  await saveSmtp({enabled:false,host:'',port:587,secure:false,user:'',fromName:'',fromAddress:'',notifyByEmail:false,siteUrl:'https://example.org'})
+  await (await import('../server/src/modules/application/presets.ts')).ensureCertificate()
+  const preset=await db.applicationType.findFirstOrThrow({where:{preset:'CERTIFICATE'}})
+  assert.equal(preset.active,false)
+  await db.applicationType.update({where:{id:preset.id},data:{active:true,needFile:true}})
+  const boundary=randomUUID()
+  const upload=await app.inject({method:'POST',url:`/api/application/portal/upload?typeId=${preset.id}`,
+    headers:{authorization:'Bearer '+a.token,'content-type':`multipart/form-data; boundary=${boundary}`},
+    payload:`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\r\n--${boundary}--\r\n`})
+  assert.equal(upload.statusCode,200,upload.body);checks++
+  const fileData=upload.json()
+  const withdrawn=await request(a.token,'POST','application/portal/requests',{typeId:preset.id,files:[fileData],data:{kind:'GRADUATION',lang:'en',copies:1,purpose:'employment'}})
+  await request(a.token,'POST',`application/portal/requests/${withdrawn.id}/cancel`,{step:2,version:1})
+  assert.equal((await db.application.findUniqueOrThrow({where:{id:withdrawn.id}})).status,'CANCELLED')
+  assert.match(fileData.url,/^\/uploads\/app\/\d{6}\/[a-f0-9]{32}\.pdf$/)
+  const pdf=join(dir,fileData.url)
+  unlinkSync(pdf);rmdirSync(dirname(pdf));rmdirSync(join(dir,'uploads','app'))
+  await db.applicationType.update({where:{id:preset.id},data:{needFile:false}})
+  const req=await request(a.token,'POST','application/portal/requests',{typeId:preset.id,data:{kind:'GRADUATION',lang:'en',copies:1,purpose:'employment'}})
+  await request(manager.token,'POST','application/requests/'+req.id+'/review',{step:2,version:1,action:'APPROVE'})
+  assert.equal((await get('requests'))[0].id,req.id)
+  await post('certificates',{studentId,type:'GRADUATION',lang:'en',applicationId:req.id})
+  assert.equal((await db.application.findUniqueOrThrow({where:{id:req.id}})).status,'DONE')
+  const issued=await Promise.all([1,2].map(()=>post('certificates',{studentId,type:'GRADUATION',lang:'en'})))
+  assert.notEqual(issued[0].serial,issued[1].serial)
+  await post(path,{action:'undo',reason:'too late'},409)
+  const row=issued[0],token=row.url.split('#c=')[1]
+  const stored=await db.certificateIssue.findUniqueOrThrow({where:{id:row.id}})
+  assert.match(stored.salt,/^db1:/)
+  process.env.JWT_SECRET=randomUUID()
+  process.env.CERT_SECRET=randomUUID()
+  const reloaded=await import('../server/src/modules/registrar/certificates.ts?restart='+randomUUID())
+  assert.notEqual(reloaded.printable,(await import('../server/src/modules/registrar/certificates.ts')).printable)
+  assert.equal((await reloaded.printable(stored)).url,row.url)
+  const envIssue=await post('certificates',{studentId,type:'GRADUATION',lang:'en'})
+  assert.match((await db.certificateIssue.findUniqueOrThrow({where:{id:envIssue.id}})).salt,/^env1:/)
+  delete process.env.CERT_SECRET
+  await get('certificates/'+envIssue.id,manager.token,409)
+  assert.equal((await get('portal/certificates/'+row.id,a.token)).url,row.url)
+  assert.ok(!JSON.stringify(stored).includes(token));assert.doesNotMatch(stored.snapshot,/email|phone|grade[s"]|gpa|residence|private@/i)
+  const verify=await app.inject({method:'POST',url:'/api/registrar/verify',payload:{token}})
+  assert.equal(verify.headers['cache-control'],'no-store');assert.equal(verify.headers['referrer-policy'],'no-referrer');assert.match(String(verify.headers['x-robots-tag']),/noindex/)
+  assert.equal(verify.json().name,'Z*** W**');assert.equal(verify.json().valid,true);assert.ok(!verify.body.includes('birthday'))
+  await get('portal/certificates/'+row.id,b.token,404);await get('portal/certificates/'+row.id,a.token)
+  await post(`certificates/${row.id}/void`,{reason:'error'})
+  assert.equal((await post('verify',{token},200,'')).valid,false)
+  await get('portal/certificates/'+row.id,a.token,404)
+  const replacement=await post('certificates',{studentId,type:'GRADUATION',lang:'en',replacesId:row.id})
+  assert.notEqual(replacement.serial,row.serial)
+  assert.equal((await db.certificateIssue.findUniqueOrThrow({where:{id:replacement.id}})).replacesId,row.id)
+  const changed=await request(a.token,'POST','auth/change-password',{oldPassword:password,newPassword:'Aa9'+randomUUID()})
+  await request(changed.token,'GET','auth/me')
+  for(let i=0;i<30;i++)await post('verify',{token:i?randomUUID():''},404,'')
+  await post('verify',{},429,'')
+  console.log('PASS registrar',checks)
+} finally {
+  await app.close()
+  await db.$disconnect()
+  unlinkSync(file)
+  rmdirSync(join(dir, 'uploads'))
+  rmdirSync(dir)
+}

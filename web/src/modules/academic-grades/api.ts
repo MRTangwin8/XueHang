@@ -11,6 +11,7 @@ export interface Section {
   course: Label & { code: string; credits: number }; canTeach: boolean; canReview: boolean
 }
 export interface Grade {
+  mark?: string | null
   id: number; credits: number; letter: string | null; score: number | null; gp: number | null; passed: boolean; countsInGpa: boolean
 }
 export interface Student extends Label { studentNo: string; campusId: number; programId: number | null; academicYear: number | null }
@@ -20,6 +21,8 @@ export interface Row {
 }
 export interface Roster { section: Section; rows: Row[]; scale: Step[] }
 export interface Program extends Label {
+  code?: string | null; durationYears?: number; maxYears?: number | null; leaveYears?: number; countLeave?: boolean; minAttendance?: number | null
+  promotionRules: {year:number;minCredits:number;requiredCourseIds?:number[]}[]
   nameEn: string | null; campusId: number | null; active: boolean
   requirements: { totalCredits: number; byCategory: { category: string; minCredits: number }[] }
 }
@@ -53,7 +56,7 @@ export const grades = {
   roster: (id: number) => api.get<Roster>(base + 'sections/' + id),
   action: (id: number, action: Action, body: { reason?: string; gradeIds?: number[] }) =>
     api.post<{ count: number }>(`${base}sections/${id}/${action}`, body),
-  edit: (id: number, body: { score?: number; letter?: string; reason?: string }) => api.put(base + 'grades/' + id, body),
+  edit: (id: number, body: { mark?:string; score?: number; letter?: string; reason?: string }) => api.put(base + 'grades/' + id, body),
   settings: () => api.get<Settings>(base + 'settings'),
   saveSettings: (body: Pick<Settings, 'scale' | 'includeFailed' | 'retake'>) => api.put(base + 'settings', body),
   options: () => api.get<Options>(base + 'options'),

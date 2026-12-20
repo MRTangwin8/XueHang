@@ -27,15 +27,15 @@ export const settingsSchema = z.object({
 export const grading = (tx: Tx) => setting<z.infer<typeof settingsSchema>>(tx, settingsKey,
   { scale: presets.japanese, includeFailed: true, retake: 'latest' })
 
-export const markBody = z.object({ score: z.number().min(0).max(100).nullish(), letter: z.string().trim().min(1).max(4).nullish(),
-  reason: reason.optional() }).refine(b => (b.score != null) !== (b.letter != null), '请填写分数或选择等级，二选一')
+export const markBody = z.object({ mark: z.enum(['W','INC']).optional(), score: z.number().min(0).max(100).nullish(), letter: z.string().trim().min(1).max(4).nullish(),
+  reason: reason.optional() }).refine(b => [b.mark,b.score,b.letter].filter(x => x != null).length === 1, '请填写分数或选择等级，二选一')
 export const reviewBody = z.object({ gradeIds: z.array(zId).min(1).max(500).optional(), reason: reason.optional() })
 
 export function mark(scale: ScaleStep[], score: number | null, manual?: string | null) {
   const letter = manual ?? letterFor(score, scale)
   const step = scale.find(s => s.letter === letter)
   if (letter && !step) throw badRequest('请选择当前刻度中的等级')
-  return { score, letter, gp: step?.gp ?? null, passed: !!step?.pass, countsInGpa: step?.gp != null }
+  return { mark:null, score, letter, gp: step?.gp ?? null, passed: !!step?.pass, countsInGpa: step?.gp != null }
 }
 
 export async function sections(tx: Tx, me: StaffPrincipal, id?: number, pending = false) {
@@ -78,6 +78,10 @@ export async function change(tx: Tx, me: StaffPrincipal, grade: CourseGrade, act
   return updated
 }
 
+const ungraded = (mark:string) => ({ mark, score:null, letter:null, passed:false, countsInGpa:false, gp:null })
+async function ineligible(tx: Tx, sectionId:number, studentId:number) {
+  return !!await tx.examEligibility.count({where:{sectionId,studentId,eligible:false,section:{examLockedAt:{not:null}}}})
+}
 export async function generate(tx: Tx, me: StaffPrincipal, id: number) {
   const { section, rows, scale } = await roster(tx, me, id)
   if (!section.canTeach) throw forbidden()
@@ -85,8 +89,10 @@ export async function generate(tx: Tx, me: StaffPrincipal, id: number) {
   const totals = new Map(book.rows.map(r => [r.studentId, r.total]))
   let count = 0
   for (const { student, grade } of rows) {
-    if (grade && grade.status !== 'DRAFT') continue
-    const values = { ...mark(scale, totals.get(student.id) ?? null), credits: section.course.credits }
+    if (grade && (grade.status !== 'DRAFT' || grade.mark === 'W' || await tx.courseGradeAttempt.count({where:{gradeId:grade.id}}))) continue
+    const blocked = await ineligible(tx,id,student.id)
+    if (!blocked && grade?.mark === 'INC') continue
+    const values = { ...(blocked ? ungraded('NE') : mark(scale, totals.get(student.id) ?? null)), credits: section.course.credits }
     if (grade) await change(tx, me, grade, 'UPDATE', values)
     else {
       const created = await tx.courseGrade.create({ data: { studentId: student.id, termId: section.term.id,
@@ -108,7 +114,15 @@ export async function edit(tx: Tx, me: StaffPrincipal, id: number, body: z.infer
   if (!(confirmed ? section.canReview : section.canTeach)) throw forbidden()
   if (grade.status === 'SUBMITTED') throw conflict('已提交的成绩须先退回才能修改')
   if (confirmed && !body.reason) throw badRequest('修改已确认的成绩必须填写理由')
-  return change(tx, me, grade, 'UPDATE', mark(scale, body.score ?? null, body.letter), body.reason)
+  if (await ineligible(tx,target.sectionId,grade.studentId) && body.mark !== 'W') throw forbidden()
+  const last = await tx.courseGradeAttempt.findFirst({where:{gradeId:id,type:{not:'ORIGINAL'}},orderBy:{id:'desc'}})
+  if (last && !body.mark && body.score == null) throw badRequest('参数错误')
+  const score = last?.type === 'RESIT' && body.score != null ? Math.min(body.score,scale.filter(s => s.pass).at(-1)!.min) : body.score ?? null
+  const values = body.mark ? ungraded(body.mark) : mark(scale,score,body.letter)
+  if (last) await tx.courseGradeAttempt.update({where:{id:last.id},data:{
+    rawScore:body.score ?? null,score:values.score,letter:values.letter,mark:values.mark,byUserId:me.id,createdAt:new Date(),
+  }})
+  return change(tx,me,grade,'UPDATE',values,body.reason)
 }
 
 export async function transition(tx: Tx, me: StaffPrincipal, id: number, action: 'submit' | 'confirm' | 'return',
@@ -126,8 +140,14 @@ export async function transition(tx: Tx, me: StaffPrincipal, id: number, action:
       await change(tx, me, g, 'REOPEN', { status: 'DRAFT', submittedAt: null, submittedById: null, note: body.reason }, body.reason)
       continue
     }
-    if (!g.letter) throw badRequest('请先补齐所有学员的分数或等级')
-    const values = mark(scale, g.score, g.score == null ? g.letter : null)
+    if (g.mark !== 'W' && (g.mark === 'NE') !== await ineligible(tx,id,g.studentId)) throw conflict('记录已变化，请刷新后重试')
+    if (!g.letter && !g.mark) throw badRequest('请先补齐所有学员的分数或等级')
+    if (!g.mark && g.score!=null) {
+      const last=await tx.courseGradeAttempt.findFirst({where:{gradeId:g.id},orderBy:{id:'desc'}})
+      if (last?.type==='RESIT' && g.score!==Math.min(last.rawScore ?? g.score,scale.filter(s=>s.pass).at(-1)!.min))
+        throw conflict('等级刻度已变化，请重新核对草稿后提交')
+    }
+    const values = g.mark ? ungraded(g.mark) : mark(scale, g.score, g.score == null ? g.letter : null)
     if (values.letter !== g.letter || values.passed !== g.passed || values.gp !== g.gp)
       throw conflict('等级刻度已变化，请重新核对草稿后提交')
     if (action === 'submit') {

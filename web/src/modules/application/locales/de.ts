@@ -5,7 +5,7 @@ export default {
       "types": "Antragsarten",
       "portal": "Anträge"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Bescheinigungsantrag",
       "ENROLLMENT_CERT": "Immatrikulationsbescheinigung",
       "GRADE_CERT": "Leistungsübersicht",
       "LEAVE": "Beurlaubung",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Nachprüfung",
       "ADDRESS": "Adressänderung"
     },
-    "labels": {
+    "labels": { kind: "Art", lang: "Sprache",
       "purpose": "Verwendungszweck",
       "copies": "Anzahl der Exemplare",
       "start": "Beginn",

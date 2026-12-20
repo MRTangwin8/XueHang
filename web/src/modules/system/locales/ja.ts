@@ -214,6 +214,7 @@ export default {
       numberingHint: "番号の接頭辞は、以降に新規登録する学生 / 申込にのみ適用されます。",
       groups: { academic: "学期制教務", learning: "チェックインとアラート", portal: "学生ポータル", timetable: "時間割の書き出し", vip: "VIP授業", interview: "面談・面接", document: "書類添削", print: "資料印刷", student: "学生情報", board: "時間割ボード", customer: "顧客共有プール", numbering: "番号とアップロード", login: "ログインセキュリティ", dicts: "選択肢", money: "通貨 / 単位", demo: "デモ" },
       fields: {
+        graduatePortal: "卒業生のログイン許可", examEligibilityRate: "受験に必要な出席率 (%)", examLateRule: "遅刻・早退何回で欠席1回か（0 は換算なし）", diplomaLabel: "証書番号の名称", diplomaNoFormat: "証書番号の書式", certificateNoFormat: "証明書番号の書式",
         academicEnabled: "学期制教務を有効にする",
         academicCreditCap: "学期ごとの履修単位上限",
         vipAutoConfirmEnabled: "VIP授業を自動確定", vipAutoConfirmHours: "自動確定までの時間", vipStudentConfirm: "学生による授業確認を許可", vipRecordRequired: "授業記録の入力後にのみ VIP 授業を確認可能", loginLockEnabled: "ログイン失敗時のロックを有効にする", portalModules: "学生に公開する機能", portalHomeSections: "学生ホームのセクションと順序", portalWelcomeTitle: "ホームの挨拶タイトル", portalWelcomeText: "ホームの挨拶文", portalHomeShowFiles: "ホームに「資料ダウンロード」ボタンを表示", portalQuizPractice: "テスト：自由練習と間違い直しを許可", portalGradeShowRank: "成績：順位を表示", portalGradeShowAverage: "成績：平均点を表示", portalGradeShowBest: "成績：最高得点率を表示", printFileTypes: "アップロード可能なファイル形式", timetableExportTitle: "時間割画像のタイトル", timetableExportFooter: "時間割画像のフッター", timetableExportShowTeacher: "時間割画像に講師を表示", timetableExportShowRoom: "時間割画像に教室を表示", sessionRoomRequired: "授業登録時に教室の選択を必須にする", classAutoExtendWeeks: "集団授業を週ごとに自動延長（週数）",
@@ -237,7 +238,7 @@ export default {
         loginIpMaxFailures: "同一IPの失敗回数", loginLockMinutes: "ロック時間（分）", sessionDays: "ログイン有効日数",
       },
     },
-    dicts: { educations: "学歴", subjectCategories: "科目区分", targetDegrees: "志望学位", visaStatuses: "在留資格", assessmentKinds: "試験の種類", customerSources: "顧客流入経路", followMethods: "対応方法", organizationTypes: "機関種別", paymentKinds: "入金区分", paymentMethods: "支払方法", discountReasons: "割引理由", docTypes: "書類種別", wageCategories: "給与区分" },
+    dicts: { statusChangeReasons: "学籍異動事由", excusedReasons: "公欠事由", educations: "学歴", subjectCategories: "科目区分", targetDegrees: "志望学位", visaStatuses: "在留資格", assessmentKinds: "試験の種類", customerSources: "顧客流入経路", followMethods: "対応方法", organizationTypes: "機関種別", paymentKinds: "入金区分", paymentMethods: "支払方法", discountReasons: "割引理由", docTypes: "書類種別", wageCategories: "給与区分" },
     menu: {
       site: "サイト設定",
       rules: "業務ルール",

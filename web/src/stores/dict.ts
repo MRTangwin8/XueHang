@@ -21,6 +21,16 @@ export interface DictOption {
 
 /** 业务规则常量（与 server/src/dict.ts RULES 一致） */
 export interface Rules {
+  intakeEnabled: boolean
+  intakeLinkDays: number
+  intakeUploadMB: number
+  intakeDailyUploads: number
+  intakeCoeMonths: number
+  intakeDocRemindDays: number
+  intakeTuitionRemindDays: number
+  intakeCoeExpireRemindDays: number
+  intakeArrivalRemindDays: number
+  intakeRetentionMonths: number
   residenceEnabled: boolean
   residencePortal: boolean
   residenceUnitMinutes: number

@@ -1,3 +1,4 @@
+import { draft, date } from '../registrar/status'
 import type { FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { RULES } from '../../dict'
@@ -13,6 +14,7 @@ import { loadApplication, office, studentInfo, visibleTo } from './access'
 import { claimFiles, fileList, readFiles } from './files'
 
 export const definition = z.object({
+  academicAction: z.enum(['LEAVE','RETURN','WITHDRAW','EXCUSE']).nullish(),
   name: z.string().trim().min(1).max(100), description: z.string().trim().max(3000).nullish(), campusId: zId.nullish(),
   flow: z.enum(['ONE', 'TWO']), needFile: z.boolean().default(false), active: z.boolean().default(false),
   sort: z.number().int().min(0).max(9999).default(50),
@@ -33,7 +35,7 @@ export const query = pageQuery.extend({
 
 export function snapshot(type: ApplicationType) {
   const { name, preset, description, needFile, flow } = type
-  return { name, preset, description, needFile, flow, fields: JSON.parse(type.fields) as CustomField[] }
+  return { name, preset, description, needFile, flow, academicAction:type.academicAction, fields: JSON.parse(type.fields) as CustomField[] }
 }
 const frozen = (row: Application) => JSON.parse(row.typeSnapshot) as ReturnType<typeof snapshot>
 const stale = () => conflict('申请已更新，请刷新后重试')
@@ -49,7 +51,7 @@ function cleanAnswers(form: ReturnType<typeof snapshot>, body: z.infer<typeof su
     if (f.type === 'date' && v && !z.iso.date().safeParse(v).success) throw badRequest(`${f.label}的日期格式应为 YYYY-MM-DD`)
   }
   const data = cleanFieldValues(form.fields, body.data)
-  if (form.preset && ['ENROLLMENT_CERT', 'GRADE_CERT'].includes(form.preset) && typeof data.copies === 'number' &&
+  if (form.preset && ['ENROLLMENT_CERT', 'GRADE_CERT','CERTIFICATE'].includes(form.preset) && typeof data.copies === 'number' &&
       (!Number.isInteger(data.copies) || data.copies <= 0)) throw badRequest('份数应为正整数')
   if (form.fields.some(f => f.key === 'start' && f.type === 'date') && form.fields.some(f => f.key === 'end' && f.type === 'date') &&
       data.start && data.end && data.start > data.end) throw badRequest('结束日期不能早于开始日期')
@@ -76,6 +78,7 @@ export async function submit(req: FastifyRequest, typeId: number, body: z.infer<
       id: typeId, deletedAt: null, active: true, OR: [{ campusId: null }, { campusId: applicant.campusId }],
     } })
     if (!type) throw notFound()
+    if ((!RULES.academicEnabled && type.preset === 'CERTIFICATE') || (RULES.academicEnabled && me.status === 'GRADUATED' && type.preset !== 'CERTIFICATE')) throw notFound()
     const form = snapshot(type)
     const approverId = type.flow === 'TWO' ? applicant.mainTeacherId : null
     const created = await tx.application.create({ data: {
@@ -103,6 +106,7 @@ async function advance(tx: Tx, me: Principal, row: Awaited<ReturnType<typeof loa
 export async function resubmit(req: FastifyRequest, id: number, body: z.infer<typeof submission> & z.infer<typeof revision>) {
   const me = student(req)
   const row = await loadApplication(me, id)
+  if ((!RULES.academicEnabled && frozen(row).preset === 'CERTIFICATE') || (RULES.academicEnabled && me.status === 'GRADUATED' && frozen(row).preset !== 'CERTIFICATE')) throw notFound()
   if (row.status !== 'RETURNED' || body.step !== row.step || body.version !== row.version) throw stale()
   const step = row.approverId ? 1 : 2
   const data = cleanAnswers(frozen(row), body)
@@ -122,6 +126,7 @@ export async function resubmit(req: FastifyRequest, id: number, body: z.infer<ty
 export async function cancel(req: FastifyRequest, id: number, body: z.infer<typeof revision>) {
   const me = student(req)
   const row = await loadApplication(me, id)
+  if (RULES.academicEnabled && me.status === 'GRADUATED' && frozen(row).preset !== 'CERTIFICATE') throw notFound()
   if (!['RETURNED', 'SUBMITTED'].includes(row.status)) throw stale()
   await prisma.$transaction(async tx => {
     await advance(tx, me, row, body, { status: 'CANCELLED', decidedAt: new Date() })
@@ -136,6 +141,7 @@ export async function review(req: FastifyRequest, id: number, body: z.infer<type
   const row = await loadApplication(me, id)
   const { version, step, action, note } = body
   const done = action === 'DONE'
+  if (frozen(row).preset==='CERTIFICATE' && (!RULES.academicEnabled || done)) throw forbidden()
   if (step !== row.step || version !== row.version || row.status !== (done ? 'APPROVED' : 'SUBMITTED')) throw stale()
   if (step === 1 ? me.id !== row.approverId : !office(me, row.student.campusId)) throw forbidden()
   if ((action === 'REJECT' || action === 'RETURN') && !note) throw badRequest('请填写理由')
@@ -146,6 +152,15 @@ export async function review(req: FastifyRequest, id: number, body: z.infer<type
     await advance(tx, me, row, { version, step }, done ? {
       status, doneAt: new Date(), resultNote: note || null, resultFiles: await claimFiles(tx, me, body.files, null, id),
     } : { status, step: next ? 2 : step, decidedAt: next ? null : new Date() })
+    const effect = frozen(row).academicAction
+    if (RULES.academicEnabled && status === 'APPROVED' && effect) {
+      const data = JSON.parse(row.data), studentId = row.studentId
+      const startOn = date.safeParse(data.start ?? data.date ?? data.effective).data ?? null
+      const endOn = date.safeParse(data.end).data ?? null
+      const reason = typeof data.reason === 'string' ? data.reason.slice(0,1000) : null
+      if (effect === 'EXCUSE') await tx.excusedAbsence.create({data:{studentId,startOn,endOn,reason,applicationId:id}})
+      else await draft(tx,studentId,effect,me.id,{effectiveOn:startOn,endOn,reason,applicationId:id})
+    }
     await log(tx, row, me, action, note)
   })
   await audit(req, action.toLowerCase(), 'Application', id, { version, step })
@@ -185,7 +200,7 @@ export async function detail(me: Principal, id: number) {
     id, name: form.name, preset: form.preset, step: row.step, status: row.status, version: row.version, submittedAt: row.submittedAt,
     student: row.student, form, data: JSON.parse(row.data), files: readFiles(row.files), resultNote: row.resultNote, resultFiles: readFiles(row.resultFiles),
     canReview: me.type === 'staff' && !me.readOnly && row.status === 'SUBMITTED' && (row.step === 1 ? row.approverId === me.id : canOffice),
-    canFinish: me.type === 'staff' && !me.readOnly && row.status === 'APPROVED' && canOffice,
+    canFinish: form.preset !== 'CERTIFICATE' && me.type === 'staff' && !me.readOnly && row.status === 'APPROVED' && canOffice,
     logs: logs.map(l => ({ id: l.id, action: l.action, step: l.step, note: l.note, createdAt: l.createdAt,
       actor: l.byStudent ? row.student.name : people.find(u => u.id === l.byUserId)?.name,
       previous: l.prevData ? JSON.parse(l.prevData) : null,

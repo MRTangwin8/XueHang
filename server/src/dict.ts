@@ -7,6 +7,11 @@ type Opt = { value: string; label: string; color?: string }
 const opts = (pairs: [string, string, string?][]): Opt[] => pairs.map(([value, label, color]) => ({ value, label, color }))
 
 export const DICTS = {
+  intakeBureaus: ['東京','大阪','名古屋','福岡','札幌','仙台','広島','高松'].map(city => city + '出入国在留管理局'),
+  intakeDurations: ['1年','1年3个月','1年6个月','1年9个月','2年'],
+  intakeRelations: ['本人','父','母','配偶','其他'],
+  statusChangeReasons: ['个人原因', '健康原因', '经济原因', '学业原因', '其他'],
+  excusedReasons: ['忌引', '法定传染病', '官方活动', '就职活动', '其他'],
   residenceStatuses: ['留学', '家族滞在', '定住者', '永住者', '日本人の配偶者等', 'その他'],
   guardianRelations: opts([['FATHER', '父'], ['MOTHER', '母'], ['OTHER', '其他']]),
   // ---- 通用 ----
@@ -137,6 +142,10 @@ export const DEFAULT_RULES = {
   // ---- 学期制教务（专门学校 / 大学院预科 / 小型大学） ----
   /** 总开关：学期、时间割、选课、成绩 / GPA。关闭时相关菜单、学生端入口、接口和后台任务全部停用 */
   academicEnabled: false,
+  graduatePortal: true, examEligibilityRate: 66.67, examLateRule: 0,
+  diplomaNoFormat: '{FY}-{PROGRAM}-{SEQ:4}', certificateNoFormat: 'C{FY}-{SEQ:5}', diplomaLabel: '卒業証書番号',
+  intakeEnabled: false, intakeLinkDays: 30, intakeUploadMB: 10, intakeDailyUploads: 30, intakeCoeMonths: 3,
+  intakeDocRemindDays: 7, intakeTuitionRemindDays: 14, intakeCoeExpireRemindDays: 30, intakeArrivalRemindDays: 3, intakeRetentionMonths: 12,
   residenceEnabled: false, residencePortal: true, residenceRemindDays: [90, 60, 30],
   residenceUnitMinutes: 45, residenceLeaveCounts: false, residenceLateRule: 0,
   residenceIncludeVip: false, residenceThreshold: 80, residenceLowMonths: 2,
@@ -217,7 +226,8 @@ export const RULES: Rules = structuredClone(DEFAULT_RULES)
 
 /** 可在后台维护的下拉选项（纯选项，业务逻辑不依赖具体取值）。状态类字典不在此列 */
 export const EDITABLE_DICTS = [
-  'residenceStatuses',
+  'intakeBureaus', 'intakeDurations', 'intakeRelations',
+  'residenceStatuses', 'statusChangeReasons', 'excusedReasons',
   'educations', 'subjectCategories', 'targetDegrees', 'visaStatuses',
   'customerSources', 'followMethods', 'organizationTypes',
   'paymentKinds', 'paymentMethods', 'discountReasons',

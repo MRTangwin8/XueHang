@@ -13,6 +13,10 @@ export interface PermGroup {
 }
 
 export const PERMISSIONS: PermGroup[] = [
+  { key: 'intake', group: '入学流程', items: [
+    { code: 'intake.view', name: '查看出愿者和非财务材料' },
+    { code: 'intake.manage', name: '管理入学流程、财务材料与导出' },
+  ] },
   { key: 'residence', group: '在留管理', items: [
     { code: 'residence.view', name: '查看在留信息' },
     { code: 'residence.manage', name: '编辑、导出与在留指导' },

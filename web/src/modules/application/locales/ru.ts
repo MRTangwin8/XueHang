@@ -5,7 +5,7 @@ export default {
       "types": "Типы заявлений",
       "portal": "Заявления"
     },
-    "presets": {
+    "presets": { CERTIFICATE: "Запрос справки",
       "ENROLLMENT_CERT": "Справка об обучении",
       "GRADE_CERT": "Выписка об успеваемости",
       "LEAVE": "Академический отпуск",
@@ -15,7 +15,7 @@ export default {
       "RETAKE": "Дополнительный экзамен",
       "ADDRESS": "Изменение адреса"
     },
-    "labels": {
+    "labels": { kind: "Тип", lang: "Язык",
       "purpose": "Назначение",
       "copies": "Количество экземпляров",
       "start": "Дата начала",

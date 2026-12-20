@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { applications, type Attachment } from '../api'
 
-const props = defineProps<{ resultId?: number; disabled?: boolean }>()
+const props = defineProps<{ resultId?: number; typeId?: number; requestId?: number; disabled?: boolean }>()
 const files = defineModel<Attachment[]>({ required: true })
 const uploading = defineModel<boolean>('uploading', { required: true })
 const { t } = useI18n()
@@ -16,7 +16,7 @@ async function select(event: Event) {
   if (selected.length + files.value.length > 5) return ElMessage.warning(t('application.limit'))
   uploading.value = true
   try {
-    for (const file of selected) files.value = [...files.value, await applications.upload(file, props.resultId)]
+    for (const file of selected) files.value = [...files.value, await applications.upload(file, props.resultId, props.typeId, props.requestId)]
   } finally { uploading.value = false }
 }
 </script>

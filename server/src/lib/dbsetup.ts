@@ -33,6 +33,11 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   Organization: ['address', 'rebateRule', 'note'],
   OrgFollowUp: ['content'],
   Customer: ['note'],
+  Applicant: ['exams', 'note', 'reason', 'denial', 'tuitionNote', 'employer', 'occupation', 'graduatedSchool', 'languageSchool', 'course'],
+  ApplicantDoc: ['files', 'feedback'],
+  ApplicantEvent: ['fields', 'reason'],
+  ApplicantScreening: ['note'],
+  IntakeChecklist: ['countries', 'items'],
   TrialBooking: ['note'],
   AdmissionGuide: ['url', 'conditions', 'materials'],
   AdmissionTarget: ['completed', 'feedback', 'internal'],
@@ -89,7 +94,14 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   RegistrationLog: ['detail'],
   CourseGrade: ['note'],
   CourseGradeLog: ['before', 'after', 'reason'],
-  Program: ['requirements'],
+  Program: ['requirements','promotionRules'],
+  StudentStatusChange: ['reason','note','cancelReason','before','result'],
+  ImmigrationFiling: ['note'],
+  PromotionReviewItem: ['snapshot','reasons','note'],
+  CertificateIssue: ['snapshot','voidReason'],
+  ExamEligibility: ['reason','snapshot'],
+  ExcusedAbsence: ['reason'],
+  CourseGradeAttempt: ['note'],
   TranscriptIssue: ['snapshot', 'voidReason'],
   ApplicationType: ['description', 'fields'],
   Application: ['typeSnapshot', 'data', 'files', 'resultNote', 'resultFiles'],
@@ -98,10 +110,15 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
 
 // 长期累计的成绩单、报告与批量记录可能超过 MySQL TEXT 的 64 KiB 上限。
 const largeSnapshots = new Set([
+  'IntakeChecklist.countries', 'IntakeChecklist.items', 'Applicant.exams',
   'LearningReport.data', 'LearningReport.comments', 'LearningReport.include', 'TranscriptIssue.snapshot',
   'AcademicSection.syllabus', 'AcademicSection.lotteryLog', 'RegistrationLog.detail',
   'ApplicationType.fields', 'Application.data', 'Application.typeSnapshot', 'ApplicationLog.prevData',
 ])
+
+export function mysqlTextType(model: string, field: string) {
+  return largeSnapshots.has(`${model}.${field}`) ? 'LongText' : 'Text'
+}
 
 export function providerOf(url: string): DbProvider {
   if (url.startsWith('file:')) return 'sqlite'
@@ -134,7 +151,7 @@ export function rewriteSchema(provider: DbProvider): boolean {
         const [, indent, name, type, rest] = field
         const restNoText = rest.replace(/\s*@db\.(?:Long)?Text\b/, '')
         const [attrs, comment] = splitComment(restNoText)
-        const nativeType = largeSnapshots.has(`${model}.${name}`) ? 'LongText' : 'Text'
+        const nativeType = mysqlTextType(model, name)
         const nextAttrs = provider === 'mysql' ? `${attrs} @db.${nativeType}` : attrs
         return `${indent}${name}${type}${nextAttrs}${comment}`
       }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ruleOn } from '@/utils/portal'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -93,6 +94,7 @@ async function remove(row: TypeEntry) {
             </el-select>
           </el-form-item>
         </div>
+        <el-form-item v-if="ruleOn('academicEnabled') && form.preset!=='CERTIFICATE'" :label="t('reg.action')"><el-select v-model="form.academicAction" clearable :value-on-clear="null"><el-option v-for="a in ['LEAVE','RETURN','WITHDRAW','EXCUSE']" :key="a" :value="a" :label="t('reg.'+a)" /></el-select></el-form-item>
         <el-form-item :label="t('system.fields.description')"><el-input v-model="form.description" type="textarea" :rows="2" maxlength="3000" /></el-form-item>
         <div class="pair">
           <el-form-item :label="t('application.process')">

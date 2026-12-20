@@ -118,8 +118,11 @@ export default async function (app: FastifyInstance) {
   app.get('/notifications', { preHandler: anyUser }, async (req) => {
     const p = req.user
     const where: Prisma.NotificationWhereInput = p.type === 'staff' ? { userId: p.id } : { studentId: p.id }
-    const titles = ['在留期限提醒', '护照期限提醒']
-    if (!RULES.residenceEnabled || (p.type === 'student' && !RULES.residencePortal)) where.title = { notIn: titles }
+    const residence = ['在留期限提醒', '护照期限提醒','入管届出']
+    const intake = ['请删除到期入学材料', '入学材料即将截止', '请确认学费', 'COE 即将到期', '接机提醒']
+    const titles = [...residence, ...intake,'复学后请重新选课']
+    const hidden = [...(!RULES.academicEnabled ? ['入管届出','复学后请重新选课'] : []), ...(!RULES.residenceEnabled || (p.type === 'student' && !RULES.residencePortal) ? residence : []), ...(!RULES.intakeEnabled ? intake : [])]
+    if (hidden.length) where.title = { notIn: hidden }
     const [items, unread] = await Promise.all([
       prisma.notification.findMany({ where, orderBy: { id: 'desc' }, take: 50 }),
       prisma.notification.count({ where: { ...where, readAt: null } }),

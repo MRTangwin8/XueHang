@@ -23,6 +23,7 @@ export interface StaffPrincipal {
   readOnly: boolean
 }
 export interface StudentPrincipal {
+  status?: string
   type: 'student'
   id: number
   name: string
@@ -57,7 +58,7 @@ export function invalidatePrincipal(type?: 'staff' | 'student', id?: number) {
 export async function loadPrincipal(payload: TokenPayload): Promise<Principal | null> {
   const key = `${payload.type}:${payload.id}`
   const hit = cache.get(key)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.pv === payload.pv ? hit.p : null
+  if (hit && !(RULES.academicEnabled && payload.type === 'student') && Date.now() - hit.at < CACHE_MS) return hit.pv === payload.pv ? hit.p : null
   let p: Principal | null = null
   let pv = ''
   if (payload.type === 'staff') {
@@ -89,9 +90,9 @@ export async function loadPrincipal(payload: TokenPayload): Promise<Principal | 
     }
   } else {
     const s = await prisma.student.findFirst({ where: { id: payload.id, deletedAt: null, portalEnabled: true } })
-    if (s) {
+    if (s && portalAllowed(s.status)) {
       pv = passwordVersion(s.portalPasswordHash)
-      p = { type: 'student', id: s.id, name: s.name, campusId: s.campusId }
+      p = { type: 'student', status: s.status, id: s.id, name: s.name, campusId: s.campusId }
     }
   }
   if (p) cache.set(key, { at: Date.now(), pv, p })
@@ -175,7 +176,19 @@ const READ_ONLY_ALLOW = [/^\/api\/common\/notifications\/(\d+\/read|read-all)$/]
  * 所有需要登录的接口都经过 authenticate，因此这里是唯一的拦截点；
  * 约定 GET 接口不修改数据，新增接口时请遵守。
  */
+export function portalAllowed(status: string) {
+  return !RULES.academicEnabled || (status !== 'LEFT' && (status !== 'GRADUATED' || RULES.graduatePortal))
+}
 function assertWritable(req: FastifyRequest, p: Principal) {
+  if (RULES.academicEnabled && p.type === 'student' && !SAFE_METHODS.has(req.method)) {
+    const path = req.url.split('?')[0]
+    if (p.status === 'GRADUATED') {
+      const allowed = READ_ONLY_ALLOW.some(r => r.test(path)) || path === '/api/auth/change-password' ||
+        /^\/api\/application\/portal\/(?:upload|requests(?:\/\d+\/(?:resubmit|cancel))?)$/.test(path)
+      if (req.method !== 'POST' || !allowed) throw forbidden()
+    }
+    if (p.status === 'SUSPENDED' && path.startsWith('/api/academic/portal/')) throw forbidden()
+  }
   if (p.type !== 'staff' || !p.readOnly || SAFE_METHODS.has(req.method)) return
   const url = req.url.split('?')[0]
   if (READ_ONLY_ALLOW.some((r) => r.test(url))) return

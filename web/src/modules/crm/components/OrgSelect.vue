@@ -7,7 +7,7 @@ import { api } from '@/api/http'
 const { t } = useI18n()
 
 interface O { id: number; name: string; type?: string | null }
-const props = defineProps<{ initial?: { id: number; name: string } | null; placeholder?: string }>()
+const props = defineProps<{ initial?: { id: number; name: string } | null; placeholder?: string; intake?: boolean }>()
 const model = defineModel<number | null | undefined>()
 const list = ref<O[]>([])
 const loading = ref(false)
@@ -15,7 +15,7 @@ const loading = ref(false)
 async function search(q = '') {
   loading.value = true
   try {
-    const r = await api.get<O[]>('/common/organizations', { q: q || undefined })
+    const r = await api.get<O[]>(props.intake ? '/intake/organizations' : '/common/organizations', { q: q || undefined })
     if (props.initial && !r.some((o) => o.id === props.initial!.id)) r.unshift(props.initial)
     list.value = r
   } finally {

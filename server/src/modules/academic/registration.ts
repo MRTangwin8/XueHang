@@ -35,7 +35,10 @@ export async function transaction<T>(fn: (tx: Tx) => Promise<T>) {
   for (let i = 0; ; i++) {
     if (!RULES.academicEnabled) throw forbidden('学期制教务未开启')
     try { return await atomic(fn) } catch (err) {
-      if ((err as { code?: string }).code !== 'P2034') throw err
+      // 首次发号可能并发插入同一序列。等 atomic 回滚后重开整个事务（PG 冲突后原事务已中止）。
+      const { code } = err as { code?: string }
+      if (code !== 'P2034' && code !== 'P2002') throw err
+      if (i === 3 && code === 'P2002') throw err
       if (i === 3) throw conflict('选课记录已变化，请刷新后重试')
       await new Promise(resolve => setTimeout(resolve, (i + 1) * 20))
     }
@@ -147,13 +150,14 @@ export async function fillSeats(tx: Tx, me: Actor, s: Section, max = Infinity) {
   return alerts
 }
 
-export async function drop(tx: Tx, me: Actor, sectionId: number, studentId: number) {
+export async function drop(tx: Tx, me: Actor, sectionId: number, studentId: number, automatic = false) {
   if (me.type === 'student' && me.id !== studentId) throw forbidden()
   const row = await tx.courseRegistration.findFirst({ where: { sectionId, studentId, status: { in: active } } })
   const s = await sectionFor(tx, me, sectionId, !!row)
   const stage = phase(s.term)
   if (me.type === 'student' && stage === 'CLOSED') throw badRequest('当前不在选课期或修改期')
   if (!row) throw badRequest('没有可取消的选课记录')
+  if (automatic && me.type === 'staff') await tx.courseGrade.deleteMany({ where: { studentId, sectionId, status:'DRAFT', attempts:{none:{}} } })
   if (await tx.courseGrade.count({ where: { studentId, sectionId } })) throw badRequest('该学员已有科目成绩，不能取消选课')
   const changed = await tx.courseRegistration.updateMany({ where: { id: row.id, status: row.status }, data: { status: 'DROPPED', decidedAt: new Date() } })
   if (!changed.count) throw conflict('选课记录已变化，请刷新后重试')

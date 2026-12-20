@@ -2,6 +2,7 @@
 export interface GpaRules { includeFailed: boolean; retake: 'latest' | 'best' }
 export interface Requirements { totalCredits: number; byCategory: { category: string; minCredits: number }[] }
 export interface Result {
+  mark?: string | null
   id: number; courseId: number; termId: number | null; status: string; kind: string
   credits: number; gp: number | null; passed: boolean; countsInGpa: boolean
   course: { category: string }; term: { startDate: Date } | null
@@ -33,7 +34,7 @@ function average(rows: Result[], rules: GpaRules) {
 }
 
 export function calculateGpa(rows: Result[], rules: GpaRules, requirements: Requirements | null, inProgress: number) {
-  const confirmed = rows.filter(r => r.status === 'CONFIRMED')
+  const confirmed = rows.filter(r => !r.mark && r.status === 'CONFIRMED')
   const terms = new Map<number, Result[]>()
   for (const row of confirmed) {
     if (row.termId == null) continue
