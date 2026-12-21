@@ -8,7 +8,7 @@ CRM и система управления обучением с открыты�
 
 Руководства на китайском языке: [Возможности](docs/功能介绍.md) · [Руководство пользователя](docs/使用指南.md) · [Развёртывание](docs/部署指南.md)
 
-![Главная](docs/screenshots/dashboard.png)
+![Главная](docs/screenshots/en/dashboard.png)
 
 ## Основные возможности
 
@@ -47,65 +47,65 @@ CRM и система управления обучением с открыты�
 
 | Бронирование аудиторий | Неделя |
 |---|---|
-| ![Бронирование аудиторий](docs/screenshots/schedule-board.png) | ![Неделя](docs/screenshots/schedule-week.png) |
+| ![Бронирование аудиторий](docs/screenshots/en/schedule-board.png) | ![Неделя](docs/screenshots/en/schedule-week.png) |
 
 | Ввод оценок | Статистика |
 |---|---|
-| ![Ввод оценок](docs/screenshots/grades-entry.png) | ![Статистика](docs/screenshots/grades-stats.png) |
+| ![Ввод оценок](docs/screenshots/en/grades-entry.png) | ![Статистика](docs/screenshots/en/grades-stats.png) |
 
 | Динамика оценок | Экзамены и сертификаты |
 |---|---|
-| ![Динамика оценок](docs/screenshots/student-grades.png) | ![Экзамены и сертификаты](docs/screenshots/student-form.png) |
+| ![Динамика оценок](docs/screenshots/en/student-grades.png) | ![Экзамены и сертификаты](docs/screenshots/en/student-form.png) |
 
 | Шаблоны | Типы экзаменов |
 |---|---|
-| ![Шаблоны](docs/screenshots/settings-presets.png) | ![Типы экзаменов](docs/screenshots/settings-exams.png) |
+| ![Шаблоны](docs/screenshots/en/settings-presets.png) | ![Типы экзаменов](docs/screenshots/en/settings-exams.png) |
 
 | Контакты | Отчёты CRM |
 |---|---|
-| ![Контакты](docs/screenshots/crm-customers.png) | ![Отчёты CRM](docs/screenshots/crm-stats.png) |
+| ![Контакты](docs/screenshots/en/crm-customers.png) | ![Отчёты CRM](docs/screenshots/en/crm-stats.png) |
 
 | Карточка учащегося | Заказы |
 |---|---|
-| ![Карточка учащегося](docs/screenshots/student-detail.png) | ![Заказы](docs/screenshots/orders.png) |
+| ![Карточка учащегося](docs/screenshots/en/student-detail.png) | ![Заказы](docs/screenshots/en/orders.png) |
 
 | Моё расписание | Кабинет учащегося |
 |---|---|
-| ![Моё расписание](docs/screenshots/portal-timetable.png) | ![Кабинет учащегося](docs/screenshots/portal-home.png) |
+| ![Моё расписание](docs/screenshots/en/portal-timetable.png) | ![Кабинет учащегося](docs/screenshots/en/portal-home.png) |
 
 | Расписание | Общий поиск |
 |---|---|
-| ![Расписание](docs/screenshots/timetable.png) | ![Общий поиск](docs/screenshots/global-search.png) |
+| ![Расписание](docs/screenshots/en/timetable.png) | ![Общий поиск](docs/screenshots/en/global-search.png) |
 
 | Валюта | Доступные филиалы |
 |---|---|
-| ![Валюта](docs/screenshots/rules-currency.png) | ![Доступные филиалы](docs/screenshots/user-managed-campuses.png) |
+| ![Валюта](docs/screenshots/en/rules-currency.png) | ![Доступные филиалы](docs/screenshots/en/user-managed-campuses.png) |
 
 | Английский интерфейс | Японский интерфейс |
 |---|---|
 | ![Английский интерфейс](docs/screenshots/en-grades-stats.png) | ![Японский интерфейс](docs/screenshots/ja-settings-presets.png) |
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Расписание на телефоне" width="260" />
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="Оценки на телефоне" width="260" />
-  <img src="docs/screenshots/mobile-board.png" alt="Аудитории на телефоне" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-timetable.png" alt="Расписание на телефоне" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-grades.png" alt="Оценки на телефоне" width="260" />
+  <img src="docs/screenshots/en/mobile-board.png" alt="Аудитории на телефоне" width="260" />
 </p>
 
 | Тест | Правила оплаты |
 |---|---|
-| ![Тест](docs/screenshots/quiz-player.png) | ![Правила оплаты](docs/screenshots/wage-rules.png) |
+| ![Тест](docs/screenshots/en/quiz-player.png) | ![Правила оплаты](docs/screenshots/en/wage-rules.png) |
 
 | Сданные работы | Проверка |
 |---|---|
-| ![Сданные работы](docs/screenshots/hw-detail.png) | ![Проверка](docs/screenshots/hw-grade.png) |
+| ![Сданные работы](docs/screenshots/en/hw-detail.png) | ![Проверка](docs/screenshots/en/hw-grade.png) |
 
 | Материалы курса | Мои курсы |
 |---|---|
-| ![Материалы курса](docs/screenshots/course-space.png) | ![Мои курсы](docs/screenshots/portal-course.png) |
+| ![Материалы курса](docs/screenshots/en/course-space.png) | ![Мои курсы](docs/screenshots/en/portal-course.png) |
 
 | Уведомления об учащихся | Отметка о присутствии |
 |---|---|
-| ![Уведомления об учащихся](docs/screenshots/alerts.png) | ![Отметка о присутствии](docs/screenshots/checkin-dialog.png) |
+| ![Уведомления об учащихся](docs/screenshots/en/alerts.png) | ![Отметка о присутствии](docs/screenshots/en/checkin-dialog.png) |
 
 ## Обзор функций
 
@@ -247,6 +247,7 @@ npm run dev:web
 | [Возможности](docs/功能介绍.md) | Возможности, правила и ограничения |
 | [Руководство пользователя](docs/使用指南.md) | Действия администрации, учебной части, отдела продаж, преподавателей, секретариата и учащихся |
 | [Развёртывание](docs/部署指南.md) | Установка, базы, сборка, прокси, резервное копирование и запуск |
+| [Заметки об обновлении](docs/升级说明.md) | Особенности каждой версии, проверка после обновления, откат и подключение существующей базы |
 | [Безопасность](docs/安全说明.md) | Защита, известные проблемы и проверки перед запуском |
 | [Сторонние лицензии](docs/第三方许可.md) | Аудит лицензий зависимостей |
 | [Правила разработки](docs/开发约定.md) · [Локализация](docs/i18n约定.md) | Структура каталогов, API и перевод |

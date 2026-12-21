@@ -8,7 +8,7 @@ Prüfungsvorbereitung in Japan (Standard), Nachhilfe in China, Sprachunterricht 
 
 Anleitungen auf Chinesisch: [Funktionen](docs/功能介绍.md) · [Bedienung](docs/使用指南.md) · [Bereitstellung](docs/部署指南.md)
 
-![Übersicht](docs/screenshots/dashboard.png)
+![Übersicht](docs/screenshots/en/dashboard.png)
 
 ## Schwerpunkte
 
@@ -47,65 +47,65 @@ Diese drei Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter �
 
 | Raumbuchung | Wochenansicht |
 |---|---|
-| ![Raumbuchung](docs/screenshots/schedule-board.png) | ![Wochenansicht](docs/screenshots/schedule-week.png) |
+| ![Raumbuchung](docs/screenshots/en/schedule-board.png) | ![Wochenansicht](docs/screenshots/en/schedule-week.png) |
 
 | Noteneingabe | Statistik |
 |---|---|
-| ![Noteneingabe](docs/screenshots/grades-entry.png) | ![Statistik](docs/screenshots/grades-stats.png) |
+| ![Noteneingabe](docs/screenshots/en/grades-entry.png) | ![Statistik](docs/screenshots/en/grades-stats.png) |
 
 | Notenverlauf | Prüfungen und Zertifikate |
 |---|---|
-| ![Notenverlauf](docs/screenshots/student-grades.png) | ![Prüfungen und Zertifikate](docs/screenshots/student-form.png) |
+| ![Notenverlauf](docs/screenshots/en/student-grades.png) | ![Prüfungen und Zertifikate](docs/screenshots/en/student-form.png) |
 
 | Branchenvorlagen | Prüfungsarten |
 |---|---|
-| ![Branchenvorlagen](docs/screenshots/settings-presets.png) | ![Prüfungsarten](docs/screenshots/settings-exams.png) |
+| ![Branchenvorlagen](docs/screenshots/en/settings-presets.png) | ![Prüfungsarten](docs/screenshots/en/settings-exams.png) |
 
 | Kontakte | CRM-Berichte |
 |---|---|
-| ![Kontakte](docs/screenshots/crm-customers.png) | ![CRM-Berichte](docs/screenshots/crm-stats.png) |
+| ![Kontakte](docs/screenshots/en/crm-customers.png) | ![CRM-Berichte](docs/screenshots/en/crm-stats.png) |
 
 | Lernendenprofil | Bestellungen |
 |---|---|
-| ![Lernendenprofil](docs/screenshots/student-detail.png) | ![Bestellungen](docs/screenshots/orders.png) |
+| ![Lernendenprofil](docs/screenshots/en/student-detail.png) | ![Bestellungen](docs/screenshots/en/orders.png) |
 
 | Mein Stundenplan | Startseite für Lernende |
 |---|---|
-| ![Mein Stundenplan](docs/screenshots/portal-timetable.png) | ![Startseite für Lernende](docs/screenshots/portal-home.png) |
+| ![Mein Stundenplan](docs/screenshots/en/portal-timetable.png) | ![Startseite für Lernende](docs/screenshots/en/portal-home.png) |
 
 | Stundenplan | Globale Suche |
 |---|---|
-| ![Stundenplan](docs/screenshots/timetable.png) | ![Globale Suche](docs/screenshots/global-search.png) |
+| ![Stundenplan](docs/screenshots/en/timetable.png) | ![Globale Suche](docs/screenshots/en/global-search.png) |
 
 | Währung | Verwaltete Standorte |
 |---|---|
-| ![Währung](docs/screenshots/rules-currency.png) | ![Verwaltete Standorte](docs/screenshots/user-managed-campuses.png) |
+| ![Währung](docs/screenshots/en/rules-currency.png) | ![Verwaltete Standorte](docs/screenshots/en/user-managed-campuses.png) |
 
 | Englische Ansicht | Japanische Ansicht |
 |---|---|
 | ![Englische Ansicht](docs/screenshots/en-grades-stats.png) | ![Japanische Ansicht](docs/screenshots/ja-settings-presets.png) |
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Mobiler Stundenplan" width="260" />
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="Mobile Notenansicht" width="260" />
-  <img src="docs/screenshots/mobile-board.png" alt="Mobile Raumbuchung" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-timetable.png" alt="Mobiler Stundenplan" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-grades.png" alt="Mobile Notenansicht" width="260" />
+  <img src="docs/screenshots/en/mobile-board.png" alt="Mobile Raumbuchung" width="260" />
 </p>
 
 | Testansicht | Vergütungsregeln |
 |---|---|
-| ![Testansicht](docs/screenshots/quiz-player.png) | ![Vergütungsregeln](docs/screenshots/wage-rules.png) |
+| ![Testansicht](docs/screenshots/en/quiz-player.png) | ![Vergütungsregeln](docs/screenshots/en/wage-rules.png) |
 
 | Abgaben | Korrektur |
 |---|---|
-| ![Abgaben](docs/screenshots/hw-detail.png) | ![Korrektur](docs/screenshots/hw-grade.png) |
+| ![Abgaben](docs/screenshots/en/hw-detail.png) | ![Korrektur](docs/screenshots/en/hw-grade.png) |
 
 | Kursinhalte | Meine Kurse |
 |---|---|
-| ![Kursinhalte](docs/screenshots/course-space.png) | ![Meine Kurse](docs/screenshots/portal-course.png) |
+| ![Kursinhalte](docs/screenshots/en/course-space.png) | ![Meine Kurse](docs/screenshots/en/portal-course.png) |
 
 | Warnmeldungen | Anwesenheit melden |
 |---|---|
-| ![Warnmeldungen](docs/screenshots/alerts.png) | ![Anwesenheit melden](docs/screenshots/checkin-dialog.png) |
+| ![Warnmeldungen](docs/screenshots/en/alerts.png) | ![Anwesenheit melden](docs/screenshots/en/checkin-dialog.png) |
 
 ## Funktionsübersicht
 
@@ -247,6 +247,7 @@ Anleitungen auf Chinesisch:
 | [Funktionen](docs/功能介绍.md) | Funktionen, Regeln und Grenzen |
 | [Bedienung](docs/使用指南.md) | Abläufe für Administration, Unterrichtsverwaltung, Vertrieb, Lehrkräfte, Sekretariat und Lernende |
 | [Bereitstellung](docs/部署指南.md) | Installation, Datenbanken, Build, Proxy, Sicherung und Produktivstart |
+| [Upgrade-Hinweise](docs/升级说明.md) | Hinweise je Version, Prüfung nach dem Upgrade, Rollback und Weiterverwendung einer bestehenden Datenbank |
 | [Sicherheit](docs/安全说明.md) | Schutzmaßnahmen, bekannte Probleme und Prüfungen vor dem Start |
 | [Drittlizenzen](docs/第三方许可.md) | Lizenzprüfung der Abhängigkeiten |
 | [Entwicklungsrichtlinien](docs/开发约定.md) · [Lokalisierung](docs/i18n约定.md) | Verzeichnisse, API und Übersetzung |

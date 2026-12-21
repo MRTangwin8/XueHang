@@ -247,6 +247,7 @@ Guides in Chinese:
 | [Features](docs/功能介绍.md) | Features, business rules and limitations |
 | [User guide](docs/使用指南.md) | Workflows for administrators, academic staff, sales, teachers, office staff and students |
 | [Deployment](docs/部署指南.md) | Setup, databases, builds, proxies, backups and launch checks |
+| [Upgrade notes](docs/升级说明.md) | Per-version upgrade steps, post-upgrade checks, rollback and reusing an existing database |
 | [Security](docs/安全说明.md) | Safeguards, known issues and launch checklist |
 | [Third-party licenses](docs/第三方许可.md) | Dependency license audit |
 | [Development guidelines](docs/开发约定.md) · [Localization guidelines](docs/i18n约定.md) | Directory structure, APIs and localization |
