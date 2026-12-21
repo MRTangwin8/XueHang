@@ -149,7 +149,10 @@ export function rewriteSchema(provider: DbProvider): boolean {
       if (model && field && pending.get(model)?.has(field[2])) {
         pending.get(model)!.delete(field[2])
         const [, indent, name, type, rest] = field
+        // MySQL 的 TEXT 列不能有字面量默认值，改用表达式默认值 ('[]')（MySQL 8.0.13+ / MariaDB 10.2+）；换回其他数据库时还原
         const restNoText = rest.replace(/\s*@db\.(?:Long)?Text\b/, '')
+          .replace(provider === 'mysql' ? /@default\("([^"'\\]*)"\)/ : /@default\(dbgenerated\("\('([^"'\\]*)'\)"\)\)/,
+            (_, v: string) => (provider === 'mysql' ? `@default(dbgenerated("('${v}')"))` : `@default("${v}")`))
         const [attrs, comment] = splitComment(restNoText)
         const nativeType = mysqlTextType(model, name)
         const nextAttrs = provider === 'mysql' ? `${attrs} @db.${nativeType}` : attrs

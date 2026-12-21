@@ -8,7 +8,7 @@
 
 各種ガイド（中国語）： [機能紹介](docs/功能介绍.md) · [利用ガイド](docs/使用指南.md) · [導入ガイド](docs/部署指南.md)
 
-![ダッシュボード](docs/screenshots/dashboard.png)
+![ダッシュボード](docs/screenshots/ja/dashboard.png)
 
 ## 主な特長
 
@@ -47,65 +47,65 @@
 
 | 教室予約 | 週表示 |
 |---|---|
-| ![教室予約](docs/screenshots/schedule-board.png) | ![週表示](docs/screenshots/schedule-week.png) |
+| ![教室予約](docs/screenshots/ja/schedule-board.png) | ![週表示](docs/screenshots/ja/schedule-week.png) |
 
 | 成績入力 | 成績分析 |
 |---|---|
-| ![成績入力](docs/screenshots/grades-entry.png) | ![成績分析](docs/screenshots/grades-stats.png) |
+| ![成績入力](docs/screenshots/ja/grades-entry.png) | ![成績分析](docs/screenshots/ja/grades-stats.png) |
 
 | 成績推移 | 試験・資格 |
 |---|---|
-| ![成績推移](docs/screenshots/student-grades.png) | ![試験・資格](docs/screenshots/student-form.png) |
+| ![成績推移](docs/screenshots/ja/student-grades.png) | ![試験・資格](docs/screenshots/ja/student-form.png) |
 
 | 業種別テンプレート | 試験区分 |
 |---|---|
-| ![業種別テンプレート](docs/screenshots/settings-presets.png) | ![試験区分](docs/screenshots/settings-exams.png) |
+| ![業種別テンプレート](docs/screenshots/ja/settings-presets.png) | ![試験区分](docs/screenshots/ja/settings-exams.png) |
 
 | 顧客管理 | 集計レポート |
 |---|---|
-| ![顧客管理](docs/screenshots/crm-customers.png) | ![集計レポート](docs/screenshots/crm-stats.png) |
+| ![顧客管理](docs/screenshots/ja/crm-customers.png) | ![集計レポート](docs/screenshots/ja/crm-stats.png) |
 
 | 学生詳細 | 注文履歴 |
 |---|---|
-| ![学生詳細](docs/screenshots/student-detail.png) | ![注文履歴](docs/screenshots/orders.png) |
+| ![学生詳細](docs/screenshots/ja/student-detail.png) | ![注文履歴](docs/screenshots/ja/orders.png) |
 
 | 自分の時間割 | 学生ホーム |
 |---|---|
-| ![自分の時間割](docs/screenshots/portal-timetable.png) | ![学生ホーム](docs/screenshots/portal-home.png) |
+| ![自分の時間割](docs/screenshots/ja/portal-timetable.png) | ![学生ホーム](docs/screenshots/ja/portal-home.png) |
 
 | 時間割 | 全体検索 |
 |---|---|
-| ![時間割](docs/screenshots/timetable.png) | ![全体検索](docs/screenshots/global-search.png) |
+| ![時間割](docs/screenshots/ja/timetable.png) | ![全体検索](docs/screenshots/ja/global-search.png) |
 
 | 通貨設定 | 管理対象の校舎 |
 |---|---|
-| ![通貨設定](docs/screenshots/rules-currency.png) | ![管理対象の校舎](docs/screenshots/user-managed-campuses.png) |
+| ![通貨設定](docs/screenshots/ja/rules-currency.png) | ![管理対象の校舎](docs/screenshots/ja/user-managed-campuses.png) |
 
 | 英語表示 | 日本語表示 |
 |---|---|
 | ![英語表示](docs/screenshots/en-grades-stats.png) | ![日本語表示](docs/screenshots/ja-settings-presets.png) |
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="スマホの時間割" width="260" />
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="スマホの成績画面" width="260" />
-  <img src="docs/screenshots/mobile-board.png" alt="スマホの教室予約" width="260" />
+  <img src="docs/screenshots/ja/mobile-portal-timetable.png" alt="スマホの時間割" width="260" />
+  <img src="docs/screenshots/ja/mobile-portal-grades.png" alt="スマホの成績画面" width="260" />
+  <img src="docs/screenshots/ja/mobile-board.png" alt="スマホの教室予約" width="260" />
 </p>
 
 | 小テスト解答 | 給与計算ルール |
 |---|---|
-| ![小テスト解答](docs/screenshots/quiz-player.png) | ![給与計算ルール](docs/screenshots/wage-rules.png) |
+| ![小テスト解答](docs/screenshots/ja/quiz-player.png) | ![給与計算ルール](docs/screenshots/ja/wage-rules.png) |
 
 | 課題提出状況 | 添削 |
 |---|---|
-| ![課題提出状況](docs/screenshots/hw-detail.png) | ![添削](docs/screenshots/hw-grade.png) |
+| ![課題提出状況](docs/screenshots/ja/hw-detail.png) | ![添削](docs/screenshots/ja/hw-grade.png) |
 
 | 授業内容 | 受講中の授業 |
 |---|---|
-| ![授業内容](docs/screenshots/course-space.png) | ![受講中の授業](docs/screenshots/portal-course.png) |
+| ![授業内容](docs/screenshots/ja/course-space.png) | ![受講中の授業](docs/screenshots/ja/portal-course.png) |
 
 | 学生アラート | 学生の出席登録 |
 |---|---|
-| ![学生アラート](docs/screenshots/alerts.png) | ![学生の出席登録](docs/screenshots/checkin-dialog.png) |
+| ![学生アラート](docs/screenshots/ja/alerts.png) | ![学生の出席登録](docs/screenshots/ja/checkin-dialog.png) |
 
 ## 機能一覧
 

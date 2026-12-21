@@ -8,7 +8,7 @@ Japanese exam prep (default), Chinese K–12 tutoring, language training and a m
 
 Guides in Chinese: [Features](docs/功能介绍.md) · [User guide](docs/使用指南.md) · [Deployment](docs/部署指南.md)
 
-![Dashboard](docs/screenshots/dashboard.png)
+![Dashboard](docs/screenshots/en/dashboard.png)
 
 ## Highlights
 
@@ -47,65 +47,65 @@ Three features are off by default. Turn them on individually under Business rule
 
 | Room bookings | Week view |
 |---|---|
-| ![Room bookings](docs/screenshots/schedule-board.png) | ![Week view](docs/screenshots/schedule-week.png) |
+| ![Room bookings](docs/screenshots/en/schedule-board.png) | ![Week view](docs/screenshots/en/schedule-week.png) |
 
 | Grade entry | Statistics |
 |---|---|
-| ![Grade entry](docs/screenshots/grades-entry.png) | ![Statistics](docs/screenshots/grades-stats.png) |
+| ![Grade entry](docs/screenshots/en/grades-entry.png) | ![Statistics](docs/screenshots/en/grades-stats.png) |
 
 | Grade trends | Exams and certificates |
 |---|---|
-| ![Grade trends](docs/screenshots/student-grades.png) | ![Exams and certificates](docs/screenshots/student-form.png) |
+| ![Grade trends](docs/screenshots/en/student-grades.png) | ![Exams and certificates](docs/screenshots/en/student-form.png) |
 
 | Industry presets | Exam types |
 |---|---|
-| ![Industry presets](docs/screenshots/settings-presets.png) | ![Exam types](docs/screenshots/settings-exams.png) |
+| ![Industry presets](docs/screenshots/en/settings-presets.png) | ![Exam types](docs/screenshots/en/settings-exams.png) |
 
 | Leads | CRM reports |
 |---|---|
-| ![Leads](docs/screenshots/crm-customers.png) | ![CRM reports](docs/screenshots/crm-stats.png) |
+| ![Leads](docs/screenshots/en/crm-customers.png) | ![CRM reports](docs/screenshots/en/crm-stats.png) |
 
 | Student profile | Orders |
 |---|---|
-| ![Student profile](docs/screenshots/student-detail.png) | ![Orders](docs/screenshots/orders.png) |
+| ![Student profile](docs/screenshots/en/student-detail.png) | ![Orders](docs/screenshots/en/orders.png) |
 
 | My timetable | Student home |
 |---|---|
-| ![My timetable](docs/screenshots/portal-timetable.png) | ![Student home](docs/screenshots/portal-home.png) |
+| ![My timetable](docs/screenshots/en/portal-timetable.png) | ![Student home](docs/screenshots/en/portal-home.png) |
 
 | Timetable | Global search |
 |---|---|
-| ![Timetable](docs/screenshots/timetable.png) | ![Global search](docs/screenshots/global-search.png) |
+| ![Timetable](docs/screenshots/en/timetable.png) | ![Global search](docs/screenshots/en/global-search.png) |
 
 | Currency | Managed campuses |
 |---|---|
-| ![Currency](docs/screenshots/rules-currency.png) | ![Managed campuses](docs/screenshots/user-managed-campuses.png) |
+| ![Currency](docs/screenshots/en/rules-currency.png) | ![Managed campuses](docs/screenshots/en/user-managed-campuses.png) |
 
 | English interface | Japanese interface |
 |---|---|
 | ![English interface](docs/screenshots/en-grades-stats.png) | ![Japanese interface](docs/screenshots/ja-settings-presets.png) |
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="Mobile timetable" width="260" />
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="Mobile grades" width="260" />
-  <img src="docs/screenshots/mobile-board.png" alt="Mobile room bookings" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-timetable.png" alt="Mobile timetable" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-grades.png" alt="Mobile grades" width="260" />
+  <img src="docs/screenshots/en/mobile-board.png" alt="Mobile room bookings" width="260" />
 </p>
 
 | Quiz player | Pay rules |
 |---|---|
-| ![Quiz player](docs/screenshots/quiz-player.png) | ![Pay rules](docs/screenshots/wage-rules.png) |
+| ![Quiz player](docs/screenshots/en/quiz-player.png) | ![Pay rules](docs/screenshots/en/wage-rules.png) |
 
 | Submissions | Marking |
 |---|---|
-| ![Submissions](docs/screenshots/hw-detail.png) | ![Marking](docs/screenshots/hw-grade.png) |
+| ![Submissions](docs/screenshots/en/hw-detail.png) | ![Marking](docs/screenshots/en/hw-grade.png) |
 
 | Course content | My courses |
 |---|---|
-| ![Course content](docs/screenshots/course-space.png) | ![My courses](docs/screenshots/portal-course.png) |
+| ![Course content](docs/screenshots/en/course-space.png) | ![My courses](docs/screenshots/en/portal-course.png) |
 
 | Student alerts | Self check-in |
 |---|---|
-| ![Student alerts](docs/screenshots/alerts.png) | ![Self check-in](docs/screenshots/checkin-dialog.png) |
+| ![Student alerts](docs/screenshots/en/alerts.png) | ![Self check-in](docs/screenshots/en/checkin-dialog.png) |
 
 ## Feature overview
 
