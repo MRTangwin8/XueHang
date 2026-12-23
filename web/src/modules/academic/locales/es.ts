@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "Abrir curso",
+    newCourse: "Crear asignatura aquí",
+    savePreview: "Guardar y ver sesiones",
+    saveOnly: "Solo guardar",
+    setupGuide: "Abre un curso en tres pasos:",
+    setupTerm: "Crear período lectivo",
+    setupPeriods: "Definir franjas horarias",
+    setupSection: "Abrir el primer curso",
+    editHint: "Haz clic en un espacio libre para abrir un curso o en uno existente para editarlo. Puedes programar varios cursos en la misma franja.",
+    noCourses: "No hay asignaturas disponibles. Crea una al abrir un curso o ve al catálogo de asignaturas.",
+    addCourse: "Nueva asignatura",
+    defaultCategory: "Categoría predeterminada: {category}. Puedes cambiarla en el catálogo de asignaturas.",
     terms: 'Semestres y franjas horarias', catalog: 'Catálogo de asignaturas', sections: 'Oferta académica', timetable: 'Horario', mine: 'Mi horario', syllabus: 'Programas de las asignaturas',
     term: 'Semestre', termName: 'Nombre del semestre', regStart: 'Inicio de la matrícula', regEnd: 'Fin de la matrícula', changeEnd: 'Fin del plazo de cambios', creditCap: 'Límite de créditos',
     defaultCap: 'Deja en blanco para usar el valor del centro', PLANNING: 'En preparación', ACTIVE: 'En curso', CLOSED: 'Finalizado', dates: 'Fechas del semestre', registration: 'Plazo de matrícula',

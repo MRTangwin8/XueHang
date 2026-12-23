@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "Offer class",
+    newCourse: "Create subject here",
+    savePreview: "Save and preview sessions",
+    saveOnly: "Save only",
+    setupGuide: "Offer a class in three steps:",
+    setupTerm: "Create a term",
+    setupPeriods: "Set class periods",
+    setupSection: "Offer your first class",
+    editHint: "Click an empty slot to offer a class or an existing class to edit it. You can schedule multiple classes in the same period.",
+    noCourses: "No subjects available. Create one when offering a class or go to the subject catalog.",
+    addCourse: "New subject",
+    defaultCategory: "Default category: {category}. You can change it in the subject catalog.",
     terms: 'Terms and periods', catalog: 'Course catalog', sections: 'Course offerings', timetable: 'Timetable', mine: 'My timetable', syllabus: 'Syllabi',
     term: 'Term', termName: 'Term name', regStart: 'Registration opens', regEnd: 'Registration closes', changeEnd: 'Add/drop deadline', creditCap: 'Credit limit',
     defaultCap: 'Leave blank for the school default', PLANNING: 'Planned', ACTIVE: 'In progress', CLOSED: 'Ended', dates: 'Term dates', registration: 'Registration period',

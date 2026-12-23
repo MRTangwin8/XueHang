@@ -10,11 +10,11 @@ export default [
   { path: 'service/attendance', component: () => import('./views/Attendance.vue'), meta: {
     title: 'service.text.attendanceManagement', group: 'service', perm: 'attendance.manage', order: 1 } },
   { path: 'service/interviews', component: () => import('./views/Interviews.vue'), props: { kind: 'CONSULT' }, meta: {
-    title: 'service.text.consultationBookings', group: 'service', perm: 'interview.manage', order: 2 } },
+    tab: 'interviews', title: 'service.text.consultationBookings', group: 'service', perm: 'interview.manage', order: 2 } },
   { path: 'service/exams', component: () => import('./views/Interviews.vue'), props: { kind: 'EXAM' }, meta: {
-    title: 'service.text.interviewBookings', group: 'service', perm: 'interview.manage', order: 3 } },
+    tab: 'interviews', title: 'service.text.interviewBookings', group: 'service', perm: 'interview.manage', order: 3 } },
   { path: 'service/interview-records', component: () => import('./views/InterviewRecords.vue'), meta: {
-    title: 'service.text.consultationInterviewRecords', group: 'service', perm: 'interview.manage', order: 4 } },
+    tab: 'interviews', title: 'service.text.consultationInterviewRecords', group: 'service', perm: 'interview.manage', order: 4 } },
   { path: 'service/documents', component: () => import('./views/Documents.vue'), meta: { title: 'service.text.documentRevision',
     group: 'service', perm: ['document.manage', 'document.review'], order: 5 } },
   { path: 'service/prints', component: () => import('./views/Prints.vue'), meta: { title: 'service.text.printing', group: 'service',
@@ -24,8 +24,8 @@ export default [
   { path: 'service/files', component: () => import('./views/FileManage.vue'), meta: { title: 'service.text.resourceManagement',
     group: 'service', perm: 'file.manage', order: 8 } },
 
-  { path: 'hr/wage-review', component: () => import('./views/WageReview.vue'), meta: { title: 'service.text.payClaimManagement',
+  { path: 'hr/wage-review', component: () => import('./views/WageReview.vue'), meta: { tab: 'wages', title: 'service.text.payClaimManagement',
     group: 'hr', perm: 'wage.review', order: 1 } },
-  { path: 'hr/wage-scope', component: () => import('./views/WageScope.vue'), meta: { title: 'service.text.payReviewScope',
+  { path: 'hr/wage-scope', component: () => import('./views/WageScope.vue'), meta: { tab: 'wages', title: 'service.text.payReviewScope',
     group: 'hr', perm: ['system.user', 'system.role'], order: 2 } },
 ] satisfies RouteRecordRaw[]

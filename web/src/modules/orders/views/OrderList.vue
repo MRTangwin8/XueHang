@@ -23,7 +23,7 @@ const canAll = computed(() => auth.can('order.all'))
 
 const rows = ref<OrderRow[]>([])
 const total = ref(0)
-const sums = ref<Record<string, { payable: number; paid: number; refunded: number }>>({})
+const sums = ref<Record<string, { payable: number; paid: number; refunded: number; outstanding: number }>>({})
 const loading = ref(false)
 
 async function load(params: Record<string, unknown>) {
@@ -45,6 +45,12 @@ const currentId = ref<number | null>(null)
 function open(row: OrderRow) {
   currentId.value = row.id
   drawer.value = true
+}
+/** 前两项名称，多出的只写数量；套餐自带的 VIP 课时行（名称为「套餐名 VIP」）不重复列出 */
+const itemNames = (o: OrderRow) => {
+  const all = (o.items ?? []).map((i) => i.name)
+  const names = all.filter((n) => !all.some((m) => n === `${m} VIP`))
+  return names.slice(0, 2).join('、') + (names.length > 2 ? ` +${names.length - 2}` : '')
 }
 const sumList = computed(() => Object.entries(sums.value))
 </script>
@@ -75,7 +81,7 @@ const sumList = computed(() => Object.entries(sums.value))
               {{ t('orders.messages.outstanding3', { p1: dict.label('currencies', cur) }) }}
             </div>
             <div class="stat-value" style="color: var(--el-color-danger)">
-              {{ money(Math.max(v.payable - v.paid, 0), cur) }}
+              {{ money(v.outstanding, cur) }}
             </div>
           </div>
         </template>
@@ -127,7 +133,7 @@ const sumList = computed(() => Object.entries(sums.value))
             <span class="spacer" />
             <DictTag dict="orderStatuses" :value="o.status" />
           </div>
-          <div class="o-line">{{ o.package?.name }} · {{ dict.label('classModes', o.classMode) }}</div>
+          <div class="o-line">{{ itemNames(o) }} · {{ dict.label('classModes', o.classMode) }}</div>
           <div class="o-line">{{ t('orders.messages.paidDue', { p1: money(o.paidAmount, o.currency), p2: money(o.payableAmount, o.currency) }) }}</div>
           <div class="o-line muted">{{ fmtDate(o.signedAt) }} · {{ o.sales?.name ?? '—' }}</div>
         </div>
@@ -135,43 +141,43 @@ const sumList = computed(() => Object.entries(sums.value))
       <el-table v-else v-loading="loading" :data="rows" class="click-rows" @row-click="open">
         <el-table-column prop="orderNo" :label="t('orders.messages.orderNumber')" width="140" />
         <el-table-column :label="t('orders.messages.student')" min-width="130">
-          <template #default="{ row }">{{ row.student.name }}<div class="muted">{{ row.student.studentNo }}</div></template>
+          <template #default="{ row }: any">{{ row.student.name }}<div class="muted">{{ row.student.studentNo }}</div></template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.tuitionPackage')" min-width="170">
-          <template #default="{ row }">
-            {{ row.package?.name }}
+        <el-table-column :label="t('orders.messages.orderItems')" min-width="170">
+          <template #default="{ row }: any">
+            {{ itemNames(row) }}
             <el-tag size="small" effect="plain" :type="row.classMode === 'CLASS' ? 'primary' : 'warning'" disable-transitions>
               {{ dict.label('classModes', row.classMode) }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.amountDue')" width="110" align="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ money(row.payableAmount, row.currency) }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.paid')" width="110" align="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ money(row.paidAmount, row.currency) }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.refunded')" width="100" align="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ row.refundedAmount ? money(row.refundedAmount, row.currency) : '' }}
           </template>
         </el-table-column>
         <el-table-column :label="t('common.status')" width="90">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <DictTag dict="orderStatuses" :value="row.status" />
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.contractDate')" width="100">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ fmtDate(row.signedAt) }}
           </template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.sales')" width="90"><template #default="{ row }">{{ row.sales?.name }}</template></el-table-column>
-        <el-table-column :label="t('common.campus')" width="100"><template #default="{ row }">{{ row.campus?.name }}</template></el-table-column>
+        <el-table-column :label="t('orders.messages.sales')" width="90"><template #default="{ row }: any">{{ row.sales?.name }}</template></el-table-column>
+        <el-table-column :label="t('common.campus')" width="100"><template #default="{ row }: any">{{ row.campus?.name }}</template></el-table-column>
         <template #empty><el-empty :description="t('orders.messages.noOrders')" /></template>
       </el-table>
       <div class="pager">

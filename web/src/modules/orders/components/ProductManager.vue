@@ -179,14 +179,14 @@ async function remove(p: Product) {
           <DictSelect v-model="form.category" dict="subjectCategories" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="t('orders.messages.price')" prop="price">
-          <el-input-number v-model="form.price" :min="0" :step="1000" :controls="false" style="width: 100%" />
+          <el-input-number v-model="form.price" :min="0" :precision="0" :max="2147483647" :step="1000" :controls="false" style="width: 100%" />
         </el-form-item>
         <template v-if="isPkg">
           <el-form-item :label="t('orders.messages.listPrice')">
-            <el-input-number v-model="form.originalPrice" :min="0" :step="1000" :controls="false" style="width: 100%" />
+            <el-input-number v-model="form.originalPrice" :min="0" :precision="0" :max="2147483647" :step="1000" :controls="false" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="t('orders.messages.includedVipHours')">
-            <el-input-number v-model="form.vipHours" :min="0" :step="1" :precision="1" style="width: 100%" />
+            <el-input-number v-model="form.vipHours" :min="0" :step="0.5" step-strictly :precision="1" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="t('orders.messages.includedSingleTermCourses')">
             <el-select v-model="form.itemIds" multiple filterable :placeholder="t('orders.messages.selectIncludedSingleTermCourses')" style="width: 100%">

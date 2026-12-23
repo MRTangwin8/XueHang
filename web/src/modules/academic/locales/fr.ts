@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "Ouvrir un cours",
+    newCourse: "Créer une matière ici",
+    savePreview: "Enregistrer et voir les séances",
+    saveOnly: "Enregistrer uniquement",
+    setupGuide: "Ouvrez un cours en trois étapes :",
+    setupTerm: "Créer une période scolaire",
+    setupPeriods: "Définir les créneaux",
+    setupSection: "Ouvrir le premier cours",
+    editHint: "Cliquez sur une case libre pour ouvrir un cours ou sur un cours pour le modifier. Plusieurs cours peuvent occuper le même créneau.",
+    noCourses: "Aucune matière disponible. Créez-en une à l’ouverture du cours ou accédez au catalogue des matières.",
+    addCourse: "Nouvelle matière",
+    defaultCategory: "Catégorie par défaut : {category}. Vous pouvez la modifier dans le catalogue des matières.",
     terms: 'Semestres et créneaux', catalog: 'Catalogue des cours', sections: 'Cours proposés', timetable: 'Emploi du temps', mine: 'Mon emploi du temps', syllabus: 'Plans de cours',
     term: 'Semestre', termName: 'Nom du semestre', regStart: 'Ouverture des inscriptions', regEnd: 'Clôture des inscriptions', changeEnd: 'Fin des modifications', creditCap: 'Plafond de crédits',
     defaultCap: 'Laisser vide pour utiliser la valeur de l’établissement', PLANNING: 'En préparation', ACTIVE: 'En cours', CLOSED: 'Terminé', dates: 'Dates du semestre', registration: 'Période d’inscription',

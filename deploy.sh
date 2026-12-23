@@ -48,9 +48,12 @@ DB_NETWORK="${DB_NETWORK-$(get DB_NETWORK)}"
 DIRECT="${DIRECT:-$(get DIRECT)}"; DIRECT="${DIRECT:-0}"
 IMAGE="${IMAGE-$(get IMAGE)}"
 # 三种对外方式：DOMAIN=自带 Caddy 自动 HTTPS；DIRECT=1 直接开放端口；默认 = 只监听本机，交给你自己的反向代理
-if [ -n "$DOMAIN" ]; then TRUST_PROXY=1; BIND=127.0.0.1; DIRECT=0; PROFILE=(--profile https)
+# TRUST_PROXY：有反向代理时默认 1；你在 .env 里改过的值（如经过两层代理时的 2）会保留。直接开放端口时固定为 0，防止伪造来访 IP
+TRUST_PROXY="${TRUST_PROXY:-$(get TRUST_PROXY)}"
+case "$TRUST_PROXY" in ""|0) TRUST_PROXY=1 ;; esac
+if [ -n "$DOMAIN" ]; then BIND=127.0.0.1; DIRECT=0; PROFILE=(--profile https)
 elif [ "$DIRECT" = "1" ]; then TRUST_PROXY=0; BIND=0.0.0.0; PROFILE=()
-else TRUST_PROXY=1; BIND=127.0.0.1; PROFILE=(); fi
+else BIND=127.0.0.1; PROFILE=(); fi
 save_env() {
   cat > "$ENV_FILE" <<EOF
 # 由 deploy.sh 生成，可手动修改后重新运行 ./deploy.sh

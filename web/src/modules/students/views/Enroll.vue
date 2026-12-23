@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
  * 支持 ?customerId= 从客户信息预填（客户模块接口不可用时忽略）。
  * 第一步只做本地校验；第二步提交时依次创建学员与订单，订单失败可重试（不会重复建档）。
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { http } from '@/api/http'
@@ -14,7 +14,7 @@ import BatchImport from '@/components/BatchImport.vue'
 import { useDict } from '@/stores/dict'
 import { useIsMobile } from '@/utils/format'
 import OrderForm from '@/modules/orders/components/OrderForm.vue'
-import { ordersApi } from '@/modules/orders/api'
+import { ordersApi, type Quote } from '@/modules/orders/api'
 import StudentForm from '../components/StudentForm.vue'
 import { emptyStudentForm, studentPayload, studentsApi, type StudentFormModel } from '../api'
 
@@ -26,6 +26,10 @@ const auth = useAuth()
 const dict = useDict()
 const isMobile = useIsMobile()
 
+const quotes = ref<Quote[]>([])
+const quoteId = ref<number>()
+const selected = computed(()=>quotes.value.find(q=>q.id===quoteId.value))
+const resetKey = ref(0)
 const step = ref(0)
 const form = ref<StudentFormModel>(emptyStudentForm())
 const studentRef = ref<InstanceType<typeof StudentForm>>()
@@ -43,6 +47,9 @@ interface CustomerLite {
 }
 
 function resetAll() {
+  resetKey.value++
+  quoteId.value=undefined
+  quotes.value=[]
   form.value = emptyStudentForm()
   form.value.salesId = auth.me?.id ?? null
   form.value.campusId = auth.me?.campusId ?? null
@@ -53,9 +60,9 @@ function resetAll() {
 }
 
 async function prefill() {
-  const cid = Number(route.query.customerId)
-  if (!cid) return
   try {
+    const cid = Number(route.query.customerId) || (route.query.quoteId ? (await ordersApi.quote(Number(route.query.quoteId))).customerId : 0)
+    if (!cid) return
     const c = (await http.get<CustomerLite>(`/crm/customers/${cid}`, { silent: true } as object)).data
     if (c.studentId) {
       ElMessage.warning(t('students.messages.customerIsAlreadyAStudent', { p1: c.name }))
@@ -77,8 +84,11 @@ async function prefill() {
     f.channelId = c.channelId
     f.organizationId = c.organizationId
     if (c.ownerId) f.salesId = c.ownerId
+    quotes.value=(await ordersApi.quotes(cid)).filter(q=>q.status==='DRAFT'||q.status==='ACCEPTED')
+    quoteId.value=route.query.quoteId ? quotes.value.find(q=>q.id===Number(route.query.quoteId))?.id : quotes.value.find(q=>q.status==='ACCEPTED')?.id
+    if (route.query.quoteId && !quoteId.value) ElMessage.warning(t('orders.f.missing'))
   } catch {
-    // 客户模块不可用或无权限：忽略预填
+    if (route.query.quoteId) ElMessage.warning(t('orders.f.missing'))
   }
 }
 
@@ -100,7 +110,7 @@ function back() {
 }
 
 async function submit() {
-  if (!orderRef.value || !(await orderRef.value.validate())) return
+  if (saving.value || !orderRef.value || !(await orderRef.value.validate())) return
   saving.value = true
   try {
     if (!created.value) {
@@ -147,6 +157,12 @@ async function copyAccount() {
       {{ t('students.messages.prefilledFromCustomerTheCustomerWillBe', { p1: customer.name }) }}
     </el-alert>
     <!-- ① 学员档案（用 v-show 保留填写内容） -->
+    <div v-if="step<2 && quotes.length" class="page-card tip quote-pick">
+      <el-select v-model="quoteId" :disabled="saving" clearable :placeholder="t('orders.f.choose')" style="width:min(320px,100%)">
+        <el-option v-for="q in quotes" :key="q.id" :value="q.id" :label="q.title+' · '+t('orders.f.'+q.status)+(q.expired?' · '+t('orders.f.expired'):'')" />
+      </el-select>
+      <span v-if="selected"> {{ t('orders.f.use',{title:selected.title}) }}</span>
+    </div>
     <div v-show="step === 0" class="page-card">
       <div class="toolbar"><h3 class="page-title">{{ t('students.messages.studentRecord') }}</h3>
         <BatchImport v-if="!customer && !route.query.customerId" kind="students" />
@@ -172,7 +188,7 @@ async function copyAccount() {
           {{ form.languageSchool }}
         </span>
       </h3>
-      <OrderForm ref="orderRef" :campus-id="form.campusId" />
+      <OrderForm :key="resetKey+':'+quoteId" :initial="selected" ref="orderRef" :campus-id="form.campusId" />
       <div class="foot-bar">
         <el-button :disabled="saving" @click="back"><el-icon class="el-icon--left"><ArrowLeft /></el-icon>{{ t('students.messages.previous') }}</el-button>
         <el-button type="primary" :loading="saving" @click="submit">{{ t('students.messages.submitEnrollment') }}</el-button>
@@ -228,4 +244,5 @@ async function copyAccount() {
   .foot-bar { margin: 8px -14px -14px; padding: 12px 14px; }
   .foot-bar .el-button { flex: 1; }
 }
+.quote-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 </style>

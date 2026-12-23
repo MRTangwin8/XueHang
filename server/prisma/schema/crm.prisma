@@ -97,6 +97,7 @@ model Customer {
 
   followUps FollowUp[]
   trials    TrialBooking[]
+  quotes    Quote[]
 
   @@index([ownerId])
   @@index([status])

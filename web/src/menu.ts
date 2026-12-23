@@ -15,3 +15,32 @@ export const MENU_GROUPS = [
 ] as const
 
 export type MenuGroupKey = (typeof MENU_GROUPS)[number]['key']
+
+/**
+ * 同一业务的多个页面合成一个菜单项：路由 meta.tab 填这里的 key，菜单只出现一项，
+ * 页面上方由 PageTabs.vue 显示标签栏。各页面仍是独立路由，网址和权限都不变。
+ *   keep      切换标签时带过去的筛选参数
+ *   remember  菜单默认打开上次用的标签
+ */
+export const MENU_TABS = {
+  daily: {},
+  customers: {},
+  crmStats: {},
+  channels: {},
+  intake: { keep: ['termId'] },
+  students: {},
+  residence: {},
+  billing: {},
+  products: {},
+  timetable: { keep: ['campusId', 'teacherId', 'classGroupId', 'roomId', 'kind', 'date'], remember: true },
+  sections: { keep: ['termId'], remember: true },
+  termSetup: {},
+  termGrades: { keep: ['termId'] },
+  homework: {},
+  interviews: {},
+  quiz: {},
+  wages: {},
+  accounts: {},
+} as const satisfies Record<string, { keep?: readonly string[]; remember?: boolean }>
+
+export type MenuTabKey = keyof typeof MENU_TABS

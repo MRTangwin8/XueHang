@@ -69,6 +69,7 @@ model ClassGroupStudent {
 
 /// VIP 班级（课时包）
 model VipPackage {
+  orderItems   OrderItem[]
   renewals     RenewalContact[]
   id           Int       @id @default(autoincrement())
   studentId    Int

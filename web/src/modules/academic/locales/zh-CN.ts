@@ -1,5 +1,10 @@
 export default {
   academic: {
+    openSection: '开课', newCourse: '现场新建科目', savePreview: '保存并预览课次', saveOnly: '仅保存',
+    setupGuide: '按这三步就能开课：', setupTerm: '建学期', setupPeriods: '设节次', setupSection: '开第一门课',
+    editHint: '点击空格开课，点击已有课程编辑。同一节次可安排多门课。',
+    noCourses: '暂无可用科目，可在开课时新建，或前往科目目录。',
+    addCourse: '新建科目', defaultCategory: '默认类别：{category}，可在科目目录中修改。',
     terms: '学期与节次', catalog: '科目目录', sections: '开讲科目', timetable: '时间割', mine: 'My 时间割', syllabus: 'シラバス',
     term: '学期', termName: '学期名称', regStart: '选课开始', regEnd: '选课截止', changeEnd: '修改期结束', creditCap: '学分上限',
     defaultCap: '留空使用学校默认值', PLANNING: '准备中', ACTIVE: '进行中', CLOSED: '已结束', dates: '学期起止', registration: '正式选课期',

@@ -1,5 +1,9 @@
 export default {
   schedule: {
+    addSession: '添加课程', singleSession: '单次排课', weeklyBatch: '按周批量排课',
+    bookVip: '预约 VIP 课', otherUsage: '其他占用（会议、活动等）', filters: '筛选',
+    emptyWeek: '本周暂无符合条件的课程，可切换日期或调整筛选。',
+    emptyMonth: '本月暂无符合条件的课程，可切换月份或调整筛选。',
     menu: {
       myHours: "我的课时",
       board: "教室预约",

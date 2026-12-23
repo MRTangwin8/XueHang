@@ -16,8 +16,8 @@ async function post(path: string, body?: FormData) {
   return r.json()
 }
 
-async function upload(id: number, e: Event) {
-  const el = e.target as HTMLInputElement, file = el.files?.[0]
+async function upload(id: number, file: File) {
+
   if (!file || busy.value)
     return
   const body = new FormData()
@@ -32,7 +32,7 @@ async function upload(id: number, e: Event) {
     error.value = true
   }
   finally {
-    el.value = ''
+
     busy.value = false
   }
 }
@@ -45,8 +45,12 @@ post('session').then(r => { data.value = r; setLocale(r.language); }).catch(() =
     <section v-for="d in data.docs" :key="d.id"><header><strong>{{d.name}}</strong><el-tag :type="d.status==='NEEDS_FIX'?'warning':'info'">{{t('intake.'+d.status)}} · {{d.count}}</el-tag></header>
       <p>{{t('intake.'+d.category)}} <b v-if="d.required"> · {{t('intake.required')}}</b><span v-if="d.translation"> · {{t('intake.translation')}}</span></p>
       <p v-if="d.feedback">{{d.feedback}}</p>
-      <label v-if="['MISSING','NEEDS_FIX'].includes(d.status)&&d.count<5">{{t('common.upload')}} · PDF / JPG / PNG<input type="file" accept="application/pdf,image/jpeg,image/png" :disabled="busy" @change="upload(d.id,$event)"/></label>
+      <el-upload v-if="['MISSING','NEEDS_FIX'].includes(d.status) && d.count < 5"
+        :disabled="busy" :show-file-list="false" accept="application/pdf,image/jpeg,image/png"
+        :http-request="({ file }: any) => upload(d.id, file)">
+        <el-button type="primary" :loading="busy">{{ t('common.upload') }} · PDF / JPG / PNG</el-button>
+      </el-upload>
     </section>
   </template><p v-else>{{t('common.loading')}}</p>
 </main></template>
-<style scoped>main{max-width:720px;margin:auto;padding:16px;overflow-wrap:anywhere}header{display:flex;align-items:center;justify-content:space-between;gap:10px}section{background:white;padding:18px;margin:14px 0;border-radius:12px;box-shadow:var(--xh-shadow)}label{display:block;color:var(--xh-primary);font-weight:600}input{display:block;max-width:100%;margin-top:12px}p{white-space:pre-line;color:var(--xh-text-2)}</style>
+<style scoped>main{max-width:720px;margin:auto;padding:16px;overflow-wrap:anywhere}header{display:flex;align-items:center;justify-content:space-between;gap:10px}section{background:white;padding:18px;margin:14px 0;border-radius:12px;box-shadow:var(--xh-shadow)}p{white-space:pre-line;color:var(--xh-text-2)}</style>

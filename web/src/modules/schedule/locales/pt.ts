@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "Adicionar aula",
+    singleSession: "Agendar aula avulsa",
+    weeklyBatch: "Agendar aulas semanais",
+    bookVip: "Agendar aula VIP",
+    otherUsage: "Outros usos (reuniões, eventos etc.)",
+    filters: "Filtros",
+    emptyWeek: "Nenhuma aula corresponde aos filtros nesta semana. Altere a data ou ajuste os filtros.",
+    emptyMonth: "Nenhuma aula corresponde aos filtros neste mês. Altere o mês ou ajuste os filtros.",
     menu: {
       myHours: "Minhas horas de aula",
       board: "Reserva de salas",

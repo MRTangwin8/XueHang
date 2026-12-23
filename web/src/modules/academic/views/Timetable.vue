@@ -3,13 +3,24 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useIsMobile } from '@/utils/format'
 import { academic, type Change, type Schedule, type Section } from '../api'
-import { local, useTerms, weekday } from '../useAcademic'
+import { local, useManagement, useTerms, weekday } from '../useAcademic'
+import SectionToolbar from '../components/SectionToolbar.vue'
 import TermSelect from '../components/TermSelect.vue'
 import SyllabusDetail from '../components/SyllabusDetail.vue'
 
 const props = defineProps<{ portal?: boolean; preview?: boolean }>()
 const { t } = useI18n()
-const { term, termId, terms, route, query } = useTerms(props.portal)
+const { term, termId, terms, termsReady, route, query } = useTerms(props.portal)
+const toolbar = ref<InstanceType<typeof SectionToolbar>>()
+const { writable } = useManagement()
+const editable = computed(() => !props.portal && !props.preview && writable.value && !!term.value && term.value.status !== 'CLOSED')
+function select(row: Section) {
+  if (editable.value) toolbar.value?.edit(row)
+  else selected.value = row
+}
+function add(weekday: number, period: number) {
+  toolbar.value?.edit(undefined, { weekday, period, roomId: chosen('room') })
+}
 const mobile = useIsMobile()
 const data = ref<Schedule>({ sections: [], changes: [], periods: [] })
 const selected = ref<Section>(), loading = ref(false)
@@ -37,37 +48,42 @@ const visibleChanges = computed(() => changes.value.filter(c => visible.value.so
 const cells = computed(() => visible.value.flatMap(row => row.slots.filter(p => !chosen('room') || p.roomId === chosen('room')).map(slot => ({
   row, slot, flags: [...new Set(visibleChanges.value.filter(c => c.termSlot === slot.id).flatMap(c => c.marks))],
 }))).sort((a, b) => a.slot.period - b.slot.period))
-const days = computed(() => Array.from({ length: 7 }, (_, i) => i + 1).filter(d => !mobile.value || cells.value.some(c => c.slot.weekday === d)))
+const days = computed(() => Array.from({ length: 7 }, (_, i) => i + 1).filter(d => editable.value || !mobile.value || cells.value.some(c => c.slot.weekday === d)))
 function original(c: Change) {
   return [c.marks.includes('TIME') && local(c.plannedStartAt, zone.value), c.marks.includes('ROOM') && c.plannedRoomName].filter(Boolean).join(' · ')
 }
-watch(termId, async id => {
+watch(termId, () => {
   selected.value = undefined
   data.value = { sections: [], changes: [], periods: [] }
+  void load()
+})
+async function load() {
+  const id = termId.value
   if (!id) return
   loading.value = true
   try {
     const result = await academic.timetable(!!props.portal, id)
     if (termId.value === id) data.value = result
   } finally { if (termId.value === id) loading.value = false }
-})
+}
 </script>
 <template>
   <div class="page" v-loading="loading">
     <div class="page-card">
       <h3 v-if="portal" class="page-title">{{ t('academic.mine') }}</h3>
-      <div v-if="!preview" class="toolbar">
+      <div v-if="portal && !preview" class="toolbar">
         <TermSelect v-model="termId" :terms="terms" />
-        <template v-if="!portal">
+      </div>
+      <SectionToolbar v-if="!portal && !preview" ref="toolbar" v-model="termId" :terms="terms" :term="term"
+        :sections="sections" :has-periods="!!data.periods.length" :ready="termsReady && !loading" :reload="load">
           <el-select v-for="key in filters" :key="key" filterable clearable :model-value="chosen(key)" style="width:175px"
             :placeholder="t('academic.' + labels[key])" @change="(id?: number) => query({ [key]: id })">
             <el-option v-for="[id, name] in options[key]" :key="id" :label="name" :value="id" />
           </el-select>
-        </template>
-      </div>
-      <el-empty v-if="!cells.length && !loading" :description="t(term ? 'academic.noSlots' : 'academic.noTerm')" />
-      <template v-if="term && cells.length">
-        <p class="hint">{{ t('academic.zone', { zone }) }} · {{ t('academic.scheduleHint') }}</p>
+      </SectionToolbar>
+      <el-empty v-if="termsReady && !cells.length && !loading && !editable && (portal || !writable || term)" :description="t(term ? 'academic.noSlots' : 'academic.noTerm')" />
+      <template v-if="term && (cells.length || (editable && data.periods.length))">
+        <p class="hint">{{ t('academic.zone', { zone }) }} · {{ t(editable ? 'academic.editHint' : 'academic.scheduleHint') }}</p>
         <div class="scroll"><div class="grid" :class="{ mobile }">
           <template v-if="!mobile">
             <b class="heading" style="grid-area:1/1">{{ t('academic.period') }}</b>
@@ -78,13 +94,17 @@ watch(termId, async id => {
           <template v-for="d in days" :key="d">
             <b class="heading" :style="mobile ? {} : { gridArea: '1 / ' + (d + 1) }">{{ weekday(d) }}</b>
             <template v-for="p in data.periods" :key="p.no">
-              <div v-if="!mobile || cells.some(c => c.slot.weekday === d && c.slot.period === p.no)" class="cell"
+              <div v-if="editable || !mobile || cells.some(c => c.slot.weekday === d && c.slot.period === p.no)" class="cell" :class="{ editable }" @click.self="add(d, p.no)"
                 :style="mobile ? {} : { gridArea: (p.no + 1) + ' / ' + (d + 1) }">
-                <button v-for="c in cells.filter(c => c.slot.weekday === d && c.slot.period === p.no)" :key="c.slot.id" @click="selected = c.row">
+                <button v-for="c in cells.filter(c => c.slot.weekday === d && c.slot.period === p.no)" :key="c.slot.id" @click="select(c.row)">
                   <small v-if="mobile">{{ t('academic.periodNo', { n: p.no }) }} · {{ p.start }}–{{ p.end }}</small>
                   <strong>{{ c.row.course.name }}</strong>
                   {{ c.row.teacher?.name }} · {{ c.slot.roomName }}
                   <div v-if="c.flags.length"><el-icon v-for="flag in c.flags" :key="flag" :title="t('academic.marks.' + flag)"><component :is="icons[flag]" /></el-icon></div>
+                </button>
+                <button v-if="editable" class="add-slot" :aria-label="weekday(d) + t('academic.periodNo', { n: p.no }) + t('academic.openSection')"
+                  @click="add(d, p.no)">
+                  <span v-if="mobile">{{ t('academic.periodNo', { n: p.no }) }} · {{ p.start }}–{{ p.end }}</span> ＋
                 </button>
               </div>
             </template>
@@ -116,9 +136,12 @@ watch(termId, async id => {
 .heading, .axis { background:var(--el-fill-color-light); padding:12px 4px }
 .axis small, button strong { display:block }
 .cell { min-height:64px }
-button { border:0; border-left:3px solid var(--xh-primary); border-radius:6px; background:var(--xh-kind-class-bg); color:var(--xh-kind-class); width:100%; padding:8px; text-align:left; cursor:pointer; overflow-wrap:anywhere; line-height:1.6 }
-button:hover { box-shadow:inset 0 0 0 1px var(--xh-primary) }
-button + button { margin-top:6px }
+button:not(.el-button) { border:0; border-left:3px solid var(--xh-primary); border-radius:6px; background:var(--xh-kind-class-bg); color:var(--xh-kind-class); width:100%; padding:8px; text-align:left; cursor:pointer; overflow-wrap:anywhere; line-height:1.6 }
+button:not(.el-button):hover { box-shadow:inset 0 0 0 1px var(--xh-primary) }
+.cell button + button { margin-top:6px }
+.cell.editable { display:flex; flex-direction:column; cursor:copy }
+.cell button.add-slot { border:0; flex:1; text-align:center; background:transparent; color:var(--xh-primary); opacity:.28; padding:3px }
+.cell:hover button.add-slot, .cell button.add-slot:focus, .mobile button.add-slot { opacity:.85; background:var(--xh-primary-soft) }
 .mobile { display:block; min-width:0; background:transparent; border:0 }
 .mobile .heading { display:block; text-align:left; padding:8px; border-radius:6px }
 .mobile .cell { padding:6px 0 }

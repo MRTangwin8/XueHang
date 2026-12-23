@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { adminChildren } from '@/router'
-import { MENU_GROUPS } from '@/menu'
 import { useAuth } from '@/stores/auth'
-import { ruleOn } from '@/utils/portal'
+import { buildMenu, type MenuItem } from '@/utils/menu'
 import { useIsMobile } from '@/utils/format'
 import { useVersion, versionText } from '@/utils/version'
+import PageTabs from '@/components/PageTabs.vue'
 import NotificationBell from '@/components/NotificationBell.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import LangSwitcher from '@/components/LangSwitcher.vue'
@@ -24,23 +23,19 @@ const version = useVersion()
 const hidden = ref(false)
 const drawer = ref(false)
 
-/** 菜单由路由 meta 自动生成：分组 → meta.order 排序 → 权限过滤 */
-const menu = computed(() =>
-  MENU_GROUPS.map((g) => ({
-    ...g,
-    items: adminChildren
-      .filter((r) => r.meta?.group === g.key && !r.meta?.hidden && auth.can(r.meta?.perm) && ruleOn(r.meta?.rule))
-      .sort((a, b) => (a.meta?.order ?? 50) - (b.meta?.order ?? 50))
-      .map((r) => ({ path: '/' + r.path, title: tt(r.meta?.title) || r.path })),
-  })).filter((g) => g.items.length),
-)
+/** 菜单由路由 meta 自动生成：分组 → meta.order 排序 → 权限过滤，同一 meta.tab 的页面合成一项 */
+const menu = computed(() => {
+  void route.path // 切换标签后重新取「上次用的标签」
+  return buildMenu()
+})
 
 /** 分组折叠状态（默认展开当前分组 + 前三个） */
 const folded = reactive<Record<string, boolean>>({})
 const isOpen = (key: string) => folded[key] !== true
 const toggle = (key: string) => (folded[key] = isOpen(key))
 
-const isActive = (p: string) => (p === '/' ? route.path === '/' : route.path === p || route.path.startsWith(p + '/'))
+const under = (p: string) => (p === '/' ? route.path === '/' : route.path === p || route.path.startsWith(p + '/'))
+const isActive = (it: MenuItem) => it.paths.some(under)
 const groupTitle = computed(() => (route.meta.group ? t(`menu.${route.meta.group}`) : ''))
 const initial = computed(() => auth.me?.name?.slice(-1) ?? '')
 
@@ -66,7 +61,7 @@ function logout() {
               <el-icon class="caret" :class="{ open: isOpen(g.key) }"><ArrowRight /></el-icon>
             </div>
             <div v-show="isOpen(g.key)" class="items">
-              <router-link v-for="it in g.items" :key="it.path" :to="it.path" class="item" :class="{ active: isActive(it.path) }">{{ it.title }}</router-link>
+              <router-link v-for="it in g.items" :key="it.paths[0]" :to="it.path" class="item" :class="{ active: isActive(it) }">{{ it.title }}</router-link>
             </div>
           </div>
         </nav>
@@ -84,7 +79,7 @@ function logout() {
               <el-icon class="caret" :class="{ open: isOpen(g.key) }"><ArrowRight /></el-icon>
             </div>
             <div v-show="isOpen(g.key)" class="items">
-              <router-link v-for="it in g.items" :key="it.path" :to="it.path" class="item" :class="{ active: isActive(it.path) }">{{ it.title }}</router-link>
+              <router-link v-for="it in g.items" :key="it.paths[0]" :to="it.path" class="item" :class="{ active: isActive(it) }">{{ it.title }}</router-link>
             </div>
           </div>
         </nav>
@@ -133,6 +128,7 @@ function logout() {
         <el-button size="small" type="warning" @click="router.push('/profile')">{{ t('layout.changeNow') }}</el-button>
       </div>
       <main class="content">
+        <PageTabs />
         <router-view />
       </main>
     </section>

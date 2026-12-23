@@ -85,14 +85,30 @@ export interface OrderRow {
   expireAt: string | null
   createdAt: string
   note: string | null
+  /** 列表里只有名称 */
+  items?: { name: string }[]
 }
 
+export interface Line {
+  id?: number; productId?: number | null; kind: 'VIP' | 'GENERAL'; name: string; price: number; quantity: number
+  amount: number; hours?: number | null; subject?: string | null; expireAt?: string | null; teacherIds?: number[]
+  listPrice?: number | null; teachers?: UserLite[]; included?: boolean
+  vipPackage?: { id: number; status?: string; usedHours: number; pendingHours: number; totalHours: number; deletedAt: string | null } | null
+}
+export interface Installment { dueDate: string; amount: number }
+export interface Quote {
+  id: number; customerId: number; title: string; currency: string; items: Line[]; installments: Installment[]
+  discountAmount: number; discountReason: string | null; payableAmount: number; validUntil: string | null
+  status: 'DRAFT' | 'ACCEPTED' | 'VOID' | 'CONVERTED'; orderNo?: string; updatedAt: string; expired: boolean; version: number; note: string | null
+}
 export interface OrderDetail extends OrderRow {
-  items: { id: number; name: string; price: number; quantity: number; productId: number | null }[]
+  items: Line[]
+  updatedAt: string
+  installments: Installment[]
   payments: Payment[]
   refunds: Refund[]
   vipPackages: { id: number; name: string; subject: string | null; totalHours: number; usedHours: number; pendingHours: number; status: string }[]
-  access: { canPay: boolean; canRefund: boolean; canEdit: boolean; canCancel: boolean }
+  access: { canPay: boolean; canRefund: boolean; canEdit: boolean; canEditItems: boolean; canCancel: boolean }
 }
 
 export interface PaymentInput {
@@ -106,11 +122,9 @@ export interface PaymentInput {
 
 export interface OrderInput {
   studentId: number
-  packageId: number | null
-  classMode: string
-  vipHours: number | null
-  vipContent: string | null
-  extraProductIds: number[]
+  items: Line[]
+  installments: Installment[]
+  quoteId?: number
   currency: string
   discountAmount: number
   discountReason: string | null
@@ -124,21 +138,27 @@ export interface OrderInput {
 export type Sums = Record<string, number>
 
 export const ordersApi = {
+  quotes: (customerId: number) => api.get<Quote[]>('/orders/quotes', { customerId }),
+  quote: (id: number) => api.get<Quote>('/orders/quotes/' + id),
+  saveQuote: (body: object, id?: number) => id ? api.put<Quote>('/orders/quotes/' + id,body) : api.post<Quote>('/orders/quotes',body),
+  copyQuote: (id: number) => api.post<Quote>('/orders/quotes/' + id + '/copy'),
+  quoteStatus: (q: Quote, status: string) => api.post('/orders/quotes/' + q.id + '/status',{ status, version: q.version }),
+  deleteQuote: (id: number) => api.delete('/orders/quotes/' + id),
   products: (params: { type?: 'SINGLE' | 'PACKAGE'; q?: string; active?: boolean; campusId?: number }) => api.get<Product[]>('/orders/products', params),
   createProduct: (body: ProductInput) => api.post<Product>('/orders/products', body),
   updateProduct: (id: number, body: ProductInput) => api.put(`/orders/products/${id}`, body),
   deleteProduct: (id: number) => api.delete(`/orders/products/${id}`),
 
   list: (params: Record<string, unknown>) =>
-    api.get<Paged<OrderRow> & { scope: string; sums: Record<string, { payable: number; paid: number; refunded: number }> }>('/orders', params),
+    api.get<Paged<OrderRow> & { scope: string; sums: Record<string, { payable: number; paid: number; refunded: number; outstanding: number }> }>('/orders', params),
   get: (id: number) => api.get<OrderDetail>(`/orders/${id}`),
   create: (body: OrderInput) => api.post<OrderRow>('/orders', body),
-  update: (id: number, body: { note?: string | null; expireAt?: string | null; discountAmount?: number; discountReason?: string | null }) =>
+  update: (id: number, body: { updatedAt: string; items?: Line[]; installments?: Installment[]; note?: string | null; expireAt?: string | null; discountAmount?: number; discountReason?: string | null }) =>
     api.put<OrderRow>(`/orders/${id}`, body),
   cancel: (id: number) => api.post(`/orders/${id}/cancel`),
-  pay: (id: number, body: PaymentInput) => api.post(`/orders/${id}/payments`, body),
+  pay: (id: number, body: PaymentInput & { allowOver?: boolean }) => api.post(`/orders/${id}/payments`, body),
   deletePayment: (pid: number) => api.delete(`/orders/payments/${pid}`),
-  refund: (id: number, body: { amount: number | null; method: string | null; refundedAt: string | null; reason: string | null }) =>
+  refund: (id: number, body: { amount: number | null; method: string | null; refundedAt: string | null; reason: string | null; finishVip?: boolean }) =>
     api.post(`/orders/${id}/refunds`, body),
 
   payments: (params: Record<string, unknown>) => api.get<Paged<Payment> & { sums: Sums }>('/orders/payments', params),

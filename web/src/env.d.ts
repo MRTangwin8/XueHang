@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import 'vue-router'
-import type { MenuGroupKey } from './menu'
+import type { MenuGroupKey, MenuTabKey } from './menu'
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
@@ -18,6 +18,10 @@ declare module 'vue-router' {
     perm?: string | string[]
     /** 菜单内排序，越小越靠前 */
     order?: number
+    /** 同一业务的多个页面合成一个菜单项，页面上方显示标签栏（见 src/menu.ts 的 MENU_TABS） */
+    tab?: MenuTabKey
+    /** 标签栏里的短名称，不填用 title */
+    tabTitle?: string
     /** 不在菜单显示（如详情页） */
     hidden?: boolean
     /** 无需登录 */

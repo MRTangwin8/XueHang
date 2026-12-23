@@ -1,63 +1,29 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 课程表：周视图（时间 × 星期），可按校区 / 老师 / 班课 / 教室 / 类型筛选；点课次直接确认或修改 */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import CampusSelect from '@/components/CampusSelect.vue'
-import RoomSelect from '@/components/RoomSelect.vue'
-import UserSelect from '@/components/UserSelect.vue'
-import { useAuth } from '@/stores/auth'
 import { useIsMobile } from '@/utils/format'
-import { dayjs, today, toApi } from '@/utils/time'
-import { scheduleApi, type SessionItem, type SessionPreset } from '../api'
+import { dayjs, today } from '@/utils/time'
+import { scheduleApi, type SessionItem } from '../api'
 import { weekdayLabel, addDays, dateOf, hm, kindStyle, layoutColumns, minutesOfDay, mondayOf, timeRange } from '../utils'
-import ClassSelect from '../components/ClassSelect.vue'
+import { useScheduleFilters } from '../useScheduleFilters'
+import ScheduleToolbar from '../components/ScheduleToolbar.vue'
 import KindLegend from '../components/KindLegend.vue'
-import SessionDialog from '../components/SessionDialog.vue'
 import SessionDrawer from '../components/SessionDrawer.vue'
 
 const { t } = useI18n()
 
-const route = useRoute()
-const router = useRouter()
-const auth = useAuth()
+const { q, canCreate, list, loading, sessions } = useScheduleFilters('week')
+const toolbar = ref<InstanceType<typeof ScheduleToolbar>>()
 const isMobile = useIsMobile()
-const canCreate = computed(() => auth.can(['schedule.edit', 'schedule.own']))
-const num = (v: unknown) => (v ? Number(v) : null)
-
-const q = reactive({
-  week: mondayOf((route.query.week as string) || today()),
-  campusId: route.query.campusId ? Number(route.query.campusId) : auth.me?.campusId ?? null,
-  teacherId: num(route.query.teacherId),
-  classGroupId: num(route.query.classGroupId),
-  roomId: num(route.query.roomId),
-  kind: (route.query.kind as string) || '',
-})
-const list = ref<SessionItem[]>([])
-const loading = ref(false)
-
-async function load() {
-  loading.value = true
-  try {
-    list.value = await scheduleApi.sessions({
-      from: toApi(q.week), to: toApi(addDays(q.week, 7)), campusId: q.campusId, teacherId: q.teacherId,
-      classGroupId: q.classGroupId, roomId: q.roomId, kind: q.kind || undefined,
-    })
-  } finally {
-    loading.value = false
-  }
-}
-watch(q, () => {
-  router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v !== null && v !== '')) as Record<string, string> })
-  load()
-})
-onMounted(load)
+const week = computed(() => mondayOf(q.date))
+const load = sessions(() => ({ from: week.value, to: addDays(week.value, 7) }))
 
 // ---------------- 网格 ----------------
 const START_H = 8, END_H = 22, HOUR_H = 52
 const hours = Array.from({ length: END_H - START_H }, (_, i) => START_H + i)
-const days = computed(() => Array.from({ length: 7 }, (_, i) => addDays(q.week, i)))
+const days = computed(() => Array.from({ length: 7 }, (_, i) => addDays(week.value, i)))
 const byDay = computed(() => {
   const m = new Map<string, SessionItem[]>()
   for (const s of list.value) {
@@ -93,53 +59,29 @@ async function quickConfirm(s: SessionItem) {
 }
 
 // ---------------- 对话框 ----------------
-const dlg = ref(false)
-const preset = ref<SessionPreset | null>(null)
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
 function onColumnClick(d: string, e: MouseEvent) {
   if (!canCreate.value) return
   const min = START_H * 60 + Math.floor(e.offsetY / (HOUR_H / 2)) * 30
-  preset.value = { campusId: q.campusId, date: d, startTime: hm(min), endTime: hm(Math.min(min + 60, 23 * 60)), roomId: q.roomId, teacherId: q.teacherId,
-    classGroupId: q.classGroupId, kind: q.classGroupId ? 'CLASS' : undefined }
-  dlg.value = true
+  toolbar.value?.open({ date: d, startTime: hm(min), endTime: hm(Math.min(min + 60, 23 * 60)) })
 }
 function open(id: number) {
   currentId.value = id
   drawer.value = true
 }
-const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
+const weekLabel = computed(() => `${week.value} ~ ${addDays(week.value, 6).slice(5)}`)
+function hint(e: MouseEvent) {
+  const el = e.currentTarget as HTMLElement
+  el.style.setProperty('--hint', e.offsetY + 'px')
+}
 </script>
 
 <template>
   <div class="page">
     <div class="page-card">
-      <div class="toolbar">
-        <el-button-group>
-          <el-button icon="ArrowLeft" @click="q.week = addDays(q.week, -7)" />
-          <el-button @click="q.week = mondayOf(today())">{{ t('schedule.thisWeek') }}</el-button>
-          <el-button icon="ArrowRight" @click="q.week = addDays(q.week, 7)" />
-        </el-button-group>
-        <el-date-picker
-          :model-value="q.week"
-          type="week"
-          :format="t('schedule.yyyyWeekWw')"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          style="width: 160px"
-          @update:model-value="(v: string) => (q.week = mondayOf(v))"
-        />
-        <CampusSelect v-model="q.campusId" :placeholder="t('common.allCampuses')" />
-        <UserSelect v-model="q.teacherId" identity="TEACHER" :placeholder="t('schedule.allTeachers')" />
-        <ClassSelect v-model="q.classGroupId" :campus-id="q.campusId" include-finished class="cls" />
-        <RoomSelect v-model="q.roomId" :campus-id="q.campusId" :placeholder="t('schedule.allRooms')" />
-        <el-select v-model="q.kind" :placeholder="t('schedule.allTypes')" clearable>
-          <el-option value="CLASS" :label="t('schedule.groupClass')" /><el-option value="VIP" label="VIP" /><el-option
-            value="OTHER"
-            :label="t('schedule.otherBooking')"
-          />
-        </el-select>
-      </div>
+      <ScheduleToolbar ref="toolbar" page="week" :q="q" :can-create="canCreate"
+        :empty="!loading && !list.length" @saved="load" />
       <div class="summary">
         <b>{{ weekLabel }}</b>
         <span class="muted">{{ t('schedule.totalSessions', { p0: list.length }) }}</span>
@@ -193,7 +135,7 @@ const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
               class="tt-col"
               :class="{ today: d === today(), creatable: canCreate }"
               :style="{ '--hh': `${HOUR_H}px` }"
-              @click.self="onColumnClick(d, $event)"
+              @mousemove.self="hint" @click.self="onColumnClick(d, $event)"
             >
               <div
                 v-for="b in blocks(d)"
@@ -225,13 +167,11 @@ const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
       </div>
     </div>
 
-    <SessionDialog v-model="dlg" :preset="preset" @saved="load" />
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="load" />
   </div>
 </template>
 
 <style scoped>
-.toolbar .cls { width: 180px; }
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
 .summary .spacer { flex: 1; }
 .tt-scroll { contain: inline-size; overflow: auto; max-height: calc(100vh - 250px); border: 1px solid var(--xh-border); border-radius: 10px; }
@@ -259,7 +199,7 @@ const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
 .tt-block.CONFIRMED { background: color-mix(in srgb, var(--bg) 55%, #fff); }
 .tt-block.SCHEDULED.past { border-left-style: dashed; }
 .bt { color: var(--c); font-weight: 650; display: flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bn { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn { font-weight: 500; overflow-wrap: anywhere; }
 .bm { color: var(--xh-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ok { color: var(--xh-teal); }
 .quick {
@@ -267,6 +207,12 @@ const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
   background: var(--xh-primary); color: #fff; display: flex; align-items: center; justify-content: center; opacity: 0.85;
 }
 .quick:hover { opacity: 1; }
+/* 同一时段课多时卡片很窄，按钮会盖住课名：平时隐藏，鼠标移上去才出现（点卡片打开详情也能确认） */
+.tt-block { container-type: inline-size; }
+@container (max-width: 110px) {
+  .quick { display: none; }
+  .tt-block:hover .quick { display: flex; }
+}
 .m-day { background: #fff; border: 1px solid var(--xh-border); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 .m-day-head { display: flex; gap: 8px; align-items: center; font-weight: 600; }
 .m-day-head.today { color: var(--xh-primary); }
@@ -274,4 +220,10 @@ const weekLabel = computed(() => `${q.week} ~ ${addDays(q.week, 6).slice(5)}`)
 .m-item .t { color: var(--c); font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .m-item .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-item.SCHEDULED.past { border-left-style: dashed; }
+.creatable { position: relative }
+.creatable:hover:not(:has(> :hover))::after {
+  content: '+'; pointer-events: none; position: absolute; transform: translate(-50%, -50%);
+  left: 50%; top: 50%; font-size: 21px; color: var(--xh-primary); opacity: .45;
+}
+.tt-col.creatable:hover:not(:has(> :hover))::after { top: var(--hint, 50%) }
 </style>

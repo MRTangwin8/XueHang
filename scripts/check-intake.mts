@@ -213,11 +213,31 @@ try {
   await download(m, f.url)
   await session(key, 404)
   RULES.intakeEnabled = true
-  await move('SCREENING')
+  const warning = await move('SCREENING', 400)
+  assert.equal(warning.details.confirmMissing, true)
+  assert.equal(warning.details.missingRequired, 8)
+  await act('status', { status: 'SCREENING', confirmMissing: true })
   await move('ACCEPTED')
-  await move('COE_SUBMITTED', 400)
-  await update({ submittedAt: '2026-12-01' })
-  await move('COE_SUBMITTED')
+  const accepted = await read()
+  const submission = { version: accepted.version, status: 'COE_SUBMITTED', submittedAt: '2026-12-01', receipt: 'A-1' }
+  const rejected = await request(m, 'PUT', path + '/status', submission, 400)
+  assert.equal(rejected.message, '还有 8 份必交材料未确认，请先确认或填写原因')
+  assert.equal((await read()).submittedAt, null)
+  for (const token of [reader, sales.token, view])
+    await request(token, 'PUT', path + '/status', { ...submission, reason: '补交' }, 403)
+  await request(cross, 'PUT', path + '/status', submission, 404)
+  const advances = await Promise.all([1, 2].map(() => app.inject({
+    method: 'PUT', url: '/api/' + path + '/status', headers: { authorization: 'Bearer ' + m },
+    payload: { ...submission, reason: '原件后补' },
+  })))
+  assert.deepEqual(advances.map(r => r.statusCode).sort(), [200, 409])
+  checks += 2
+  const submitted = await read()
+  assert.equal(submitted.version, accepted.version + 1)
+  assert.equal(submitted.receipt, 'A-1')
+  assert.equal(submitted.events[0].reason, '原件后补')
+  assert.ok(submitted.events[0].fields.includes('submittedAt'))
+  assert.equal(submitted.status, 'COE_SUBMITTED')
   await session(key, 404)
   await move('COE_ISSUED', 400)
   await move('COE_DENIED', 400)
@@ -337,6 +357,71 @@ try {
       assert.match(text, /不交付率 =/)
   }
   assert.equal(await db.operationLog.count({ where: { action: 'export', entity: 'Applicant' } }), 2)
+  const invalid = await request(m, 'POST', list, { termId, name: 'Test', education: 'invalid' }, 400)
+  assert.equal(invalid.message, '最终学历：请从列表中选择')
+  const { fmtZoned } = await import('../server/src/lib/time.ts')
+  const today = Date.parse(fmtZoned(new Date(), 'YYYY-MM-DD', 'Asia/Tokyo'))
+  const day = (n: number) => new Date(today + n * 86400000)
+  const batch = await db.intakeTerm.create({ data: {
+    ...term, name: 'Test dates', docsDue: day(12), submissionDue: day(20), startsAt: day(90),
+  } })
+  const fixtures = [
+    { status: 'VISA_APPLIED', expiresAt: day(-3) },
+    { status: 'VISA_ISSUED', expectedAt: day(5), expiresAt: day(1) },
+    { status: 'COE_ISSUED', tuitionAt: day(7), expiresAt: day(14) },
+    { status: 'VISA_ISSUED', expiresAt: day(8) },
+    { status: 'SCREENING' }, { status: 'ACCEPTED' },
+    { status: 'COE_SUBMITTED', submittedAt: day(-10) },
+    { status: 'ENROLLED' }, { status: 'REJECTED' },
+  ]
+  for (const row of fixtures) {
+    await db.applicant.create({ data: {
+      ...seed, termId: batch.id, ...row, name: row.status,
+      ...(row.status === 'SCREENING' && { docs: { create: [
+        { name: 'A', category: 'OTHER', required: true, translation: false },
+        { name: 'B', category: 'OTHER', required: true, translation: false, status: 'NOT_NEEDED' },
+      ] } }),
+    } })
+  }
+  const endpoint = list + '?termId=' + batch.id
+  const pages = await Promise.all([1, 2, 3, 4].map(page => request(m, 'GET', endpoint + '&pageSize=2&page=' + page)))
+  const ordered = pages.flatMap(p => p.items)
+  assert.deepEqual(ordered.map(r => r.overdueDays), [3, -5, -7, -8, -12, -20, null])
+  assert.deepEqual(ordered.map(r => r.dueKind), ['expiresAt', 'expectedAt', 'tuitionAt', 'expiresAt', 'docsDue', 'submissionDue', null])
+  assert.equal(ordered[6].waitingDays, 10)
+  assert.equal(ordered[4].missingRequired, 1)
+  assert.equal(ordered[5].nextStatus, 'COE_SUBMITTED')
+  assert.deepEqual(pages[0].phaseCounts, { prepare: 1, coe: 3, arrival: 3, finished: 2, active: 7, all: 9 })
+  assert.deepEqual((await request(m, 'GET', endpoint + '&todo=true')).items.map((r: any) => r.overdueDays), [3, -5, -7, -12])
+  assert.equal((await request(m, 'GET', endpoint + '&phase=finished')).total, 2)
+  assert.equal((await request(m, 'GET', endpoint + '&status=REJECTED')).total, 1)
+  assert.equal((await request(sales.token, 'GET', endpoint + '&phase=all')).phaseCounts.all, 0)
+  const check = await request(m, 'POST', list, { termId, name: 'Checklist' })
+  const testPath = `${list}/${check.id}`
+  const original = await request(m, 'GET', testPath)
+  const docIds = original.docs.slice(0, 2).map((d: any) => d.id)
+  const batchConfirm = { version: 0, action: 'BATCH_CONFIRM', docIds }
+  await request(view, 'POST', testPath + '/docs', batchConfirm, 403)
+  await request(m, 'POST', testPath + '/docs', { ...batchConfirm, docIds: [...docIds, financial] }, 404)
+  assert.equal((await request(m, 'GET', testPath)).docs[0].status, 'MISSING')
+  await request(m, 'POST', testPath + '/docs', batchConfirm)
+  const template = await request(m, 'POST', 'intake/templates', {
+    name: 'Checklist', countries: ['XX'], items: [
+      { name: original.docs[0].name, category: 'OTHER', required: false, translation: true },
+      { name: 'Additional', category: 'OTHER', required: false, translation: false },
+    ],
+  })
+  await request(m, 'POST', testPath + '/docs', { version: 1, action: 'APPLY_TEMPLATE', templateId: template.id })
+  const applied = await request(m, 'GET', testPath)
+  assert.equal(applied.docs.length, original.docs.length + 1)
+  assert.ok(applied.docs.slice(0, 2).every((d: any) => d.status === 'CONFIRMED'))
+  const change = { version: 2, termId: next, reason: '延期' }
+  await request(m, 'PUT', testPath + '/term', { ...change, termId: 999999 }, 404)
+  await request(m, 'PUT', testPath + '/term', change)
+  const moved = await request(m, 'GET', testPath)
+  assert.equal(moved.termId, next)
+  assert.equal(moved.version, 3)
+  assert.equal(moved.events[0].reason, '延期')
   const standalone = await request(m, 'POST', list, { termId, name: 'No CRM' })
   const standalonePath = list + '/' + standalone.id
   await request(m, 'POST', standalonePath + '/status', { version: 0, status: 'WITHDRAWN', reason: 'cancel' })

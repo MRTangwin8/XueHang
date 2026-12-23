@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "Unterricht hinzufügen",
+    singleSession: "Einzeltermin",
+    weeklyBatch: "Wöchentliche Termine planen",
+    bookVip: "VIP-Unterricht buchen",
+    otherUsage: "Andere Nutzung (Besprechungen, Veranstaltungen usw.)",
+    filters: "Filter",
+    emptyWeek: "Diese Woche gibt es keine passenden Kurse. Ändern Sie das Datum oder die Filter.",
+    emptyMonth: "Diesen Monat gibt es keine passenden Kurse. Ändern Sie den Monat oder die Filter.",
     menu: {
       myHours: "Meine Unterrichtsstunden",
       board: "Raumbuchung",

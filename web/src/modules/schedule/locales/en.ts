@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "Add class",
+    singleSession: "Schedule once",
+    weeklyBatch: "Schedule weekly classes",
+    bookVip: "Book VIP class",
+    otherUsage: "Other use (meetings, events, etc.)",
+    filters: "Filters",
+    emptyWeek: "No matching classes this week. Change the date or adjust the filters.",
+    emptyMonth: "No matching classes this month. Change the month or adjust the filters.",
     menu: {
       myHours: "My lesson hours",
       board: "Room bookings",

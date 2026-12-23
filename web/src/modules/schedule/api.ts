@@ -134,6 +134,8 @@ export interface VipDetail extends VipPackage { sessions: SessionItem[] }
 
 /** 新建课次对话框的预填值 */
 export interface SessionPreset {
+  note?: string
+  hours?: number
   kind?: SessionKind
   campusId?: number | null
   roomId?: number | null

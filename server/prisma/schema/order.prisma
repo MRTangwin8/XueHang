@@ -37,6 +37,7 @@ model PackageItem {
 
 model Order {
   installments OrderInstallment[]
+  quote Quote?
   id             Int            @id @default(autoincrement())
   orderNo        String         @unique
   studentId      Int
@@ -82,6 +83,53 @@ model OrderItem {
   name      String
   price     Int
   quantity  Int            @default(1)
+  /// GENERAL 一般项目 | VIP 课时（hours 为课时数，price 为每课时单价）
+  kind      String         @default("GENERAL")
+  hours     Float?
+  /// 行小计（四舍五入到货币主单位）；空 = 旧数据，按 price × quantity
+  amount    Int?
+  /// 带入时的商品原价，用于对比改价；手写项目为空
+  listPrice Int?
+  subject   String?
+  /// 担当老师 JSON：[userId]
+  teacherIds String?
+  expireAt  DateTime?
+  sort      Int            @default(0)
+  /// 本行生成的课时包（不加唯一约束，避免旧库升级时触发 Prisma 的数据丢失警告；由接口保证一一对应）
+  vipPackageId Int?
+  vipPackage   VipPackage? @relation(fields: [vipPackageId], references: [id])
+
+  @@index([vipPackageId])
+}
+
+/// 客户报价：转学员前谈好的收费方案，不计入应收和业绩；成交后转成订单
+model Quote {
+  id             Int       @id @default(autoincrement())
+  customerId     Int
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  title          String
+  currency       String    @default("JPY")
+  /// 明细 JSON，结构与建单接口的 items 相同
+  items          String
+  /// 分期 JSON：[{ dueDate, amount }]
+  installments   String?
+  discountAmount Int       @default(0)
+  discountReason String?
+  payableAmount  Int       @default(0)
+  validUntil     DateTime?
+  note           String?
+  /// DRAFT 草稿 | ACCEPTED 客户已同意 | CONVERTED 已转订单 | VOID 作废
+  status         String    @default("DRAFT")
+  orderId        Int?      @unique
+  order          Order?    @relation(fields: [orderId], references: [id])
+  createdById    Int?
+  createdBy      User?     @relation("QuoteCreator", fields: [createdById], references: [id])
+  version        Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  @@index([customerId])
 }
 
 model Payment {

@@ -5,8 +5,8 @@ import { useDialogWidth } from '@/utils/format'
 import { academic, type Course, type Options, type Section, type Slot, type Term, type Syllabus } from '../api'
 import { useManagement, weekday } from '../useAcademic'
 
-const props = defineProps<{ term: Term; row?: Section }>()
-const emit = defineEmits<{ close: []; saved: [id: number, changed: boolean] }>()
+const props = defineProps<{ term: Term; row?: Section; slot?: Slot }>()
+const emit = defineEmits<{ close: []; courseCreated: []; saved: [id: number, preview: boolean] }>()
 const { t } = useI18n()
 const width = useDialogWidth('780px')
 const { run, busy } = useManagement()
@@ -14,7 +14,7 @@ const options = ref<Options>({ rooms: [], teachers: [], periods: [] }), courses 
 const row = props.row
 const form = ref({ name: row?.name ?? '', courseId: row?.courseId, teacherId: row?.teacher?.id,
   capacity: row?.capacity ?? null, selectionMode: row?.selectionMode ?? 'FCFS',
-  slots: row?.slots.map(p => ({ ...p })) ?? [] as Slot[],
+  slots: row?.slots.map(p => ({ ...p })) ?? (props.slot ? [{ ...props.slot }] : [] as Slot[]),
   syllabus: row ? { ...row.syllabus, plan: row.syllabus.plan.map(p => ({ ...p })) }
     : { objectives: '', plan: [], evaluation: '', textbooks: '', notes: '' } as Syllabus })
 const fields = ['evaluation', 'textbooks', 'notes'] as const
@@ -25,11 +25,31 @@ onMounted(async () => {
   const [o, c] = await Promise.all([academic.options(props.term.campusId), academic.courses(props.term.campusId)])
   options.value = o; courses.value = c.filter(c => c.active || c.id === row?.courseId); ready.value = true
 })
-function save() {
+const creating = ref(false)
+const draft = ref({ code: '', name: '', credits: 2 })
+const category = ref('')
+const courseSelect = ref<{ blur: () => void }>()
+async function newCourse() {
+  courseSelect.value?.blur()
+  draft.value = { code: '', name: '', credits: 2 }
+  category.value = (await academic.categories())[0]
+  creating.value = true
+}
+function saveCourse() {
   run(async () => {
-    const changed = !!row && JSON.stringify(row.slots) !== JSON.stringify(form.value.slots)
+    const campusId = props.term.campusId
+    const result = await academic.save('courses', undefined, { ...draft.value, campusId, category: category.value })
+    emit('courseCreated')
+    creating.value = false
+    courses.value = (await academic.courses(campusId)).filter(c => c.active)
+    form.value.courseId = result.id
+  })
+}
+const canPreview = computed(() => !!form.value.slots.length || !!row?.slots.length)
+function save(preview: boolean) {
+  run(async () => {
     const result = await academic.save('sections', row?.id, { ...form.value, termId: props.term.id })
-    emit('saved', result.id, changed)
+    emit('saved', result.id, preview)
   })
 }
 </script>
@@ -37,7 +57,10 @@ function save() {
   <el-dialog :model-value="true" :title="term.name + ' · ' + t('academic.sections')" :width="width" @close="emit('close')">
     <el-form v-loading="!ready" label-position="top">
       <div class="cols">
-        <el-form-item :label="t('academic.course')" required><el-select v-model="form.courseId" filterable :disabled="!!row">
+        <el-form-item :label="t('academic.course')" required><el-select ref="courseSelect" v-model="form.courseId" filterable :disabled="!!row">
+          <template v-if="!row" #header>
+            <el-button link type="primary" icon="Plus" @click="newCourse">{{ t('academic.newCourse') }}</el-button>
+          </template>
           <el-option v-for="c in courses" :key="c.id" :label="c.code + ' · ' + c.name" :value="c.id" />
         </el-select></el-form-item>
         <el-form-item :label="t('academic.teacher')" required><el-select v-model="form.teacherId" filterable>
@@ -70,7 +93,32 @@ function save() {
       <el-button style="margin-bottom:16px" @click="form.syllabus.plan.push({ week: (form.syllabus.plan.at(-1)?.week ?? 0) + 1, topic: '' })">+ {{ t('academic.addWeek') }}</el-button>
       <el-form-item v-for="k in fields" :key="k" :label="t('academic.' + k)"><el-input v-model="form.syllabus[k]" type="textarea" /></el-form-item>
     </el-form>
-    <template #footer><el-button @click="emit('close')">{{ t('common.cancel') }}</el-button><el-button type="primary" :disabled="!valid" :loading="busy" @click="save">{{ t('common.save') }}</el-button></template>
+    <template #footer>
+      <el-button @click="emit('close')">{{ t('common.cancel') }}</el-button>
+      <el-button :type="canPreview ? 'default' : 'primary'" :disabled="!valid" :loading="busy" @click="save(false)">
+        {{ t('academic.saveOnly') }}
+      </el-button>
+      <el-button v-if="canPreview" type="primary" :disabled="!valid" :loading="busy" @click="save(true)">
+        {{ t('academic.savePreview') }}
+      </el-button>
+    </template>
+    <el-dialog v-model="creating" append-to-body :title="t('academic.newCourse')" width="min(420px,94vw)">
+      <el-form label-position="top" :disabled="busy">
+        <el-form-item :label="t('academic.code')" required><el-input v-model="draft.code" maxlength="60" /></el-form-item>
+        <el-form-item :label="t('academic.name')" required><el-input v-model="draft.name" maxlength="100" /></el-form-item>
+        <el-form-item :label="t('academic.credits')" required>
+          <el-input-number v-model="draft.credits" :min="0" :max="20" :step="0.5" step-strictly />
+        </el-form-item>
+        <p>{{ t('academic.defaultCategory', { category }) }}</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="creating = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="busy" @click="saveCourse"
+          :disabled="!draft.code.trim() || !draft.name.trim() || draft.credits == null || !category">
+          {{ t('common.save') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </el-dialog>
 </template>
 <style scoped>

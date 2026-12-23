@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "開講",
+    newCourse: "ここで科目を作成",
+    savePreview: "保存して授業日程を確認",
+    saveOnly: "保存のみ",
+    setupGuide: "開講までの3ステップ：",
+    setupTerm: "学期を作成",
+    setupPeriods: "時限を設定",
+    setupSection: "最初の科目を開講",
+    editHint: "空き枠をクリックすると開講でき、登録済みの授業をクリックすると編集できます。同じ時限に複数の授業を設定できます。",
+    noCourses: "選択できる科目がありません。開講時に新規作成するか、科目一覧から登録してください。",
+    addCourse: "科目を作成",
+    defaultCategory: "初期カテゴリ：{category}。科目一覧で変更できます。",
     terms: '学期・時限設定', catalog: '科目一覧', sections: '開講科目', timetable: '時間割', mine: 'マイ時間割', syllabus: 'シラバス',
     term: '学期', termName: '学期名', regStart: '履修登録開始', regEnd: '履修登録締切', changeEnd: '履修修正締切', creditCap: '履修単位上限',
     defaultCap: '空欄の場合は学校の既定値を使用', PLANNING: '準備中', ACTIVE: '開講中', CLOSED: '終了', dates: '学期の期間', registration: '履修登録期間',

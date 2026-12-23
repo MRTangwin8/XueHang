@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "授業を追加",
+    singleSession: "単発で登録",
+    weeklyBatch: "毎週の授業を一括登録",
+    bookVip: "VIP授業を予約",
+    otherUsage: "その他の利用（会議・行事など）",
+    filters: "絞り込み",
+    emptyWeek: "今週は条件に合う授業がありません。日付または絞り込み条件を変更してください。",
+    emptyMonth: "今月は条件に合う授業がありません。月または絞り込み条件を変更してください。",
     menu: {
       myHours: "受講時間",
       board: "教室予約",

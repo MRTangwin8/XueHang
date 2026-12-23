@@ -46,6 +46,7 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   DailyReport: ['works', 'unfinished', 'contacts', 'issues', 'proposal', 'selfReview'],
   CourseProduct: ['description'],
   Order: ['vipContent', 'note'],
+  Quote: ['items', 'installments', 'note'],
   Payment: ['note'],
   Refund: ['reason'],
   Room: ['note'],

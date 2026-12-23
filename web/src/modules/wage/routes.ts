@@ -5,6 +5,6 @@ export default [
   {
     path: 'hr/wage-rules',
     component: () => import('./views/WageRules.vue'),
-    meta: { title: 'wage.menu.rules', group: 'hr', perm: 'wage.rules', order: 3 },
+    meta: { tab: 'wages', title: 'wage.menu.rules', group: 'hr', perm: 'wage.rules', order: 3 },
   },
 ] satisfies RouteRecordRaw[]

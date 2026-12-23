@@ -20,12 +20,12 @@ export default [
   {
     path: 'system/users',
     component: () => import('./views/Users.vue'),
-    meta: { title: 'system.menu.users', group: 'system', perm: 'system.user', order: 3 },
+    meta: { tab: 'accounts', title: 'system.menu.users', group: 'system', perm: 'system.user', order: 3 },
   },
   {
     path: 'system/roles',
     component: () => import('./views/Roles.vue'),
-    meta: { title: 'system.menu.roles', group: 'system', perm: 'system.role', order: 4 },
+    meta: { tab: 'accounts', title: 'system.menu.roles', group: 'system', perm: 'system.role', order: 4 },
   },
   {
     path: 'system/campuses',

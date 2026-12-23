@@ -12,12 +12,12 @@ const { t } = useI18n()
 const props = defineProps<{ student: { id: number; name: string; studentNo: string; campusId?: number | null } | null }>()
 const emit = defineEmits<{ created: [orderId: number] }>()
 const visible = defineModel<boolean>({ default: false })
-const width = useDialogWidth('860px')
+const width = useDialogWidth('min(1100px, 96vw)')
 const formRef = ref<InstanceType<typeof OrderForm>>()
 const saving = ref(false)
 
 async function submit() {
-  if (!props.student || !formRef.value) return
+  if (saving.value || !props.student || !formRef.value) return
   if (!(await formRef.value.validate())) return
   saving.value = true
   try {

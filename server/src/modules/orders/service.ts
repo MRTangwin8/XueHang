@@ -1,6 +1,6 @@
 import { RULES } from '../../dict'
 import { prisma, type Tx } from '../../lib/prisma'
-import { forbidden, notFound } from '../../lib/errors'
+import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { dayjs, DEFAULT_TZ } from '../../lib/time'
 import { hasPerm, inCampus, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
 
@@ -17,7 +17,7 @@ export async function nextOrderNo(tx: Tx | typeof prisma = prisma): Promise<stri
 }
 
 /** 按缴费 / 退费重算 paidAmount、refundedAmount 与状态（作废单保持作废） */
-export async function recalcOrder(tx: Tx, orderId: number) {
+export async function recalcOrder(tx: Tx, orderId: number, updatedAt?: Date) {
   const o = await tx.order.findUniqueOrThrow({ where: { id: orderId } })
   const [pay, ref] = await Promise.all([
     tx.payment.aggregate({ where: { orderId }, _sum: { amount: true } }),
@@ -25,6 +25,7 @@ export async function recalcOrder(tx: Tx, orderId: number) {
   ])
   const paid = pay._sum.amount ?? 0
   const refunded = ref._sum.amount ?? 0
+  if (paid > 2147483647) throw badRequest('累计收款超出范围')
   let status = o.status
   if (o.status !== 'CANCELLED') {
     if (paid > 0 && refunded >= paid) status = 'REFUNDED'
@@ -32,16 +33,14 @@ export async function recalcOrder(tx: Tx, orderId: number) {
     else if (paid > 0) status = 'PARTIAL'
     else status = 'UNPAID'
   }
-  return tx.order.update({ where: { id: orderId }, data: { paidAmount: paid, refundedAmount: refunded, status } })
+  return tx.order.update({ where: { id: orderId }, data: { paidAmount: paid, refundedAmount: refunded, status, updatedAt: updatedAt ?? new Date(Math.max(Date.now(),+o.updatedAt+1)) } })
 }
 
 type OrderLite = { id: number; campusId: number; salesId: number | null; student?: { salesId: number | null } | null }
 
 /** 订单可见：order.all（校区范围内）或 本人销售 / 该生销售（order.view） */
 export function orderVisible(me: StaffPrincipal, o: OrderLite) {
-  if (hasPerm(me, 'order.all')) {
-    if (inCampus(me, o.campusId)) return true
-  }
+  if (hasPerm(me, 'order.all') && inCampus(me, o.campusId)) return true
   if (hasPerm(me, 'order.view') || hasPerm(me, 'order.pay') || hasPerm(me, 'student.enroll')) {
     if (o.salesId === me.id || o.student?.salesId === me.id) return true
   }

@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "Abrir turma",
+    newCourse: "Criar disciplina aqui",
+    savePreview: "Salvar e visualizar aulas",
+    saveOnly: "Apenas salvar",
+    setupGuide: "Abra uma turma em três etapas:",
+    setupTerm: "Criar período letivo",
+    setupPeriods: "Definir horários",
+    setupSection: "Abrir a primeira turma",
+    editHint: "Clique em um horário livre para abrir uma turma ou em uma turma existente para editá-la. É possível agendar várias turmas no mesmo horário.",
+    noCourses: "Nenhuma disciplina disponível. Crie uma ao abrir a turma ou acesse o catálogo de disciplinas.",
+    addCourse: "Nova disciplina",
+    defaultCategory: "Categoria padrão: {category}. Você pode alterá-la no catálogo de disciplinas.",
     terms: 'Semestres e horários', catalog: 'Catálogo de disciplinas', sections: 'Disciplinas ofertadas', timetable: 'Grade horária', mine: 'Minha grade horária', syllabus: 'Planos de ensino',
     term: 'Semestre', termName: 'Nome do semestre', regStart: 'Início das matrículas', regEnd: 'Fim das matrículas', changeEnd: 'Fim dos ajustes', creditCap: 'Limite de créditos',
     defaultCap: 'Deixe em branco para usar o padrão da instituição', PLANNING: 'Em preparação', ACTIVE: 'Em andamento', CLOSED: 'Encerrado', dates: 'Datas do semestre', registration: 'Período de matrícula',

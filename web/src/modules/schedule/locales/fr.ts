@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "Ajouter un cours",
+    singleSession: "Séance unique",
+    weeklyBatch: "Planifier des séances hebdomadaires",
+    bookVip: "Réserver un cours VIP",
+    otherUsage: "Autre utilisation (réunions, événements, etc.)",
+    filters: "Filtres",
+    emptyWeek: "Aucun cours ne correspond cette semaine. Changez de date ou ajustez les filtres.",
+    emptyMonth: "Aucun cours ne correspond ce mois-ci. Changez de mois ou ajustez les filtres.",
     menu: {
       myHours: "Mes heures de cours",
       board: "Réservation des salles",

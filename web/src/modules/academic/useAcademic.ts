@@ -16,14 +16,18 @@ export function useQuery() {
 export function useTerms(portal = false) {
   const { route, query } = useQuery()
   const terms = ref<Term[]>([])
+  const termsReady = ref(false)
   const term = computed(() => terms.value.find(r => r.id === Number(route.query.termId)) ?? terms.value.find(r => {
     const zone = r.campus.timezone
     const today = dayjs().tz(zone).format('YYYY-MM-DD')
     return local(r.startDate, zone, 'YYYY-MM-DD') <= today && today <= local(r.endDate, zone, 'YYYY-MM-DD')
   }) ?? terms.value.find(r => r.status === 'ACTIVE') ?? terms.value[0])
   const termId = computed({ get: () => term.value?.id, set: value => { void query({ termId: value, teacher: undefined, room: undefined, section: undefined }) } })
-  onMounted(async () => { terms.value = await academic.terms(portal) })
-  return { termId, term, terms, route, query }
+  onMounted(async () => {
+    terms.value = await academic.terms(portal)
+    termsReady.value = true
+  })
+  return { termId, term, terms, termsReady, route, query }
 }
 export function useManagement() {
   const auth = useAuth()

@@ -11,6 +11,8 @@ const f = defineModel<any>({ required: true })
 const props = defineProps<{
   keys: string[]
   disabled?: boolean
+  requiredKeys?: string[]
+  errors?: Record<string, string>
   labels?: Record<string, string>
 }>()
 const dicts: Record<string, string> = { education: 'educations', gender: 'genders', duration: 'intakeDurations', relation: 'intakeRelations', bureau: 'intakeBureaus' }
@@ -20,8 +22,10 @@ const options: Record<string, string[]> = {
 </script>
 <template>
   <el-form label-position="top" :disabled="disabled" class="fields">
-    <el-form-item v-for="k in keys" :key="k" :label="t('intake.'+(props.labels?.[k] ?? k))">
+    <el-form-item v-for="k in keys" :key="k" :data-field="k" :required="requiredKeys?.includes(k)" :error="errors?.[k]" :label="t('intake.'+(props.labels?.[k] ?? k))">
       <DictSelect v-if="dicts[k]" v-model="f[k]" :dict="dicts[k]" />
+      <span v-else-if="disabled && k==='ownerId'">{{ f.owner?.name || '—' }}</span>
+      <span v-else-if="disabled && k==='organizationId'">{{ f.organization?.name || '—' }}</span>
       <UserSelect v-else-if="k==='ownerId'" v-model="f[k]" :clearable="false" />
       <OrgSelect v-else-if="k==='organizationId'" intake v-model="f[k]" :initial="f.organization" />
       <ChannelSelect v-else-if="k==='channelId'" v-model="f[k]" />
@@ -34,4 +38,4 @@ const options: Record<string, string[]> = {
     </el-form-item>
   </el-form>
 </template>
-<style scoped>.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 16px}.fields :deep(.el-input-number){width:100%}</style>
+<style scoped>.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:0 16px}.fields :deep(.el-form-item){min-width:0}.fields :deep(.el-input-number){width:100%}</style>

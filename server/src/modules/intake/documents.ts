@@ -6,7 +6,8 @@ import { translate, pickLang } from '../../i18n'
 import { prisma } from '../../lib/prisma'
 import { getSmtp, sendMail } from '../../lib/mail'
 import { badRequest, notFound, conflict } from '../../lib/errors'
-import { parse, zId } from '../../lib/http'
+import { parse } from './parse'
+import { zId } from '../../lib/http'
 import { dayjs, fmtZoned } from '../../lib/time'
 import { perm, staff } from '../../plugins/auth'
 import { digest } from '../guardian/service'
@@ -62,6 +63,8 @@ export function documents(app: FastifyInstance) {
     return { ticket }
   })
   const action = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('BATCH_CONFIRM'), docIds: z.array(zId).min(1).max(500) }),
+    z.object({ action: z.literal('APPLY_TEMPLATE'), templateId: zId }),
     z.object({ action: z.literal('ADD'), item }), z.object({ action: z.literal('REMOVE'), docId: zId }),
     z.object({ action: z.literal('UPLOAD'), docId: zId, ticket: z.string().max(160) }),
     z.object({ action: z.literal('DELETE_FILE'), docId: zId, url: z.string().regex(pattern) }), z.object({ action: z.literal('PURGE') }),
@@ -73,7 +76,29 @@ export function documents(app: FastifyInstance) {
     const b = parse(z.intersection(action, z.object({ version })), req.body)
     await prisma.$transaction(async (tx) => {
       await lock(tx, a, b.version)
-      if (b.action === 'ADD') {
+      if (b.action === 'BATCH_CONFIRM') {
+        const ids = [...new Set(b.docIds)]
+        const result = await tx.applicantDoc.updateMany({
+          where: { applicantId, id: { in: ids }, status: { notIn: ['CONFIRMED', 'NOT_NEEDED'] } },
+          data: { status: 'CONFIRMED', confirmedAt: new Date(), confirmedById: me.id, feedback: null },
+        })
+        if (result.count !== ids.length) throw notFound()
+      }
+      else if (b.action === 'APPLY_TEMPLATE') {
+        const template = await tx.intakeChecklist.findUnique({ where: { id: b.templateId } })
+        if (!template) throw notFound()
+        const existing = await tx.applicantDoc.findMany({ where: { applicantId }, select: { name: true, sort: true } })
+        const names = new Set(existing.map(d => d.name))
+        let sort = Math.max(-1, ...existing.map(d => d.sort))
+        const data = parse(z.array(item), JSON.parse(template.items)).filter(d => {
+          if (names.has(d.name)) return false
+          names.add(d.name)
+          return true
+        }).map(d => ({ ...d, applicantId, sort: ++sort }))
+        if (!data.length) throw badRequest('清单已包含模板中的全部材料')
+        await tx.applicantDoc.createMany({ data })
+      }
+      else if (b.action === 'ADD') {
         const last = await tx.applicantDoc.findFirst({ where: { applicantId }, orderBy: { sort: 'desc' } })
         await tx.applicantDoc.create({ data: { applicantId, ...b.item, sort: (last?.sort ?? 0) + 1 } })
       }
@@ -115,7 +140,8 @@ export function documents(app: FastifyInstance) {
           await tx.applicantDoc.update({ where, data: { status: b.action, feedback: b.feedback ?? null, confirmedAt: confirmed ? new Date() : null, confirmedById: confirmed ? me.id : null } })
         }
       }
-      await event(tx, req, a.id, b.action, 'docId' in b ? [String(b.docId)] : [])
+      const fields = 'docIds' in b ? b.docIds.map(String) : 'docId' in b ? [String(b.docId)] : []
+      await event(tx, req, a.id, b.action, fields, undefined, undefined, 'feedback' in b ? b.feedback : null)
     })
     if (b.action === 'DELETE_FILE' || b.action === 'PURGE')
       await cleanup()

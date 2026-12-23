@@ -73,15 +73,18 @@ watch(visible, async (v) => {
   initializing = true
   const p = props.preset ?? {}
   Object.assign(form, {
-    kind: p.kind ?? (p.vipPackageId || !canClass.value ? 'VIP' : 'CLASS'), campusId: p.campusId ?? auth.me?.campusId ?? null,
+    kind: p.kind ?? (p.vipPackageId || !canClass.value ? 'VIP' : 'CLASS'),
+    campusId: p.campusId === undefined ? auth.me?.campusId ?? null : p.campusId,
     classGroupId: p.classGroupId ?? null, vipPackageId: p.vipPackageId ?? null, title: p.title ?? '',
     roomId: p.roomId ?? null, teacherId: ownOnly.value ? auth.me!.id : p.teacherId ?? null,
     range: [p.date ?? today(), dayjs(p.date ?? today()).add(4, 'week').subtract(1, 'day').format('YYYY-MM-DD')],
     weekdays: p.date ? [dayjs(p.date).isoWeekday()] : [], startTime: p.startTime ?? '10:00', endTime: p.endTime ?? '12:00',
-    skipConflicts: true, note: '',
+    skipConflicts: true, note: p.note ?? '',
   })
-  form.hours = diffHours(form.startTime, form.endTime)
-  hoursTouched.value = false
+  const duration = diffHours(form.startTime, form.endTime)
+  form.hours = p.hours ?? duration
+  hoursTouched.value = form.hours !== duration
+  pkg.value = null
   preview.value = null
   saveError.value = null
   await nextTick()
@@ -101,8 +104,8 @@ watch(() => [form.kind, form.campusId, form.classGroupId, form.vipPackageId, for
 function onClassPicked(c: ClassGroup | null) {
   if (initializing || !c) return
   form.campusId = c.campusId
-  if (!ownOnly.value && c.teacherId) form.teacherId = c.teacherId
-  if (c.defaultRoomId) form.roomId = c.defaultRoomId
+  if (!ownOnly.value && c.teacherId && (!form.teacherId || c.id !== props.preset?.classGroupId)) form.teacherId = c.teacherId
+  if (c.defaultRoomId && (!form.roomId || c.id !== props.preset?.classGroupId)) form.roomId = c.defaultRoomId
 }
 function onVipPicked(p: VipPackage | null) {
   pkg.value = p
@@ -111,7 +114,7 @@ function onVipPicked(p: VipPackage | null) {
 }
 
 const payload = (): BatchPayload => ({
-  kind: form.kind, campusId: form.campusId, title: form.title.trim() || null, roomId: form.roomId, teacherId: form.teacherId,
+  kind: form.kind, campusId: form.campusId, title: form.kind === 'OTHER' ? form.title.trim() : null, roomId: form.roomId, teacherId: form.teacherId,
   classGroupId: form.kind === 'CLASS' ? form.classGroupId : null, vipPackageId: form.kind === 'VIP' ? form.vipPackageId : null,
   hours: form.kind === 'OTHER' ? null : form.hours, note: form.note.trim() || null,
   startDate: form.range?.[0], endDate: form.range?.[1], weekdays: [...form.weekdays].sort(), startTime: form.startTime, endTime: form.endTime,
@@ -187,7 +190,7 @@ async function submit(force = false) {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="t('schedule.batchScheduling')" :width="width" :close-on-click-modal="false" append-to-body top="6vh">
+  <el-dialog v-model="visible" destroy-on-close :title="t('schedule.batchScheduling')" :width="width" :close-on-click-modal="false" append-to-body top="6vh">
     <el-form label-width="84px" :disabled="saving">
       <el-row :gutter="16">
         <el-col :xs="24" :sm="12">
@@ -267,6 +270,9 @@ async function submit(force = false) {
           <el-form-item :label="t('schedule.conflictHandling')">
             <el-switch v-model="form.skipConflicts" :active-text="t('schedule.skipConflictingDatesAndCreateTheRest')" inactive-text="" />
           </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item :label="t('common.remark')"><el-input v-model="form.note" maxlength="1000" /></el-form-item>
         </el-col>
       </el-row>
     </el-form>

@@ -4,41 +4,25 @@ import { useI18n } from 'vue-i18n'
  * 月课表：月历每天列出课次（「HH:mm 教室 标题」），筛选校区 / 教室 / 老师；
  * 切换「按教室」：左侧教室列、上方日期的矩阵。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import CampusSelect from '@/components/CampusSelect.vue'
-import RoomSelect from '@/components/RoomSelect.vue'
-import UserSelect from '@/components/UserSelect.vue'
-import { useAuth } from '@/stores/auth'
+import { computed, ref, watch } from 'vue'
 import { useIsMobile } from '@/utils/format'
-import { dayjs, fmtTime, today, toApi } from '@/utils/time'
-import { scheduleApi, type Room, type SessionItem, type SessionPreset } from '../api'
+import { dayjs, fmtTime, today } from '@/utils/time'
+import { scheduleApi, type Room, type SessionItem } from '../api'
 import { weekdayLabel, addDays, dateOf, kindStyle, mondayOf, timeRange } from '../utils'
+import { useScheduleFilters } from '../useScheduleFilters'
+import ScheduleToolbar from '../components/ScheduleToolbar.vue'
 import KindLegend from '../components/KindLegend.vue'
-import SessionDialog from '../components/SessionDialog.vue'
 import SessionDrawer from '../components/SessionDrawer.vue'
 
 const { t } = useI18n()
 
-const route = useRoute()
-const router = useRouter()
-const auth = useAuth()
+const { q, canCreate, list, loading, sessions } = useScheduleFilters('month')
+const toolbar = ref<InstanceType<typeof ScheduleToolbar>>()
 const isMobile = useIsMobile()
-const canCreate = computed(() => auth.can(['schedule.edit', 'schedule.own']))
-
-const q = reactive({
-  month: (route.query.month as string) || today().slice(0, 7),
-  mode: (route.query.mode as 'calendar' | 'room') || 'calendar',
-  campusId: route.query.campusId ? Number(route.query.campusId) : auth.me?.campusId ?? null,
-  roomId: route.query.roomId ? Number(route.query.roomId) : null,
-  teacherId: route.query.teacherId ? Number(route.query.teacherId) : null,
-  kind: (route.query.kind as string) || '',
-})
-const list = ref<SessionItem[]>([])
 const rooms = ref<Room[]>([])
-const loading = ref(false)
 
-const monthStart = computed(() => `${q.month}-01`)
+const month = computed(() => q.date.slice(0, 7))
+const monthStart = computed(() => month.value + '-01')
 const monthDays = computed(() => dayjs(monthStart.value).daysInMonth())
 const monthDates = computed(() => Array.from({ length: monthDays.value }, (_, i) => addDays(monthStart.value, i)))
 const gridStart = computed(() => mondayOf(monthStart.value))
@@ -50,27 +34,16 @@ const gridDates = computed(() => {
   return out
 })
 
-async function load() {
-  loading.value = true
-  try {
-    const from = q.mode === 'calendar' ? gridStart.value : monthStart.value
-    const to = q.mode === 'calendar' ? addDays(gridDates.value[gridDates.value.length - 1], 1) : addDays(monthStart.value, monthDays.value)
-    const [s, r] = await Promise.all([
-      scheduleApi.sessions({ from: toApi(from), to: toApi(to), campusId: q.campusId, roomId: q.roomId, teacherId: q.teacherId, kind: q.kind || undefined }),
-      q.mode === 'room' ? scheduleApi.rooms(q.campusId) : Promise.resolve(rooms.value),
-    ])
-    list.value = s
-    rooms.value = r
-  } finally {
-    loading.value = false
-  }
-}
-watch(q, () => {
-  router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v !== null && v !== '')) as Record<string, string> })
-  load()
-})
-onMounted(load)
-
+const load = sessions(() => ({
+  from: q.mode === 'calendar' ? gridStart.value : monthStart.value,
+  to: q.mode === 'calendar' ? addDays(gridDates.value.at(-1)!, 1) : addDays(monthStart.value, monthDays.value),
+}))
+watch(() => [q.mode, q.campusId] as const, async ([mode, campus]) => {
+  if (mode !== 'room') return
+  const result = await scheduleApi.rooms(campus)
+  if (campus === q.campusId) rooms.value = result
+}, { immediate: true })
+const monthCount = computed(() => list.value.filter(s => dateOf(s.startAt).startsWith(month.value)).length)
 const byDate = computed(() => {
   const m = new Map<string, SessionItem[]>()
   for (const s of list.value) {
@@ -89,21 +62,16 @@ const byRoomDate = computed(() => {
 })
 const matrixRooms = computed(() => (q.roomId ? rooms.value.filter((r) => r.id === q.roomId) : rooms.value))
 
-function shiftMonth(n: number) {
-  q.month = dayjs(monthStart.value).add(n, 'month').format('YYYY-MM')
-}
 const MAX_IN_CELL = 4
 const expanded = ref<string | null>(null)
 
 // ---------------- 对话框 ----------------
-const dlg = ref(false)
-const preset = ref<SessionPreset | null>(null)
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
 function create(date: string, roomId?: number | null) {
   if (!canCreate.value) return
-  preset.value = { campusId: q.campusId, date, roomId: roomId ?? q.roomId, teacherId: q.teacherId }
-  dlg.value = true
+  const room = rooms.value.find(r => r.id === roomId)
+  toolbar.value?.open({ date, campusId: room?.campusId, roomId: roomId ?? q.roomId })
 }
 function open(id: number) {
   currentId.value = id
@@ -115,30 +83,11 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
 <template>
   <div class="page">
     <div class="page-card">
-      <div class="toolbar">
-        <el-button-group>
-          <el-button icon="ArrowLeft" @click="shiftMonth(-1)" />
-          <el-button @click="q.month = today().slice(0, 7)">{{ t('schedule.thisMonth') }}</el-button>
-          <el-button icon="ArrowRight" @click="shiftMonth(1)" />
-        </el-button-group>
-        <el-date-picker v-model="q.month" type="month" value-format="YYYY-MM" :clearable="false" style="width: 130px" />
-        <el-radio-group v-model="q.mode">
-          <el-radio-button value="calendar">{{ t('schedule.calendar') }}</el-radio-button>
-          <el-radio-button value="room">{{ t('schedule.byRoom') }}</el-radio-button>
-        </el-radio-group>
-        <CampusSelect v-model="q.campusId" :placeholder="t('common.allCampuses')" />
-        <RoomSelect v-model="q.roomId" :campus-id="q.campusId" :placeholder="t('schedule.allRooms')" />
-        <UserSelect v-model="q.teacherId" identity="TEACHER" :placeholder="t('schedule.allTeachers')" />
-        <el-select v-model="q.kind" :placeholder="t('schedule.allTypes')" clearable>
-          <el-option value="CLASS" :label="t('schedule.groupClass')" /><el-option value="VIP" label="VIP" /><el-option
-            value="OTHER"
-            :label="t('schedule.otherBooking')"
-          />
-        </el-select>
-      </div>
+      <ScheduleToolbar ref="toolbar" page="month" :q="q" :can-create="canCreate"
+        :empty="!loading && !monthCount" @saved="load" />
       <div class="summary">
-        <b>{{ t('schedule.monthHeading', { year: q.month.slice(0, 4), month: q.month.slice(5) }) }}</b>
-        <span class="muted">{{ t('schedule.totalSessions', { p0: list.length }) }}</span>
+        <b>{{ t('schedule.monthHeading', { year: month.slice(0, 4), month: month.slice(5) }) }}</b>
+        <span class="muted">{{ t('schedule.totalSessions', { p0: monthCount }) }}</span>
         <span class="spacer" />
         <KindLegend />
       </div>
@@ -154,7 +103,6 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
               </div>
             </div>
           </template>
-          <el-empty v-if="!list.length" :description="t('schedule.noSessionsThisMonth')" />
         </div>
         <div v-else v-loading="loading" class="cal">
           <div v-for="w in 7" :key="w" class="cal-wd">{{ weekdayLabel(w) }}</div>
@@ -162,7 +110,7 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
             v-for="d in gridDates"
             :key="d"
             class="cal-cell"
-            :class="{ other: !d.startsWith(q.month), today: d === today(), weekend: isWeekend(d), creatable: canCreate }"
+            :class="{ other: !d.startsWith(month), today: d === today(), weekend: isWeekend(d), creatable: canCreate }"
             @click.self="create(d)"
           >
             <div class="cal-date" @click="create(d)">{{ Number(d.slice(8)) }}</div>
@@ -223,7 +171,6 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
       </div>
     </div>
 
-    <SessionDialog v-model="dlg" :preset="preset" @saved="load" />
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="load" />
   </div>
 </template>
@@ -269,4 +216,10 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
 .mx-cell.creatable { cursor: copy; }
 .dot { font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; border-radius: 4px; background: var(--bg); color: var(--c); font-weight: 650; margin-bottom: 2px; padding: 1px 2px; cursor: pointer; border-left: 2px solid var(--c); }
 .dot.CONFIRMED { background: color-mix(in srgb, var(--bg) 50%, #fff); }
+.creatable { position: relative }
+.creatable:hover:not(:has(> :hover))::after {
+  content: '+'; pointer-events: none; position: absolute; transform: translate(-50%, -50%);
+  left: 50%; top: 50%; font-size: 21px; color: var(--xh-primary); opacity: .45;
+}
+.cal-cell.creatable:hover::after { top: 15px }
 </style>

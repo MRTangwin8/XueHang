@@ -1,22 +1,21 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { RULES } from '../../dict'
 import { prisma, type Tx } from '../../lib/prisma'
 import { customerVersion, lockCustomer } from '../crm/customerLock'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
-import { parse, pageQuery, pageArgs, paged, zId } from '../../lib/http'
+import { parse } from './parse'
+import { zId } from '../../lib/http'
 import { hasPerm, perm, staff, staffOnly } from '../../plugins/auth'
 import { canViewCustomer } from '../crm/util'
-import { basic, campuses, closed, date, edit, event, expiry, item, load, lock, manage, name, revoke, scope, sponsor, stages, transition, validateNodes, validateSource, version, view } from './service'
+import { basic, campuses, closed, date, edit, event, expiry, item, load, lock, manage, name, nodes, revoke, scope, sponsor, stages, transition, validateNodes, validateSource, version, view } from './service'
 import { files } from './files'
 import { config, upgrade } from './config'
 import { documents, retentionDue } from './documents'
 import { enrollment } from './enroll'
 import { reports } from './reports'
+import { applicants, summary } from './list'
 const create = basic.partial().extend({ ...sponsor.shape, termId: zId, customerId: zId.optional(), note: z.string().max(500).nullish() })
-const summary = {
-  id: true, name: true, nativeName: true, nationality: true, status: true, owner: { select: { id: true, name: true } }, organization: { select: { id: true, name: true } }, term: { select: { name: true, docsDue: true } }
-} as const
 const pick = (a: object, keys: object) => Object.fromEntries(Object.entries(a).filter(([k]) => Object.hasOwn(keys, k)))
 
 async function checkReactivation(tx: Tx, a: { id: number; customerId: number | null }) {
@@ -44,30 +43,7 @@ export default async function (app: FastifyInstance) {
   const guard = { preHandler: perm('intake.manage') }
   const base = '/applicants/:id'
 
-  app.get('/applicants', async (req) => {
-    const me = staff(req)
-    const q = parse(pageQuery.extend({
-      termId: zId, ownerId: zId.optional(), organizationId: zId.optional(), nationality: name.optional(), status: name.optional(), q: name.optional()
-    }), req.query)
-    const filter = {
-      termId: q.termId, ownerId: q.ownerId, organizationId: q.organizationId, nationality: q.nationality,
-      ...(q.q && { OR: [{ name: { contains: q.q } }, { nativeName: { contains: q.q } }, { phone: { contains: q.q } }, { email: { contains: q.q } }] })
-    }
-    const where = { AND: [scope(me), filter] }
-    const [counts, rows] = await Promise.all([
-      prisma.applicant.groupBy({ by: ['status'], where, _count: { _all: true } }),
-      prisma.applicant.findMany({
-        where: { ...where, status: q.status }, ...pageArgs(q), orderBy: { id: 'desc' }, select: { ...summary, expiresAt: true, expectedAt: true, docs: { where: { required: true, status: { not: 'NOT_NEEDED' } }, select: { status: true } } }
-      })
-    ])
-    const items = rows.map(({ docs, expiresAt, expectedAt, ...a }) => {
-      const rank = stages.indexOf(a.status)
-      const due = rank < 0 || rank >= 8 ? null : [rank < 2 ? a.term.docsDue : null, rank >= 5 ? expiresAt : null, expectedAt].filter((d): d is Date => !!d).sort((x, y) => +x - +y)[0] ?? null
-      return { ...a, due, progress: `${docs.filter(d => d.status === 'CONFIRMED').length}/${docs.length}` }
-    })
-    const total = counts.reduce((n, c) => n + (!q.status || c.status === q.status ? c._count._all : 0), 0)
-    return { ...paged(items, total, q), counts: Object.fromEntries(counts.map(c => [c.status, c._count._all])) }
-  })
+  app.get('/applicants', req => applicants(staff(req), req.query))
 
   app.get(base, async (req) => {
     const me = staff(req), admin = manage(me), full = view(me)
@@ -86,12 +62,15 @@ export default async function (app: FastifyInstance) {
         return { id: d.id, name: d.name, status: d.status, required: d.required, translation: d.translation, category: d.category }
       return { ...d, count: refs.length, files: admin ? refs : d.category === 'FINANCIAL' ? undefined : refs.map(({ ip, ...f }) => f) }
     })
+    const actorIds = [...new Set(a.events.map(e => e.actorId).filter((n): n is number => n != null))]
+    const actors = new Map(full && actorIds.length
+      ? (await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })).map(u => [u.id, u.name]) : [])
     const info = admin ? a : full ? Object.fromEntries(Object.entries(a).filter(([k]) => !Object.hasOwn(sponsor.shape, k) && !['tuition', 'tuitionNote'].includes(k))) :
-      { ...pick(a, basic.shape), ...pick(a, summary), term: { name: a.term.name }, studentId: a.studentId, termId: a.termId }
+      { ...pick(a, basic.shape), ...pick(a, summary), term: { name: a.term.name }, closedFrom: a.closedFrom, studentId: a.studentId, termId: a.termId }
     return {
       ...info, docs, exams: JSON.parse(a.exams), ...(full && {
         events: a.events.map(e => ({
-          ...e, fields: JSON.parse(e.fields ?? '[]').filter((k: string) => admin || !Object.hasOwn(sponsor.shape, k) && !['tuition', 'tuitionNote'].includes(k))
+          ...e, actor: actors.get(e.actorId ?? 0) ?? null, fields: JSON.parse(e.fields ?? '[]').filter((k: string) => admin || !Object.hasOwn(sponsor.shape, k) && !['tuition', 'tuitionNote'].includes(k))
         }))
       }),
       ...(admin && { canPurge: !!a.closedAt && retentionDue(a.closedAt, a.campus.timezone, new Date()) })
@@ -111,8 +90,8 @@ export default async function (app: FastifyInstance) {
     if (b.customerId && (!c || !canViewCustomer(me, c) || !admin && c.ownerId !== me.id))
       throw notFound()
     const data = {
-      ...(c && { phone: c.phone, email: c.email, organizationId: c.organizationId, channelId: c.channelId, gender: c.gender, education: c.education }), ...b,
-      campusId, name: parse(name, b.name ?? c?.name), ownerId: c?.ownerId ?? b.ownerId ?? me.id
+      ...(c && { nativeName: c.name, phone: c.phone, email: c.email, organizationId: c.organizationId, channelId: c.channelId, gender: c.gender, education: c.education }), ...b,
+      campusId, name: parse(z.object({ name }), { name: b.name ?? c?.name }).name, ownerId: c?.ownerId ?? b.ownerId ?? me.id
     }
     await validateSource(campusId, data)
     return prisma.$transaction(async (tx) => {
@@ -148,23 +127,51 @@ export default async function (app: FastifyInstance) {
     return { ok: true }
   })
 
-  app.post(base + '/status', guard, async (req) => {
-    const a = await load(req), b = parse(z.object({ version, status: name, reason: z.string().trim().max(1000).nullish() }), req.body)
+  async function changeStatus(req: FastifyRequest) {
+    const a = await load(req), b = parse(nodes.extend({
+      version, status: name, reason: z.string().trim().max(1000).nullish(), confirmMissing: z.boolean().optional(),
+    }), req.body)
     if (a.version !== b.version)
       throw conflict('记录已变更，请刷新后重试')
-    const data = transition(a, b.status, b.reason)
+    const { version: v, status, reason, confirmMissing, ...fields } = b
+    const allowed: Record<string, string[]> = {
+      COE_SUBMITTED: ['submittedAt', 'receipt', 'bureau'],
+      COE_ISSUED: ['issuedAt', 'delivery', 'expiresAt', 'tuitionAt', 'tuition', 'tuitionNote'],
+      VISA_APPLIED: ['visaAppliedAt', 'sentAt', 'tracking', 'tuitionAt', 'tuition', 'tuitionNote'],
+      VISA_ISSUED: ['visaIssuedAt', 'expectedAt', 'flight', 'airport', 'pickup'],
+      ARRIVED: ['arrivedAt', 'flight', 'airport', 'pickup'],
+    }
+    if (Object.keys(fields).some(k => !allowed[status]?.includes(k) || stages.indexOf(a.status) !== stages.indexOf(status) - 1))
+      throw badRequest('请只填写当前步骤的资料')
+    if (fields.issuedAt && !fields.expiresAt && (!a.expiresAt || +fields.issuedAt !== Number(a.issuedAt)))
+      fields.expiresAt = expiry(fields.issuedAt)
     const reopening = closed.includes(a.status)
     const customer = reopening && a.customerId ? await customerVersion(a.customerId, a.campusId) : null
     await prisma.$transaction(async (tx) => {
       if (customer) await lockCustomer(tx, customer)
-      await lock(tx, a, b.version, data)
+      await lock(tx, a, v, fields)
+      const screening = a.status === 'DOCS' && status === 'SCREENING'
+      const submitting = a.status === 'ACCEPTED' && status === 'COE_SUBMITTED'
+      if (screening || submitting) {
+        const missing = await tx.applicantDoc.count({
+          where: { applicantId: a.id, required: true, status: { notIn: ['CONFIRMED', 'NOT_NEEDED'] } },
+        })
+        if (missing && screening && !confirmMissing)
+          throw badRequest(`还有 ${missing} 份必交材料未确认，是否继续提交审查？`, { missingRequired: missing, confirmMissing: true })
+        if (missing && submitting && !reason)
+          throw badRequest(`还有 ${missing} 份必交材料未确认，请先确认或填写原因`, { missingRequired: missing })
+      }
+      const data = transition({ ...a, ...fields }, status, reason)
+      await tx.applicant.update({ where: { id: a.id }, data })
       if (reopening) await checkReactivation(tx, a)
       if (b.status === 'COE_SUBMITTED' || closed.includes(b.status))
         await revoke(tx, a.id)
-      await event(tx, req, a.id, 'STATUS', Object.keys(data), a.status, b.status, b.reason)
+      await event(tx, req, a.id, 'STATUS', Object.keys({ ...data, ...fields }), a.status, b.status, b.reason)
     })
     return { ok: true }
-  })
+  }
+  app.put(base + '/status', guard, changeStatus)
+  app.post(base + '/status', guard, changeStatus)
 
   app.post(base + '/screenings', guard, async (req) => {
     const a = await load(req), { version: v, ...data } = parse(z.object({
@@ -174,6 +181,24 @@ export default async function (app: FastifyInstance) {
       await lock(tx, a, v)
       await tx.applicantScreening.create({ data: { ...data, applicantId: a.id } })
       await event(tx, req, a.id, 'SCREENING', [data.result])
+    })
+    return { ok: true }
+  })
+
+  app.put(base + '/term', guard, async req => {
+    const a = await load(req)
+    const b = parse(z.object({ version, termId: zId, reason: name }), req.body)
+    if (!stages.slice(0, 4).includes(a.status) || a.termId === b.termId)
+      throw badRequest('仅可在提交入管前更换入学期')
+    await prisma.$transaction(async tx => {
+      await lock(tx, a, b.version)
+      const term = await tx.intakeTerm.findFirst({
+        where: { id: b.termId, campusId: a.campusId, status: 'OPEN' },
+      })
+      if (!term) throw notFound()
+      await tx.applicant.update({ where: { id: a.id }, data: { termId: b.termId } })
+      await revoke(tx, a.id)
+      await event(tx, req, a.id, 'CHANGE_TERM', ['termId'], a.term.name, term.name, b.reason)
     })
     return { ok: true }
   })

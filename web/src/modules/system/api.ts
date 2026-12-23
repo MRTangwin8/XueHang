@@ -1,4 +1,4 @@
-import { t } from '@/i18n'
+import { t, tt } from '@/i18n'
 import { api, type Paged } from '@/api/http'
 import type { Rules } from '@/stores/dict'
 
@@ -283,5 +283,11 @@ export const ENTITY_LABELS: Record<string, string> = {
   WageClaim: 'system.entity.wage',
   DailyReport: 'system.entity.daily',
 }
-export const actionLabel = (a: string) => ACTION_LABELS[a] ? t(ACTION_LABELS[a]) : a
-export const entityLabel = (e: string) => ENTITY_LABELS[e] ? t(ENTITY_LABELS[e]) : e
+/** 依次查找词条，都没有时原样显示 */
+function firstLabel(raw: string, ...keys: string[]) {
+  const key = keys.find((k) => tt(k) !== k)
+  return key ? tt(key) : raw
+}
+export const actionLabel = (a: string) =>
+  ACTION_LABELS[a] ? t(ACTION_LABELS[a]) : firstLabel(a, `system.logAction.${a.replace(/-/g, '_')}`, `intake.${a}`, `common.${a.toLowerCase()}`)
+export const entityLabel = (e: string) => (ENTITY_LABELS[e] ? t(ENTITY_LABELS[e]) : firstLabel(e, `system.logEntity.${e}`))

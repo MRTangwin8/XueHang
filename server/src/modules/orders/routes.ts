@@ -1,3 +1,6 @@
+import quotes from './quotes'
+import { changed, lines, MAX, money, plan, prepare, pricing, subtotal, syncExpiry, syncLines, teachers, totals } from './lines'
+import { canEditCustomer } from '../crm/util'
 import { workbookBuffer } from '../../lib/excel'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
@@ -5,7 +8,7 @@ import type { Prisma } from '../../generated/prisma/client'
 import ExcelJS from 'exceljs'
 import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zId, zOptStr } from '../../lib/http'
-import { badRequest, forbidden, notFound } from '../../lib/errors'
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { andCampus, inCampus, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
 import { audit } from '../../lib/audit'
 import { dayjs, DEFAULT_TZ, fmtZoned, startOfZonedDay } from '../../lib/time'
@@ -18,7 +21,7 @@ import { nextOrderNo, recalcOrder, orderVisible, loadOrderForAccess, orderScope 
 // ------------------------------------------------------------------
 const optDate = z.preprocess((v) => (v === '' ? null : v), z.coerce.date().nullable().optional())
 const optNum = z.preprocess((v) => (v === '' ? null : v), z.coerce.number().nullable().optional())
-const optInt = z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().min(0).nullable().optional())
+const optInt = z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().min(0).max(MAX).nullable().optional())
 const optId = z.preprocess((v) => (v === '' || v === 0 ? null : v), z.coerce.number().int().positive().nullable().optional())
 const boolish = z.preprocess((v) => (v === 'true' || v === '1' ? true : v === 'false' || v === '0' ? false : v), z.boolean().optional())
 
@@ -26,7 +29,7 @@ const PAYMENT_METHODS = DICTS.paymentMethods as readonly string[]
 const PAYMENT_KINDS = DICTS.paymentKinds as readonly string[]
 
 const paymentBody = z.object({
-  amount: z.coerce.number({ error: '请填写缴费金额' }).int('金额须为整数').positive('缴费金额须大于 0'),
+  amount: z.coerce.number({ error: '请填写缴费金额' }).int('金额须为整数').positive('缴费金额须大于 0').max(MAX),
   method: z.string({ error: '请选择缴费方式' }).refine((v) => PAYMENT_METHODS.includes(v), '缴费方式无效'),
   kind: z
     .string()
@@ -41,7 +44,7 @@ const productBody = z.object({
   type: z.enum(['SINGLE', 'PACKAGE'], { error: '课程类型无效' }),
   name: z.string({ error: '请填写课程名称' }).trim().min(1, '请填写课程名称'),
   category: zOptStr,
-  price: z.coerce.number({ error: '请填写价格' }).int('价格须为整数').min(0, '价格不能为负'),
+  price: z.coerce.number({ error: '请填写价格' }).int('价格须为整数').min(0, '价格不能为负').max(MAX),
   originalPrice: optInt,
   vipHours: optNum,
   description: zOptStr,
@@ -109,6 +112,7 @@ function paymentWhere(me: StaffPrincipal, q: z.infer<typeof paymentQuery>): Pris
 }
 
 export default async function (app: FastifyInstance) {
+  await quotes(app)
   // ================================================================
   // 课程产品（单期 / 套餐）
   // ================================================================
@@ -323,122 +327,45 @@ export default async function (app: FastifyInstance) {
   // ================================================================
   app.post('/', { preHandler: perm('student.enroll', 'order.pay') }, async (req) => {
     const me = staff(req)
-    const body = parse(
-      z.object({
-        studentId: zId,
-        packageId: z.coerce.number({ error: '请选择私塾套餐' }).int().positive('请选择私塾套餐'),
-        classMode: z.enum(['CLASS', 'VIP', 'BOTH'], { error: '请选择班级分配' }),
-        vipHours: optNum,
-        vipContent: zOptStr,
-        extraProductIds: z.array(zId).default([]),
-        currency: z.enum(['JPY', 'CNY']).default('JPY'),
-        discountAmount: z.coerce.number().int('优惠金额须为整数').min(0, '优惠金额不能为负').default(0),
-        discountReason: zOptStr,
-        signedAt: optDate,
-        expireAt: optDate,
-        note: zOptStr,
-        salesId: optId,
-        firstPayment: paymentBody.nullable().optional(),
-      }),
-      req.body,
-    )
-    const student = await prisma.student.findFirst({ where: { id: body.studentId, deletedAt: null } })
-    if (!student) throw notFound('学员不存在')
-    if (!hasPerm(me, 'order.all') && !studentAccess(me, student).canView && student.salesId !== me.id)
-      throw forbidden('无权为该学员下单')
-
-    const pkg = await prisma.courseProduct.findFirst({ where: { id: body.packageId, type: 'PACKAGE', deletedAt: null } })
-    if (!pkg) throw badRequest('私塾套餐不存在')
-    if (!pkg.active) throw badRequest('该套餐已停用')
-    const hasVip = body.classMode !== 'CLASS'
-    if (hasVip) {
-      if (!body.vipHours || body.vipHours <= 0) throw badRequest('选择 VIP 时请填写 VIP 课时（大于 0）')
-      if (!body.vipContent) throw badRequest('选择 VIP 时请填写 VIP 课程内容')
-    }
-    if (body.discountReason && !(DICTS.discountReasons as readonly string[]).includes(body.discountReason)) throw badRequest('优惠原因无效')
-    if (body.discountAmount > 0 && !body.discountReason) throw badRequest('有优惠金额时请选择优惠原因')
-
-    const extraIds = [...new Set(body.extraProductIds)]
-    const extras = extraIds.length
-      ? await prisma.courseProduct.findMany({ where: { id: { in: extraIds }, type: 'SINGLE', deletedAt: null } })
-      : []
-    if (extras.length !== extraIds.length) throw badRequest('追加的单期课程无效')
-    const extraSum = extras.reduce((s, p) => s + p.price, 0)
-    const listAmount = (pkg.originalPrice ?? pkg.price) + extraSum
-    const payableAmount = pkg.price + extraSum - body.discountAmount
-    if (payableAmount < 0) throw badRequest('优惠金额不能超过应收金额')
-
-    if (body.salesId) {
-      const u = await prisma.user.findFirst({ where: { id: body.salesId, deletedAt: null } })
-      if (!u) throw badRequest('销售顾问工号不存在')
-    }
-
-    const order = await prisma.$transaction(async (tx) => {
-      const orderNo = await nextOrderNo(tx)
-      const o = await tx.order.create({
-        data: {
-          orderNo,
-          studentId: student.id,
-          campusId: student.campusId,
-          salesId: body.salesId === undefined ? me.id : body.salesId,
-          packageId: pkg.id,
-          classMode: body.classMode,
-          vipHours: hasVip ? body.vipHours : null,
-          vipContent: hasVip ? body.vipContent : null,
-          currency: body.currency,
-          listAmount,
-          discountAmount: body.discountAmount,
-          discountReason: body.discountReason ?? null,
-          payableAmount,
-          signedAt: body.signedAt ?? new Date(),
-          expireAt: body.expireAt ?? null,
-          note: body.note ?? null,
-          items: {
-            create: [
-              { productId: pkg.id, name: pkg.name, price: pkg.price },
-              ...extras.map((p) => ({ productId: p.id, name: p.name, price: p.price })),
-            ],
-          },
-        },
-      })
-      if (hasVip) {
-        await tx.vipPackage.create({
-          data: {
-            studentId: student.id,
-            orderId: o.id,
-            name: `${pkg.name} VIP`,
-            subject: body.vipContent,
-            totalHours: body.vipHours!,
-            expireAt: body.expireAt ?? null,
-          },
-        })
+    const body = parse(pricing.extend({ studentId: zId, signedAt: optDate, expireAt: optDate, salesId: optId,
+      firstPayment: paymentBody.nullish(), quoteId: zId.nullish() }).strict(), req.body)
+    const create = () => prisma.$transaction(async tx => {
+      const student = await tx.student.findFirst({ where: { id: body.studentId, deletedAt: null } })
+      if (!student) throw notFound('学员不存在')
+      if (!(hasPerm(me,'order.all') && inCampus(me,student.campusId)) && !studentAccess(me,student).canView && student.salesId !== me.id)
+        throw forbidden('无权为该学员下单')
+      if (body.salesId && !await tx.user.count({ where: { id: body.salesId, deletedAt: null } })) throw badRequest('销售顾问工号不存在')
+      const { items, summary, sum, reductions } = await prepare(tx,student.campusId,body.items.map(({ id, ...i }) => i))
+      const amounts = totals(sum,body.discountAmount,body.discountReason,body.installments)
+      const fp = body.firstPayment
+      if (fp && fp.amount > amounts.payableAmount) throw badRequest('首付款金额不得超过应收')
+      const o = await tx.order.create({ data: {
+        orderNo: await nextOrderNo(tx), studentId: student.id, campusId: student.campusId,
+        salesId: body.salesId === undefined ? me.id : body.salesId, ...summary, ...amounts, currency: body.currency,
+        signedAt: body.signedAt ?? new Date(), expireAt: body.expireAt, note: body.note,
+        installments: { create: body.installments },
+      } })
+      if (body.quoteId) {
+        const q = await tx.quote.findFirst({ where: { id: body.quoteId, deletedAt: null, customer: { deletedAt: null } }, include: { customer: true } })
+        if (!q || !canEditCustomer(me,q.customer)) throw forbidden()
+        if (q.customer.studentId !== student.id) throw badRequest('报价与学员不匹配')
+        const r = await tx.quote.updateMany({ where: { id: q.id, deletedAt: null, status: { in: ['DRAFT','ACCEPTED'] }, orderId: null,
+          customer: { studentId: student.id, deletedAt: null } }, data: { status: 'CONVERTED', orderId: o.id, version: { increment: 1 } } })
+        if (!r.count) throw conflict('报价已失效或已转订单')
       }
-      if (body.firstPayment) {
-        const fp = body.firstPayment
-        await tx.payment.create({
-          data: {
-            orderId: o.id,
-            kind: fp.kind,
-            amount: fp.amount,
-            currency: body.currency,
-            method: fp.method,
-            paidAt: fp.paidAt ?? new Date(),
-            payeeId: me.id,
-            receiptUrl: fp.receiptUrl ?? null,
-            note: fp.note ?? null,
-          },
-        })
+      await syncLines(tx,o,items,[],[])
+      if (fp) await tx.payment.create({ data: { ...fp, paidAt: fp.paidAt ?? new Date(), orderId: o.id, currency: o.currency, payeeId: me.id } })
+      const order = await recalcOrder(tx,o.id)
+      await tx.operationLog.create({ data: { action: 'create', entity: 'Order', entityId: String(o.id), userId: me.id, ip: req.ip,
+        detail: JSON.stringify({ ...order, items, reductions, installments: body.installments, firstPayment: fp?.amount, quoteId: body.quoteId }) } })
+      return order
+    })
+    for (let retry = 0; ; retry++) {
+      try { return await create() } catch (e) {
+        const err = e as { code?: string; meta?: unknown }
+        if (retry >= 3 || err.code !== 'P2002' || !JSON.stringify(err.meta ?? {}).includes('orderNo')) throw e
       }
-      return recalcOrder(tx, o.id)
-    })
-    await audit(req, 'create', 'Order', order.id, {
-      orderNo: order.orderNo,
-      studentId: student.id,
-      payableAmount,
-      classMode: body.classMode,
-      firstPayment: body.firstPayment?.amount,
-    })
-    return order
+    }
   })
 
   app.get('/', { preHandler: perm('order.view', 'order.all') }, async (req) => {
@@ -472,12 +399,12 @@ export default async function (app: FastifyInstance) {
     const range = dateRange(q.from, q.to)
     if (range) and.push({ signedAt: range })
     const where: Prisma.OrderWhereInput = { AND: and }
-    const [items, total, groups] = await Promise.all([
+    const [items, total, groups, unpaid] = await Promise.all([
       prisma.order.findMany({
         where,
         ...pageArgs(q),
         orderBy: { id: 'desc' },
-        include: { student: studentLite, package: { select: { id: true, name: true } }, sales: userLite, campus: { select: { id: true, name: true } } },
+        include: { items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, student: studentLite, package: { select: { id: true, name: true } }, sales: userLite, campus: { select: { id: true, name: true } } },
       }),
       prisma.order.count({ where }),
       prisma.order.groupBy({
@@ -485,10 +412,17 @@ export default async function (app: FastifyInstance) {
         where: { AND: [where, { status: { not: 'CANCELLED' } }] },
         _sum: { payableAmount: true, paidAmount: true, refundedAmount: true },
       }),
+      // 待收只算还没收齐的订单，别的订单多收的钱不能抵
+      prisma.order.groupBy({
+        by: ['currency'],
+        where: { AND: [where, { status: { in: ['UNPAID', 'PARTIAL'] } }] },
+        _sum: { payableAmount: true, paidAmount: true },
+      }),
     ])
-    const sums: Record<string, { payable: number; paid: number; refunded: number }> = {}
+    const owed = new Map(unpaid.map((g) => [g.currency, (g._sum.payableAmount ?? 0) - (g._sum.paidAmount ?? 0)]))
+    const sums: Record<string, { payable: number; paid: number; refunded: number; outstanding: number }> = {}
     for (const g of groups)
-      sums[g.currency] = { payable: g._sum.payableAmount ?? 0, paid: g._sum.paidAmount ?? 0, refunded: g._sum.refundedAmount ?? 0 }
+      sums[g.currency] = { outstanding: owed.get(g.currency) ?? 0, payable: g._sum.payableAmount ?? 0, paid: g._sum.paidAmount ?? 0, refunded: g._sum.refundedAmount ?? 0 }
     return { ...paged(items, total, q), scope, sums }
   })
 
@@ -502,7 +436,10 @@ export default async function (app: FastifyInstance) {
         package: { select: { id: true, name: true, price: true, originalPrice: true } },
         sales: userLite,
         campus: { select: { id: true, name: true } },
-        items: { orderBy: { id: 'asc' } },
+        items: { orderBy: [{ sort: 'asc' },{ id: 'asc' }], include: { vipPackage: { select: {
+          status: true, id: true, usedHours: true, pendingHours: true, totalHours: true, deletedAt: true,
+        } } } },
+        installments: { orderBy: { dueDate: 'asc' } },
         payments: { orderBy: [{ paidAt: 'asc' }, { id: 'asc' }], include: { payee: userLite } },
         refunds: { orderBy: [{ refundedAt: 'asc' }, { id: 'asc' }], include: { operator: userLite } },
         vipPackages: {
@@ -517,13 +454,16 @@ export default async function (app: FastifyInstance) {
     if (!visible) throw forbidden('无权查看该订单')
     const today = dayjs().tz(DEFAULT_TZ).format('YYYY-MM-DD')
     const active = o.status !== 'CANCELLED'
+    const canEdit = active && orderVisible(me,o) && (canAll || hasPerm(me,'order.pay') || hasPerm(me,'student.enroll'))
+    const users = await prisma.user.findMany({ where: { id: { in: o.items.flatMap(teachers) }, deletedAt: null }, select: userLite.select })
     return {
       ...o,
+      items: o.items.map(i => ({ ...i, amount: subtotal(i), teacherIds: teachers(i), teachers: users.filter(u => teachers(i).includes(u.id)) })),
       payments: o.payments.map((p) => ({ ...p, deletable: canAll && fmtZoned(p.createdAt, 'YYYY-MM-DD', DEFAULT_TZ) === today })),
       access: {
         canPay: active && hasPerm(me, 'order.pay') && orderVisible(me, o),
         canRefund: active && hasPerm(me, 'order.refund') && o.paidAmount - o.refundedAmount > 0,
-        canEdit: active && orderVisible(me, o) && (canAll || hasPerm(me, 'order.pay') || hasPerm(me, 'student.enroll')),
+        canEdit, canEditItems: canEdit && o.status !== 'REFUNDED',
         canCancel: active && o.payments.length === 0 && orderVisible(me, o) && (canAll || hasPerm(me, 'order.pay') || hasPerm(me, 'student.enroll')),
       },
     }
@@ -536,41 +476,43 @@ export default async function (app: FastifyInstance) {
 
   app.put('/:id', { preHandler: perm('order.all', 'order.pay', 'student.enroll') }, async (req) => {
     const me = staff(req)
-    const { id } = parse(zIdParam, req.params)
-    const body = parse(
-      z.object({
-        note: zOptStr,
-        expireAt: optDate,
-        discountAmount: z.coerce.number().int('优惠金额须为整数').min(0, '优惠金额不能为负').optional(),
-        discountReason: zOptStr,
-      }),
-      req.body,
-    )
-    const o = await loadOrderForAccess(me, id)
-    if (o.status === 'CANCELLED') throw badRequest('订单已作废')
-    const discountAmount = body.discountAmount ?? o.discountAmount
-    const discountReason = body.discountReason === undefined ? o.discountReason : body.discountReason
-    if (discountReason && !(DICTS.discountReasons as readonly string[]).includes(discountReason)) throw badRequest('优惠原因无效')
-    if (discountAmount > 0 && !discountReason) throw badRequest('有优惠金额时请选择优惠原因')
-    const items = await prisma.orderItem.findMany({ where: { orderId: id } })
-    const itemSum = items.reduce((s, i) => s + i.price * i.quantity, 0)
-    const payableAmount = itemSum - discountAmount
-    if (payableAmount < 0) throw badRequest('优惠金额不能超过应收金额')
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id },
-        data: {
-          note: body.note === undefined ? o.note : body.note,
-          expireAt: body.expireAt === undefined ? o.expireAt : body.expireAt,
-          discountAmount,
-          discountReason: discountReason ?? null,
-          payableAmount,
-        },
-      })
-      return recalcOrder(tx, id)
+    const { id } = parse(zIdParam,req.params)
+    const b = parse(z.object({ updatedAt: z.iso.datetime(), note: zOptStr, expireAt: optDate, discountAmount: money.optional(),
+      discountReason: zOptStr, items: lines.optional(), installments: plan.optional() }),req.body)
+    return prisma.$transaction(async tx => {
+      const o = await tx.order.findFirst({ where: { id, deletedAt: null }, include: {
+        student: { select: { salesId: true, campusId: true } }, items: true, vipPackages: true, installments: true,
+      } })
+      if (!o || !orderVisible(me,o)) throw forbidden()
+      if (o.updatedAt.toISOString() !== b.updatedAt) throw changed()
+      if (o.status === 'CANCELLED') throw badRequest('订单已作废')
+      if (b.items && o.status === 'REFUNDED') throw badRequest('全额退费后不可修改明细')
+      const legacy = o.vipPackages.filter(v => !v.deletedAt && !o.items.some(i => i.vipPackageId === v.id))
+      const next = b.items && await prepare(tx,o.student.campusId,b.items,o.items,legacy)
+      // 不改明细时以原应收为准，早期没有明细的订单不会被算成 0
+      const amounts = totals(next?.sum ?? o.payableAmount + o.discountAmount, b.discountAmount ?? o.discountAmount,
+        b.discountReason === undefined ? o.discountReason : b.discountReason,b.installments)
+      if (amounts.payableAmount < o.payableAmount && amounts.payableAmount < o.paidAmount - o.refundedAmount) throw badRequest('应收不能低于实收金额，请先退费')
+      if (o.installments.length && !b.installments && amounts.payableAmount !== o.payableAmount) throw badRequest('应收已变化，请同时调整分期')
+      const expireAt = b.expireAt === undefined ? o.expireAt : b.expireAt
+      const updatedAt = new Date(Math.max(Date.now(),+o.updatedAt+1))
+      const r = await tx.order.updateMany({ where: { id, updatedAt: o.updatedAt }, data: {
+        updatedAt, note: b.note, expireAt, ...amounts, ...next?.summary,
+      } })
+      if (!r.count) throw changed()
+      if (next) await syncLines(tx,{ id, studentId: o.studentId, expireAt, oldExpireAt: o.expireAt },next.items,o.items,o.vipPackages)
+      else await syncExpiry(tx,{ expireAt, oldExpireAt: o.expireAt },o.items,o.vipPackages)
+      if (b.installments) {
+        await tx.orderInstallment.deleteMany({ where: { orderId: id } })
+        if (b.installments.length) await tx.orderInstallment.createMany({ data: b.installments.map(row => ({ ...row, orderId: id })) })
+      }
+      const result = await recalcOrder(tx,id,updatedAt)
+      const { vipPackages, student, ...before } = o
+      const after = { ...result, items: await tx.orderItem.findMany({ where: { orderId: id } }), installments: b.installments ?? o.installments }
+      await tx.operationLog.create({ data: { action: 'update', entity: 'Order', entityId: String(id), userId: me.id, ip: req.ip,
+        detail: JSON.stringify({ before, after, reductions: next?.reductions }) } })
+      return result
     })
-    await audit(req, 'update', 'Order', id, { discountAmount, payableAmount })
-    return updated
   })
 
   app.post('/:id/cancel', { preHandler: perm('order.all', 'order.pay', 'student.enroll') }, async (req) => {
@@ -580,11 +522,15 @@ export default async function (app: FastifyInstance) {
     if (o.status === 'CANCELLED') throw badRequest('订单已作废')
     const nPay = await prisma.payment.count({ where: { orderId: id } })
     if (nPay > 0) throw badRequest('订单已有缴费记录，不能作废（请走退费流程）')
-    const vips = await prisma.vipPackage.findMany({ where: { orderId: id, deletedAt: null } })
-    if (vips.some((v) => v.usedHours > 0 || v.pendingHours > 0)) throw badRequest('该订单的 VIP 课时已有排课，请先取消排课')
     await prisma.$transaction(async (tx) => {
-      await tx.order.update({ where: { id }, data: { status: 'CANCELLED' } })
-      if (vips.length) await tx.vipPackage.updateMany({ where: { id: { in: vips.map((v) => v.id) } }, data: { deletedAt: new Date() } })
+      const r = await tx.order.updateMany({ where: { id, updatedAt: o.updatedAt, payments: { none: {} } },
+        data: { status: 'CANCELLED', updatedAt: new Date(Math.max(Date.now(),+o.updatedAt+1)) } })
+      if (!r.count) throw changed()
+      const where = { orderId: id, deletedAt: null }
+      const count = await tx.vipPackage.count({ where })
+      const removed = await tx.vipPackage.updateMany({ where: { ...where, usedHours: 0, pendingHours: 0,
+        sessions: { none: { status: { not: 'CANCELLED' } } } }, data: { deletedAt: new Date() } })
+      if (removed.count !== count) throw badRequest('该订单的 VIP 课时已有排课，请先取消排课')
     })
     await audit(req, 'cancel', 'Order', id, { orderNo: o.orderNo })
     return { ok: true }
@@ -594,10 +540,15 @@ export default async function (app: FastifyInstance) {
   app.post('/:id/payments', { preHandler: perm('order.pay') }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const body = parse(paymentBody, req.body)
+    const body = parse(paymentBody.extend({ allowOver: z.boolean().default(false) }), req.body)
     const o = await loadOrderForAccess(me, id)
     if (o.status === 'CANCELLED') throw badRequest('订单已作废，不能登记缴费')
+    // 多收须由前端确认后带 allowOver，避免手误多打一个 0
+    if (!body.allowOver && o.paidAmount - o.refundedAmount + body.amount > o.payableAmount) throw badRequest('缴费金额超过待收金额，请确认')
     const result = await prisma.$transaction(async (tx) => {
+      const locked = await tx.order.updateMany({ where: { id, updatedAt: o.updatedAt, status: { not: 'CANCELLED' } },
+        data: { updatedAt: new Date(Math.max(Date.now(),+o.updatedAt+1)) } })
+      if (!locked.count) throw changed()
       const p = await tx.payment.create({
         data: {
           orderId: id,
@@ -624,10 +575,12 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const body = parse(
       z.object({
-        amount: z.coerce.number({ error: '请填写退费金额' }).int('金额须为整数').positive('退费金额须大于 0'),
+        amount: z.coerce.number({ error: '请填写退费金额' }).int('金额须为整数').positive('退费金额须大于 0').max(MAX),
         method: zOptStr,
         refundedAt: optDate,
         reason: zOptStr,
+        /** 同时结束本单的 VIP 课时包，剩余课时不能再约课 */
+        finishVip: z.boolean().default(false),
       }),
       req.body,
     )
@@ -637,6 +590,9 @@ export default async function (app: FastifyInstance) {
     if (o.status === 'CANCELLED') throw badRequest('订单已作废')
     if (body.method && !PAYMENT_METHODS.includes(body.method)) throw badRequest('退费方式无效')
     const result = await prisma.$transaction(async (tx) => {
+      const locked = await tx.order.updateMany({ where: { id, updatedAt: o.updatedAt, status: { not: 'CANCELLED' } },
+        data: { updatedAt: new Date(Math.max(Date.now(),+o.updatedAt+1)) } })
+      if (!locked.count) throw changed()
       const fresh = await recalcOrder(tx, id)
       if (fresh.refundedAmount + body.amount > fresh.paidAmount)
         throw badRequest(`累计退费不能超过已收金额（最多还可退 ${fresh.paidAmount - fresh.refundedAmount}）`)
@@ -651,10 +607,11 @@ export default async function (app: FastifyInstance) {
           operatorId: me.id,
         },
       })
+      if (body.finishVip) await tx.vipPackage.updateMany({ where: { orderId: id, deletedAt: null }, data: { status: 'FINISHED' } })
       const order = await recalcOrder(tx, id)
       return { refund: r, order }
     })
-    await audit(req, 'refund', 'Order', id, { refundId: result.refund.id, amount: body.amount })
+    await audit(req, 'refund', 'Order', id, { refundId: result.refund.id, amount: body.amount, finishVip: body.finishVip })
     return result
   })
 }

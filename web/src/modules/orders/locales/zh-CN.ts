@@ -1,5 +1,18 @@
 export default {
   orders: {
+    f: {
+      guide:'选择套餐，或在「收费项目」里搜索课程、输入自定义名称后回车。小计可以直接修改。',
+      package:'从套餐带入', add:'＋ 收费项目',vip:'＋ VIP 课时',unit:'单价',hourPrice:'每课时单价',hours:'课时',qty:'数量',sub:'小计',
+      teacher:'担当老师', subject:'科目', inherit:'默认同订单',included:'含在套餐内',removed:'课时包已删除',used:'已用 {usedHours} / 待确认 {pendingHours}',
+      limit:'最多添加 50 行',sum:'明细合计',percent:'折扣%',now:'本次收款',left:'剩余',net:'实收',plan:'设置分期',diff:'{n} 期 · 差额 {d}',
+      resplit:'请重新分配',split:'均分 {n} 期',clear:'取消分期',invalid:'请添加收费项目，并填好名称、单价、数量或课时及小计',range:'金额不能超过 2147483647',
+      excess:'首付款不能超过应收',floor:'应收不能低于实收金额，请先退费',badPlan:'请检查分期：日期不能重复，金额须大于零，合计须等于应收',edit:'修改收费',
+      quotes:'报价',info:'客户信息与跟进',title:'报价标题',new:'新建报价',empty:'暂无报价。可以先为客户拟定收费明细，报名时直接带入。',
+      DRAFT:'草稿',ACCEPTED:'客户已同意',VOID:'已作废',CONVERTED:'已转订单',copy:'复制',enroll:'用此报价报名',expired:'已过期',updated:'更新于 {time}',
+      remove:'确认删除报价「{title}」？',use:'已带入报价 {title}',choose:'选择报价',missing:'所选报价不可用，请重新选择',required:'请填写报价标题',
+      progress:'总课时 {n}',schedule:'分期计划',restore:'转回草稿',
+      overPay:'这笔缴费比待收多 {over}，确定要多收吗？',finishVip:'同时结束 VIP 课时包（还剩 {h}，结束后不能再约课）',
+    },
     messages: {
       editItem: "编辑{p1}",
       orderCreated: "已生成订单 {p1}",

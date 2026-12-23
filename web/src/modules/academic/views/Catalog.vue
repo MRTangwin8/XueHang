@@ -57,6 +57,9 @@ function saveCategories() {
       <el-button v-if="writable" type="primary" @click="edit()">{{ t('common.add') }}</el-button>
     </div>
     <el-table :data="filtered">
+      <template v-if="writable && !rows.length" #empty>
+        <el-button type="primary" link icon="Plus" @click="edit()">{{ t('academic.addCourse') }}</el-button>
+      </template>
       <el-table-column prop="code" :label="t('academic.code')" min-width="110" />
       <el-table-column :label="t('academic.course')" min-width="165"><template #default="{ row }: any"><strong>{{ row.name }}</strong><br>{{ row.nameEn }}</template></el-table-column>
       <el-table-column :label="t('common.campus')" min-width="125"><template #default="{ row }: any">{{ campuses.find(c => c.id === row.campusId)?.name || t('academic.shared') }}</template></el-table-column>
@@ -74,7 +77,10 @@ function saveCategories() {
     <el-dialog v-model="changing" :title="t('academic.categories')" :width="width">
       <p>{{ t('academic.categoryHint') }}</p>
       <el-select v-model="draft" multiple allow-create filterable default-first-option><el-option v-for="c in categories" :key="c" :value="c" /></el-select>
-      <template #footer><el-button type="primary" :loading="busy" :disabled="!draft.length" @click="saveCategories">{{ t('common.save') }}</el-button></template>
+      <template #footer>
+        <el-button @click="changing = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="busy" :disabled="!draft.length" @click="saveCategories">{{ t('common.save') }}</el-button>
+      </template>
     </el-dialog>
     <el-dialog v-model="visible" :title="t('academic.course')" :width="width">
       <el-form v-if="form" label-position="top">
@@ -86,14 +92,14 @@ function saveCategories() {
           <el-form-item :label="t('academic.code')" required><el-input v-model="form.code" maxlength="60" /></el-form-item>
           <el-form-item :label="t('academic.name')" required><el-input v-model="form.name" maxlength="100" /></el-form-item>
           <el-form-item :label="t('academic.english')"><el-input v-model="form.nameEn" /></el-form-item>
-          <el-form-item :label="t('academic.category')"><el-select v-model="form.category"><el-option v-for="c in categories" :key="c" :value="c" /></el-select></el-form-item>
-          <el-form-item :label="t('academic.credits')"><el-input-number v-model="form.credits" :min="0" :max="20" :step="0.5" step-strictly /></el-form-item>
+          <el-form-item :label="t('academic.category')" required><el-select v-model="form.category"><el-option v-for="c in categories" :key="c" :value="c" /></el-select></el-form-item>
+          <el-form-item :label="t('academic.credits')" required><el-input-number v-model="form.credits" :min="0" :max="20" :step="0.5" step-strictly /></el-form-item>
           <div><el-checkbox v-model="form.allowRetake">{{ t('academic.retake') }}</el-checkbox><el-checkbox v-model="form.active">{{ t('academic.active') }}</el-checkbox></div>
         </div>
         <el-form-item :label="t('academic.prerequisites')"><el-select v-model="form.prerequisiteIds" multiple filterable><el-option v-for="c in choices" :key="c.id" :label="c.code + ' · ' + c.name" :value="c.id" /></el-select></el-form-item>
         <el-form-item :label="t('academic.description')"><el-input v-model="form.description" type="textarea" :rows="3" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="visible = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!form?.code.trim() || !form?.name.trim()" @click="save">{{ t('common.save') }}</el-button></template>
+      <template #footer><el-button @click="visible = false">{{ t('common.cancel') }}</el-button><el-button type="primary" :loading="busy" :disabled="!form?.code.trim() || !form?.name.trim() || !form.category || form.credits == null" @click="save">{{ t('common.save') }}</el-button></template>
     </el-dialog>
   </div></div>
 </template>

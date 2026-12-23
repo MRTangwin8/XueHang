@@ -1,5 +1,17 @@
 export default {
   academic: {
+    openSection: "Kurs anbieten",
+    newCourse: "Fach hier anlegen",
+    savePreview: "Speichern und Termine ansehen",
+    saveOnly: "Nur speichern",
+    setupGuide: "In drei Schritten zum Kursangebot:",
+    setupTerm: "Semester anlegen",
+    setupPeriods: "Unterrichtszeiten festlegen",
+    setupSection: "Ersten Kurs anbieten",
+    editHint: "Klicken Sie auf ein freies Feld, um einen Kurs anzulegen, oder auf einen Kurs, um ihn zu bearbeiten. Mehrere Kurse können zur selben Stunde stattfinden.",
+    noCourses: "Keine Fächer verfügbar. Legen Sie ein Fach beim Erstellen des Kurses oder im Fächerverzeichnis an.",
+    addCourse: "Neues Fach",
+    defaultCategory: "Standardkategorie: {category}. Sie können sie im Fächerverzeichnis ändern.",
     terms: 'Semester und Zeitraster', catalog: 'Kurskatalog', sections: 'Kursangebot', timetable: 'Stundenplan', mine: 'Mein Stundenplan', syllabus: 'Kursbeschreibungen',
     term: 'Semester', termName: 'Semestername', regStart: 'Anmeldebeginn', regEnd: 'Anmeldeschluss', changeEnd: 'Ende der Änderungsfrist', creditCap: 'Punkteobergrenze',
     defaultCap: 'Leer lassen für die Vorgabe der Schule', PLANNING: 'In Planung', ACTIVE: 'Laufend', CLOSED: 'Beendet', dates: 'Semesterzeitraum', registration: 'Anmeldezeitraum',

@@ -76,7 +76,7 @@ body {
 /* 筛选栏 / 工具栏 */
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .toolbar .spacer { flex: 1; }
-.toolbar .el-input, .toolbar .el-select { width: 180px; }
+.toolbar .el-input, .toolbar .el-select { width: 150px; }
 
 .pager { display: flex; justify-content: flex-end; margin-top: 14px; }
 .muted { color: var(--xh-text-2); font-size: 12px; }

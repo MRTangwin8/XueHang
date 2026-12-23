@@ -26,9 +26,9 @@ import ClassSelect from './ClassSelect.vue'
 
 const { t } = useI18n()
 
-const props = defineProps<{ session?: SessionItem | SessionDetail | null; preset?: SessionPreset | null }>()
+const props = defineProps<{ allowBatch?: boolean; session?: SessionItem | SessionDetail | null; preset?: SessionPreset | null }>()
 const visible = defineModel<boolean>({ default: false })
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: []; batch: [preset: SessionPreset] }>()
 
 const auth = useAuth()
 /** 业务规则「排课必须选择教室」（默认开启） */
@@ -83,7 +83,8 @@ async function init() {
     hoursTouched.value = Math.abs(s.hours - diffHours(form.startTime, form.endTime)) > 1e-6
   } else {
     Object.assign(form, {
-      kind: p.kind ?? (p.vipPackageId || !canClass.value ? 'VIP' : 'CLASS'), campusId: p.campusId ?? auth.me?.campusId ?? null,
+      kind: p.kind ?? (p.vipPackageId || !canClass.value ? 'VIP' : 'CLASS'),
+      campusId: p.campusId === undefined ? auth.me?.campusId ?? null : p.campusId,
       classGroupId: p.classGroupId ?? null, vipPackageId: p.vipPackageId ?? null, title: p.title ?? '',
       roomId: p.roomId ?? null, teacherId: ownOnly.value ? auth.me!.id : p.teacherId ?? null,
       date: p.date ?? today(), startTime: p.startTime ?? '10:00', endTime: p.endTime ?? (p.startTime ? addHour(p.startTime, 2) : '12:00'),
@@ -109,8 +110,8 @@ watch(() => [form.startTime, form.endTime], () => {
 function onClassPicked(c: ClassGroup | null) {
   if (initializing || !c || editing.value) return
   form.campusId = c.campusId
-  if (!ownOnly.value && c.teacherId) form.teacherId = c.teacherId
-  if (c.defaultRoomId) form.roomId = c.defaultRoomId
+  if (!ownOnly.value && c.teacherId && (!form.teacherId || c.id !== props.preset?.classGroupId)) form.teacherId = c.teacherId
+  if (c.defaultRoomId && (!form.roomId || c.id !== props.preset?.classGroupId)) form.roomId = c.defaultRoomId
 }
 function onVipPicked(p: VipPackage | null) {
   pkg.value = p
@@ -182,7 +183,7 @@ async function save(force = false) {
   try {
     if (!editing.value) {
       await scheduleApi.create({
-        kind: form.kind, campusId: form.campusId, title: form.title.trim() || null, roomId: form.roomId, teacherId: form.teacherId,
+        kind: form.kind, campusId: form.campusId, title: form.kind === 'OTHER' ? form.title.trim() : null, roomId: form.roomId, teacherId: form.teacherId,
         classGroupId: form.kind === 'CLASS' ? form.classGroupId : null, vipPackageId: form.kind === 'VIP' ? form.vipPackageId : null,
         startAt: toApi(form.date, form.startTime), endAt: toApi(form.date, form.endTime),
         hours: form.kind === 'OTHER' ? null : form.hours, note: form.note.trim() || null, force,
@@ -211,11 +212,16 @@ async function save(force = false) {
   }
 }
 
+function switchToBatch() {
+  visible.value = false
+  emit('batch', { ...form })
+}
+
 const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.sessionNotes') : t('schedule.editSession')) : t('schedule.newSession')))
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="title" :width="width" :close-on-click-modal="false" append-to-body class="session-dialog">
+  <el-dialog v-model="visible" destroy-on-close :title="title" :width="width" :close-on-click-modal="false" append-to-body class="session-dialog">
     <el-alert v-if="confirmed" type="info" :closable="false" show-icon class="mb">
       {{ t('schedule.thisSessionIsConfirmedOnlyNotesCan', { p0: canFixConfirmedHours ? t('schedule.andHoursCorrectingConfirmedHoursAlsoUpdates') : '' }) }}
     </el-alert>
@@ -246,7 +252,8 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
           <b :class="hoursShort ? 'text-danger' : 'text-success'">{{ t('schedule.availableH', { p0: available }) }}</b>
         </div>
       </el-form-item>
-      <el-form-item :label="form.kind === 'OTHER' ? t('schedule.bookingPurpose') : t('schedule.title')" :required="form.kind === 'OTHER'">
+      <el-form-item v-if="form.kind === 'OTHER' || editing" :label="form.kind === 'OTHER' ? t('schedule.bookingPurpose') : t('schedule.title')"
+        :required="form.kind === 'OTHER'">
         <el-input
           v-model="form.title"
           :disabled="confirmed"
@@ -327,6 +334,9 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
     </div>
 
     <template #footer>
+      <el-button v-if="allowBatch && !editing" link type="primary" :disabled="saving" @click="switchToBatch">
+        {{ t('schedule.weeklyBatch') }}
+      </el-button>
       <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
       <el-button v-if="saveError && canEditAll" type="warning" :loading="saving" @click="save(true)">{{ t('schedule.saveAnyway') }}</el-button>
       <el-button type="primary" :loading="saving" @click="save(false)">{{ t('common.save') }}</el-button>

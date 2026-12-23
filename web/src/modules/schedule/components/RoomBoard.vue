@@ -119,6 +119,10 @@ function onTrackClick(room: Room, e: MouseEvent) {
 const isPast = (s: SessionItem) => new Date(s.endAt).getTime() < Date.now()
 const dayCount = (d: string) => props.sessions.filter((s) => dateOf(s.startAt) === d).length
 const daySessions = (roomId: number, d: string) => (byRoom.value.get(roomId) ?? []).filter((s) => dateOf(s.startAt) === d)
+function hint(e: MouseEvent) {
+  const el = e.currentTarget as HTMLElement
+  el.style.setProperty('--hint', e.offsetX + 'px')
+}
 </script>
 
 <template>
@@ -196,7 +200,7 @@ const daySessions = (roomId: number, d: string) => (byRoom.value.get(roomId) ?? 
                 t('schedule.people', { p0: r.capacity, p1: r.kind === 'VIP' ? ' · VIP' : r.kind === 'ONLINE' ? t('schedule.online') : '' })
               }}</span>
             </div>
-            <div class="track" :class="{ creatable: canCreate }" :style="{ width: `${trackW}px` }" @click.self="onTrackClick(r, $event)">
+            <div class="track" :class="{ creatable: canCreate }" :style="{ width: `${trackW}px` }" @mousemove.self="hint" @click.self="onTrackClick(r, $event)">
               <div
                 v-for="b in dayRows.get(r.id)?.blocks ?? []"
                 :key="b.s.id"
@@ -336,4 +340,10 @@ const daySessions = (roomId: number, d: string) => (byRoom.value.get(roomId) ?? 
 .m-item .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-item.CONFIRMED { background: color-mix(in srgb, var(--bg) 55%, #fff); }
 .m-item.SCHEDULED.past { border-left-style: dashed; }
+.creatable { position: relative }
+.creatable:hover:not(:has(> :hover))::after {
+  content: '+'; pointer-events: none; position: absolute; transform: translate(-50%, -50%);
+  left: 50%; top: 50%; font-size: 21px; color: var(--xh-primary); opacity: .45;
+}
+.track.creatable:hover:not(:has(> :hover))::after { left: var(--hint, 50%) }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDialogWidth } from '@/utils/format'
 import { dayjs } from '@/utils/time'
@@ -17,7 +17,12 @@ const visible = ref(false)
 const stampKeys = ['regStart', 'regEnd', 'changeEnd'] as const
 const form = ref({ id: 0, name: '', startDate: '', endDate: '', regStart: '', regEnd: '', changeEnd: '', creditCap: null as number | null, status: 'PLANNING', note: '' })
 async function load() { rows.value = await academic.terms() }
-onMounted(async () => { campuses.value = (await academic.campuses()).items; await load() })
+onMounted(async () => {
+  campuses.value = (await academic.campuses()).items
+  await load()
+  await nextTick()
+  if (route.hash === '#periods') document.getElementById('periods')?.scrollIntoView()
+})
 function edit(row?: Term) {
   const zone = campus.value.timezone
   form.value = { id: row?.id ?? 0, name: row?.name ?? '', status: row?.status ?? 'PLANNING', note: row?.note ?? '', creditCap: row?.creditCap ?? null,
@@ -47,6 +52,9 @@ function save() {
     <div v-if="campus" class="layout">
       <div class="page-card">
         <el-table :data="rows.filter(r => r.campusId === campus.id)">
+          <template v-if="writable" #empty>
+            <el-button type="primary" link icon="Plus" @click="edit()">{{ t('academic.setupTerm') }}</el-button>
+          </template>
           <el-table-column :label="t('academic.term')" min-width="145">
             <template #default="{ row }: any"><strong>{{ row.name }}</strong><br><el-tag size="small">{{ t('academic.' + row.status) }}</el-tag></template>
           </el-table-column>
@@ -60,7 +68,7 @@ function save() {
           </template></el-table-column>
         </el-table>
       </div>
-      <div class="page-card"><Periods :campus="campus" /></div>
+      <div id="periods" class="page-card"><Periods :campus="campus" /></div>
     </div>
     <el-dialog v-if="campus" v-model="visible" :width="width" :title="campus.name + ' · ' + t('academic.term')">
       <el-form label-position="top">

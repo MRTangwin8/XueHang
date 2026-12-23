@@ -86,6 +86,7 @@ model User {
   studentsAsMainTeacher     Student[]           @relation("StudentMainTeacher")
   studentsAsContractTeacher Student[]           @relation("StudentContractTeacher")
   ordersAsSales             Order[]             @relation("OrderSales")
+  quotes                    Quote[]             @relation("QuoteCreator")
   paymentsReceived          Payment[]           @relation("PaymentPayee")
   refundsOperated           Refund[]            @relation("RefundOperator")
   assessmentsCreated        Assessment[]        @relation("AssessmentCreator")

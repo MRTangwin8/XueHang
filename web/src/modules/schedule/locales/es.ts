@@ -1,5 +1,13 @@
 export default {
   schedule: {
+    addSession: "Añadir clase",
+    singleSession: "Programar una clase",
+    weeklyBatch: "Programar clases semanales",
+    bookVip: "Reservar clase VIP",
+    otherUsage: "Otros usos (reuniones, eventos, etc.)",
+    filters: "Filtros",
+    emptyWeek: "No hay clases que coincidan esta semana. Cambia la fecha o ajusta los filtros.",
+    emptyMonth: "No hay clases que coincidan este mes. Cambia el mes o ajusta los filtros.",
     menu: {
       myHours: "Mis horas de clase",
       board: "Reserva de aulas",

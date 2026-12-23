@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QuoteTab from '@/modules/orders/components/QuoteTab.vue'
 import { useI18n } from 'vue-i18n'
 /** 客户详情抽屉：关键信息 + 跟进时间线 + 快速跟进 + 编辑 / 公海 / 转学员 */
 import { computed, reactive, ref, watch } from 'vue'
@@ -160,6 +161,8 @@ const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, '')}`
           }}</el-button>
         </div>
 
+        <el-tabs :key="c.id">
+          <el-tab-pane :label="t('orders.f.info')">
         <!-- 关键信息 -->
         <el-descriptions :column="isMobile ? 1 : 2" size="small" class="info">
           <el-descriptions-item :label="t('crm.messages.phone')">
@@ -256,6 +259,11 @@ const tel = (p: string) => `tel:${p.replace(/[^\d+]/g, '')}`
           </el-form>
         </div>
         <el-alert v-else-if="inPool && !deleted" type="info" :closable="false" show-icon :title="t('crm.messages.claimThisCustomerBeforeAddingFollowUps')" />
+          </el-tab-pane>
+          <el-tab-pane v-if="!deleted" lazy :label="t('orders.f.quotes')">
+            <QuoteTab :customer-id="c.id" :campus-id="c.campusId" :editable="c.canEdit && !auth.me?.readOnly" :enroll="!c.studentId && !inPool && auth.can('student.enroll')" />
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
     <CustomerForm v-model="editOpen" :customer="c" @saved="onSaved" />

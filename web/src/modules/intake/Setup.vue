@@ -1,44 +1,130 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { useDialogWidth } from '@/utils/format'
 import CampusSelect from '@/components/CampusSelect.vue'
 import Fields from './Fields.vue'
-import { normalize, newItem } from './model'
-const p = defineProps<{
-  mode: 'terms' | 'templates'
-}>()
-const { t } = useI18n(), auth = useAuth(), width = useDialogWidth('850px')
-const rows = ref<any[]>([]), f = ref<any>(), open = ref(false)
+import { categories, normalize, newItem } from './model'
 
-async function load() { rows.value = await api.get('/intake/' + p.mode); }
-watch(() => p.mode, () => { open.value = false; void load(); }, { immediate: true })
-
-function edit(row?: any) { f.value = row ? normalize(JSON.parse(JSON.stringify(row))) : p.mode === 'terms' ? { status: 'OPEN', capacity: 1, campusId: auth.me?.campusId } : { countries: [], items: [newItem()] }; open.value = true; }
-
-async function save() { await api.post('/intake/' + p.mode, f.value); open.value = false; await load(); }
-
-async function remove(row: any) { await ElMessageBox.confirm(t('common.confirmDelete', { name: row.name })); await api.delete('/intake/templates/' + row.id); await load(); }
+const props = defineProps<{ mode: 'terms' | 'templates' }>()
+const { t } = useI18n(), auth = useAuth(), width = useDialogWidth('900px')
+const rows = ref<any[]>([]), f = ref<any>(), open = ref(false), busy = ref(false)
+const admin = computed(() => auth.can('intake.manage') && !auth.me?.readOnly)
+const keys = ['docsDue', 'submissionDue', 'startsAt', 'capacity', 'status']
+const tr = (key: string) => t('intake.' + key)
+async function load() {
+  const mode = props.mode
+  const data = await api.get<any[]>('/intake/' + mode)
+  if (props.mode === mode) rows.value = data
+}
+watch(() => props.mode, () => { open.value = false; void load() }, { immediate: true })
+function edit(row?: any) {
+  if (row) f.value = normalize(JSON.parse(JSON.stringify(row)))
+  else if (props.mode === 'terms') f.value = { status: 'OPEN', capacity: 1, campusId: auth.me?.campusId }
+  else f.value = { countries: [], items: [newItem()] }
+  open.value = true
+}
+async function save() {
+  const data = f.value
+  if (!data.name?.trim()) return ElMessage.warning(tr('requiredHint'))
+  if (props.mode === 'terms') {
+    if (!data.campusId || keys.some(k => data[k] == null || data[k] === '')) return ElMessage.warning(tr('requiredHint'))
+    if (data.docsDue > data.submissionDue || data.submissionDue > data.startsAt) return ElMessage.warning(tr('dateHint'))
+    if (!Number.isInteger(data.capacity) || data.capacity < 1) return ElMessage.warning(tr('capacityHint'))
+  } else if (!data.items.length || data.items.some((d: any) => !d.name.trim() || !d.category)) {
+    return ElMessage.warning(tr('itemHint'))
+  }
+  busy.value = true
+  try {
+    await api.post('/intake/' + props.mode, data)
+    open.value = false
+    await load()
+  } finally { busy.value = false }
+}
+async function remove(row: any, index?: number) {
+  const message = t('common.confirmDelete', { name: row.name || tr('itemName') })
+  if (!await ElMessageBox.confirm(message).catch(() => false)) return
+  if (index != null) return f.value.items.splice(index, 1)
+  await api.delete('/intake/templates/' + row.id)
+  await load()
+}
+function move(i: number, by: number) {
+  const items = f.value.items
+  items.splice(i + by, 0, ...items.splice(i, 1))
+}
 </script>
-<template><div class="page"><div class="page-card">
-  <div class="toolbar"><el-button v-if="!auth.me?.readOnly" type="primary" @click="edit()">{{t('common.add')}}</el-button></div>
-  <el-table :data="rows"><el-table-column prop="name" :label="t('intake.'+mode)" min-width="170" />
-    <template v-if="mode==='terms'"><el-table-column prop="campus.name" :label="t('common.campus')" />
-      <el-table-column v-for="k in ['startsAt','docsDue','submissionDue','capacity','status']" :key="k" :label="t('intake.'+k)" min-width="130"><template #default="{ row }: any">{{k==='status'?t('intake.'+row.status):normalize(row)[k]}}</template></el-table-column>
-    </template><template v-else><el-table-column :label="t('res.nationality')"><template #default="{ row }: any">{{row.countries.join(', ')||t('common.all')}}</template></el-table-column><el-table-column prop="items.length" :label="t('intake.docs')" /></template>
-    <el-table-column v-if="!auth.me?.readOnly" :label="t('common.operation')" width="170"><template #default="{ row }: any"><el-button link type="primary" @click="edit(row)">{{t('common.edit')}}</el-button><el-button v-if="row.countries?.length" link type="danger" @click="remove(row)">{{t('common.delete')}}</el-button></template></el-table-column>
-  </el-table>
-  <el-dialog v-model="open" :width="width" :title="t('intake.'+mode)" destroy-on-close>
-    <template v-if="f"><el-form label-position="top"><el-form-item :label="t('intake.termName')"><el-input v-model="f.name" :placeholder="t('intake.'+mode)" /></el-form-item>
-      <el-form-item v-if="mode==='terms'" :label="t('common.campus')"><CampusSelect v-model="f.campusId" :disabled="!!f.id"/></el-form-item></el-form>
-      <template v-if="mode==='terms'"><Fields v-model="f" :keys="['startsAt','docsDue','submissionDue','capacity','status']" /></template>
-      <template v-else><p>{{t('intake.countries')}}</p><el-select v-model="f.countries" multiple allow-create filterable default-first-option />
-        <div v-for="(d,i) in f.items" :key="i"><el-divider/><Fields v-model="f.items[i]" :keys="['name','category','required','translation']" :labels="{ name: 'itemName' }"/><el-button link type="danger" @click="f.items.splice(i,1)">{{t('common.delete')}}</el-button></div>
-        <el-button @click="f.items.push(newItem())">{{t('common.add')}}</el-button>
+<template>
+  <div class="page">
+    <div class="page-card">
+      <div v-if="admin" class="toolbar">
+        <el-button type="primary" @click="edit()">＋ {{ t('common.add') }}</el-button>
+      </div>
+      <el-table :data="rows">
+        <el-table-column prop="name" :label="tr(mode)" min-width="150" />
+        <template v-if="mode === 'terms'">
+          <el-table-column prop="campus.name" :label="t('common.campus')" />
+          <el-table-column v-for="k in keys" :key="k" :label="tr(k)" min-width="116">
+            <template #default="{ row }: any">{{ k === 'status' ? tr(row.status) : normalize(row)[k] }}</template>
+          </el-table-column>
+        </template>
+        <template v-else>
+          <el-table-column :label="tr('nationality')">
+            <template #default="{ row }: any">{{ row.countries.join('、') || t('common.all') }}</template>
+          </el-table-column>
+          <el-table-column prop="items.length" :label="tr('docs')" />
+        </template>
+        <el-table-column v-if="admin" :label="t('common.operation')" width="145">
+          <template #default="{ row }: any">
+            <el-button link type="primary" @click="edit(row)">{{ t('common.edit') }}</el-button>
+            <el-button v-if="row.countries?.length" link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+    <el-dialog v-model="open" :width="width" :title="tr(mode)" destroy-on-close>
+      <template v-if="f">
+        <el-form label-position="top">
+          <el-form-item required :label="tr('termName')"><el-input v-model="f.name" :placeholder="tr(mode)" /></el-form-item>
+          <el-form-item v-if="mode === 'terms'" required :label="t('common.campus')">
+            <CampusSelect v-model="f.campusId" :disabled="!!f.id" />
+          </el-form-item>
+        </el-form>
+        <Fields v-if="mode === 'terms'" v-model="f" :keys="keys" :required-keys="keys" />
+        <template v-else>
+          <p>{{ tr('countries') }}</p>
+          <el-select v-model="f.countries" multiple allow-create filterable default-first-option />
+          <div class="item item-head">
+            <strong>{{ tr('itemName') }} *</strong><strong>{{ tr('category') }} *</strong>
+          </div>
+          <div v-for="(d,i) in f.items" :key="i" class="item">
+            <el-input v-model="d.name" :placeholder="tr('itemName') + ' *'" :aria-label="tr('itemName')" />
+            <el-select v-model="d.category" :placeholder="tr('category') + ' *'" :aria-label="tr('category')">
+              <el-option v-for="c in categories" :key="c" :value="c" :label="tr(c)" />
+            </el-select>
+            <el-checkbox v-model="d.required">{{ tr('required') }}</el-checkbox>
+            <el-checkbox v-model="d.translation">{{ tr('translation') }}</el-checkbox>
+            <div class="controls">
+              <el-button link :disabled="!i" @click="move(Number(i), -1)">{{ tr('up') }}</el-button>
+              <el-button link :disabled="i === f.items.length - 1" @click="move(Number(i), 1)">{{ tr('down') }}</el-button>
+              <el-button link type="danger" @click="remove(d, Number(i))">{{ t('common.delete') }}</el-button>
+            </div>
+          </div>
+          <el-button class="add" @click="f.items.push(newItem())">＋ {{ t('common.add') }}</el-button>
+        </template>
       </template>
-    </template><template #footer><el-button type="primary" @click="save">{{t('common.save')}}</el-button></template>
-  </el-dialog>
-</div></div></template>
+      <template #footer>
+        <el-button @click="open = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="busy" @click="save">{{ t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+<style scoped>
+.item { display:grid; align-items:center; grid-template-columns:1.5fr 1fr auto auto auto; gap:12px; padding:8px 0; border-bottom:1px solid var(--xh-border) }
+.item .el-checkbox { margin:0 }
+.add { margin-top:12px }
+@media(max-width:767px) { .item { grid-template-columns:1fr 1fr; gap:6px } .controls { grid-column:1/-1 } }
+</style>
