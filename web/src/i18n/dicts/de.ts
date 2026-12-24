@@ -57,7 +57,21 @@ export default {
     "其他": "Sonstiges",
     "高中": "Oberschule",
     "硕士": "Master",
-    "博士": "Promotion"
+    "博士": "Promotion",
+    "小学": "Grundschule",
+    "小1": "1. Klasse",
+    "小2": "2. Klasse",
+    "小3": "3. Klasse",
+    "小4": "4. Klasse",
+    "小5": "5. Klasse",
+    "小6": "6. Klasse",
+    "中1": "Mittelstufe, 1. Jahr",
+    "中2": "Mittelstufe, 2. Jahr",
+    "中3": "Mittelstufe, 3. Jahr",
+    "高1": "Oberstufe, 1. Jahr",
+    "高2": "Oberstufe, 2. Jahr",
+    "高3": "Oberstufe, 3. Jahr",
+    "既卒": "Schulabschluss erworben"
   },
   "subjectCategories": {
     "学部文科": "Geisteswissenschaften — Bachelor",
@@ -92,7 +106,29 @@ export default {
     "基础班": "Grundkurs",
     "提高班": "Aufbaukurs",
     "精品班": "Premiumkurs",
-    "一对一": "Einzelunterricht"
+    "一对一": "Einzelunterricht",
+    "初级": "Anfänger",
+    "初中级": "Grundstufe",
+    "中级": "Mittelstufe",
+    "中上级": "Obere Mittelstufe",
+    "上级": "Fortgeschrittene",
+    "升学班": "Vorbereitung auf Aufnahmeprüfungen",
+    "学部": "Bachelorstudium",
+    "专门课程": "Fachausbildung",
+    "大学院": "Master- und Promotionsstudium",
+    "留学生别科": "Vorbereitungskurs für internationale Studierende",
+    "科目等履修生": "Einzelstudium mit Leistungspunkten",
+    "交换留学": "Austauschstudium",
+    "语言能力": "Sprachkenntnisse",
+    "升学考试": "Aufnahmeprüfungen",
+    "文书辅导": "Beratung zu Bewerbungstexten",
+    "其他": "Sonstiges",
+    "美术": "Bildende Kunst",
+    "设计": "Design",
+    "音乐": "Musik",
+    "簿记": "Buchführung",
+    "信息技术": "Informationstechnik",
+    "特定技能": "Spezifizierte Fachkräfte (SSW)"
   },
   "targetDegrees": {
     "学部": "Bachelorstudium",
@@ -108,7 +144,21 @@ export default {
     "升学": "Weiterführende Ausbildung",
     "求职": "Beruf",
     "移民": "Auswanderung",
-    "兴趣": "Privates Interesse"
+    "兴趣": "Privates Interesse",
+    "大学": "Universität",
+    "大学院": "Master- und Promotionsstudium",
+    "短期大学": "Kurzstudiengang",
+    "专门学校": "Fachschule",
+    "就职": "Berufseinstieg",
+    "回国": "Rückkehr ins Heimatland",
+    "中学升学": "Übertritt in die Mittelstufe",
+    "高中升学": "Übertritt in die Oberstufe",
+    "大学升学": "Studienaufnahme",
+    "高中": "Oberschule",
+    "本科": "Bachelorabschluss",
+    "硕士": "Master",
+    "考级": "Stufenprüfung",
+    "考证": "Zertifizierung"
   },
   "studentStatuses": {
     "ENROLLED": "Eingeschrieben",
@@ -263,7 +313,15 @@ export default {
     "读书笔记": "Lesenotizen",
     "个人陈述": "Persönliches Statement",
     "推荐信": "Empfehlungsschreiben",
-    "简历": "Lebenslauf"
+    "简历": "Lebenslauf",
+    "履历书": "Lebenslauf",
+    "职务经历书": "Detaillierter beruflicher Werdegang",
+    "报告": "Bericht",
+    "毕业论文": "Abschlussarbeit",
+    "活动列表": "Aktivitätenliste",
+    "补充文书": "Ergänzende Essays",
+    "作品集": "Mappe",
+    "创作说明": "Werkbeschreibung"
   },
   "docStatuses": {
     "SUBMITTED": "Zuweisung ausstehend",
@@ -313,6 +371,11 @@ export default {
     "全真模考": "Vollständige Probeprüfung",
     "结课考试": "Kursabschlussprüfung",
     "阶段考核": "Lernstandsbewertung",
-    "结课考核": "Kursabschlussbewertung"
+    "结课考核": "Kursabschlussbewertung",
+    "分班测试": "Einstufungstest",
+    "报告": "Bericht",
+    "补考": "Nachprüfung",
+    "实技考试": "Praktische Prüfung",
+    "作品集评审": "Mappenbewertung"
   }
 }

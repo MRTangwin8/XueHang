@@ -57,7 +57,21 @@ export default {
     "其他": "Other",
     "高中": "High school",
     "硕士": "Master’s degree",
-    "博士": "Doctorate"
+    "博士": "Doctorate",
+    "小学": "Primary school",
+    "小1": "Grade 1",
+    "小2": "Grade 2",
+    "小3": "Grade 3",
+    "小4": "Grade 4",
+    "小5": "Grade 5",
+    "小6": "Grade 6",
+    "中1": "Junior high year 1",
+    "中2": "Junior high year 2",
+    "中3": "Junior high year 3",
+    "高1": "Senior high year 1",
+    "高2": "Senior high year 2",
+    "高3": "Senior high year 3",
+    "既卒": "Graduate"
   },
   "subjectCategories": {
     "学部文科": "Undergraduate humanities",
@@ -92,7 +106,29 @@ export default {
     "基础班": "Foundation class",
     "提高班": "Intermediate class",
     "精品班": "Premium class",
-    "一对一": "One-to-one"
+    "一对一": "One-to-one",
+    "初级": "Beginner",
+    "初中级": "Pre-intermediate",
+    "中级": "Intermediate",
+    "中上级": "Upper-intermediate",
+    "上级": "Advanced",
+    "升学班": "Entrance exam prep",
+    "学部": "Undergraduate program",
+    "专门课程": "Vocational program",
+    "大学院": "Graduate school",
+    "留学生别科": "Preparatory program for international students",
+    "科目等履修生": "Non-degree student earning credits",
+    "交换留学": "Student exchange",
+    "语言能力": "Language proficiency",
+    "升学考试": "Entrance exams",
+    "文书辅导": "Application essay coaching",
+    "其他": "Other",
+    "美术": "Fine arts",
+    "设计": "Design",
+    "音乐": "Music",
+    "簿记": "Bookkeeping",
+    "信息技术": "Information technology",
+    "特定技能": "Specified Skilled Worker (SSW)"
   },
   "targetDegrees": {
     "学部": "Undergraduate program",
@@ -108,7 +144,21 @@ export default {
     "升学": "Further education",
     "求职": "Career",
     "移民": "Immigration",
-    "兴趣": "Personal interest"
+    "兴趣": "Personal interest",
+    "大学": "University",
+    "大学院": "Graduate school",
+    "短期大学": "Junior college",
+    "专门学校": "Vocational college",
+    "就职": "Employment",
+    "回国": "Return home",
+    "中学升学": "Junior high entrance",
+    "高中升学": "Senior high entrance",
+    "大学升学": "University entrance",
+    "高中": "High school",
+    "本科": "Bachelor’s degree",
+    "硕士": "Master’s degree",
+    "考级": "Graded exam",
+    "考证": "Certification"
   },
   "studentStatuses": {
     "ENROLLED": "Enrolled",
@@ -263,7 +313,15 @@ export default {
     "读书笔记": "Reading notes",
     "个人陈述": "Personal statement",
     "推荐信": "Recommendation letter",
-    "简历": "Résumé / CV"
+    "简历": "Résumé / CV",
+    "履历书": "Résumé / CV",
+    "职务经历书": "Detailed work history",
+    "报告": "Report",
+    "毕业论文": "Graduation thesis",
+    "活动列表": "Activities list",
+    "补充文书": "Supplemental essays",
+    "作品集": "Portfolio",
+    "创作说明": "Artist’s statement"
   },
   "docStatuses": {
     "SUBMITTED": "Awaiting assignment",
@@ -313,6 +371,11 @@ export default {
     "全真模考": "Full mock test",
     "结课考试": "End-of-course exam",
     "阶段考核": "Progress assessment",
-    "结课考核": "End-of-course assessment"
+    "结课考核": "End-of-course assessment",
+    "分班测试": "Placement test",
+    "报告": "Report",
+    "补考": "Resit",
+    "实技考试": "Practical exam",
+    "作品集评审": "Portfolio review"
   }
 }

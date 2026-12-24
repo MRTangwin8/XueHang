@@ -347,6 +347,7 @@ function onMore(cmd: string) {
                   <el-table-column :label="t('students.messages.total')" width="80" align="center">
                     <template #default="{ row }: any"><b>{{ row.score ?? computeTotal(g.def.subjects, row.scores ?? {}, g.def.totalMode, g.def.scoreStep) ?? '' }}</b></template>
                   </el-table-column>
+                  <el-table-column v-if="g.rows.some((r) => r.note)" prop="note" :label="t('common.remark')" min-width="120" />
                 </el-table>
               </template>
             </template>

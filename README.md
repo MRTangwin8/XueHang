@@ -14,7 +14,7 @@ Guides in Chinese: [Features](docs/功能介绍.md) · [User guide](docs/使用�
 
 The following features are off by default. Turn them on individually under Business rules: **Enable term-based academic affairs** · **Enable residence management** · **Track part-time work hours** · **Enable invoices and receipts** · **Enable guardian briefings**. Turn on LINE notifications under LINE notification settings.
 
-- **Industry presets.** Four presets ship with the system: Japan exam-prep school, China K-12 tutoring center, language school, and a minimal general training center. Pick one during installation and re-import or switch at any time.
+- **Industry presets.** Choose from 10 presets at installation: exam prep for study in Japan, Japanese language schools, universities and vocational colleges, K-12 tutoring in Japan or China, language schools, study in Europe and North America, art and music schools, vocational training and certification, and a minimal general preset. You can re-import a preset at any time and turn on recommended features such as residence management or term-based academic affairs during import.
 - **Grade management.** Create quizzes, monthly or mock exams, mid-terms, and finals from subject templates, then enter scores in a grid or paste them from Excel. Totals are calculated automatically (sum, average, or manual entry) and students are ranked. Each assessment shows per-subject averages, pass rates, and a score distribution, exports to Excel, and can be published to the student portal. Student pages include a trend chart.
 - **Configurable exam records.** Student profiles can record any exam or certificate, with its own levels, full marks, subject scores, number of attempts, and fixed exam months. Examples: JLPT, EJU, IELTS (band average), TOEFL, Zhongkao, Gaokao, CET.
 - **Configurable profile fields.** Show, hide, require, or rename each student profile field to match your institution, for example "Highest qualification" → "Grade".
@@ -150,11 +150,17 @@ Menus and actions depend on permissions. Rules and limitations — Guides in Chi
 | Preset | Exams & certificates | Grade templates | Profile adjustments |
 |---|---|---|---|
 | Japan exam-prep school (default) | JLPT, EJU (3 sittings, 8 subjects), TOEFL, TOEIC, IELTS | EJU humanities / sciences mock, JLPT mock, single-subject quiz | Full admissions profile |
+| Japanese language school | JLPT by section, EJU, J.TEST, NAT-TEST, BJT, JFT-Basic | Midterms and finals in 6 subjects, placement test, JLPT and EJU mocks, single-subject quiz | Adds class level and admissions / employment outcomes. Recommended: admissions, residence management, part-time work hours and invoicing |
+| University / vocational college | JLPT, EJU, TOEIC | Coursework + final exam, theory + practical, single-subject quiz | “Enrollment type” replaces “Subject category”; adds post-graduation destination. Recommended: term-based academic affairs, residence management and invoicing |
+| K-12 tutoring center (Japan) | Junior high and senior high entrance exams, Common Test for University Admissions, EIKEN, Kanji Kentei, Suken | Primary: 4 subjects; junior high: 5 subjects; senior high mock, single-subject quiz | Uses Japanese grade levels and hides visa and arrival details. Recommended: guardian briefings and invoicing |
 | China K-12 tutoring center | Zhongkao, Gaokao (Chinese, math, foreign language, physics, chemistry, biology, politics, history and geography), Cambridge English, competitions | Primary Chinese, math and English, junior high 5 subjects, senior high (sciences / humanities), single-subject quiz | "Grade" and "Current school" fields; visa and arrival fields hidden |
-| Language school | IELTS (band average), TOEFL, TOEIC, CET-4/6, JLPT with sections | IELTS / TOEFL / TOEIC / JLPT mocks, single-subject quiz | "English name", course track, learning goal |
+| Language school | IELTS (band average), TOEFL (120-point scale and the 1–6 scale introduced in 2026), TOEIC, CET-4/6, JLPT by section | IELTS / TOEFL / TOEIC / JLPT mocks, single-subject quiz | “English name” replaces “Romanized name”; adds course track and learning goal |
+| Study in Europe & North America | SAT, ACT, IB, A-Level, AP, GRE, GMAT, IELTS, TOEFL, Duolingo English Test, PTE Academic | SAT, IELTS and TOEFL mocks, single-subject quiz | “English name” replaces “Romanized name”; document types match study abroad applications. Recommended: invoicing |
+| Art & music school | Practical art exam, practical music exam, joint art entrance exam, graded music exam, competitions & exhibitions | Studio art, practical musicianship, portfolio review, single-subject quiz | Adds course track and hides visa and arrival details. Recommended: invoicing |
+| Vocational training & certification | Nissho Bookkeeping, IT Passport, Fundamental Information Technology Engineer Examination, Specified Skilled Worker (SSW) Skills Test, JFT-Basic, JLPT, TOEIC | Theory + practical, Nissho Bookkeeping Grade 2 and Grade 3 mocks, single-subject quiz | Adds course track and learning goal. Recommended: invoicing |
 | General training center (minimal) | Certificates / level exams | Theory + practical, single-subject quiz | Lean profile |
 
-Importing never deletes data. Exam types already used by student records are kept but hidden, existing dropdown options are kept but hidden, and teaching subjects are only ever added.
+Importing a preset never deletes data. Exam types with recorded scores keep their settings. Only those missing from the new preset are hidden. Previous dropdown options are retained but hidden, and new teaching subjects are added without changing existing ones.
 
 ## Languages
 

@@ -1810,3 +1810,23 @@ add('请同时指定起止日期', 'Enter both start and end dates', '開始日�
 add('请选择不超过 400 天的有效期间', 'Select a valid period of up to 400 days', '400日以内の有効な期間を指定してください', 'Sélectionnez une période valide de 400 jours maximum', 'Elige un período válido de hasta 400 días', 'Выберите корректный период не более 400 дней', 'Selecione um período válido de até 400 dias', 'Gültigen Zeitraum von höchstens 400 Tagen wählen')
 add('需要校区或全部数据范围', 'Campus-wide or full data access is required', '校舎全体または全データの閲覧権限が必要です', 'Accès aux données de tout le campus ou de tous les campus requis', 'Se requiere acceso a los datos de todo el campus o a todos los datos', 'Нужен доступ к данным всего кампуса или ко всем данным', 'É necessário acesso aos dados de todo o campus ou a todos os dados', 'Zugriff auf alle Daten eines Standorts oder auf sämtliche Daten erforderlich')
 add('班级不存在', 'Class not found', 'クラスが見つかりません', 'Classe introuvable', 'Clase no encontrada', 'Группа не найдена', 'Turma não encontrada', 'Klasse nicht gefunden')
+
+add('只能开启该模板推荐的功能', 'You can only enable features recommended by this preset',
+  'このテンプレートで推奨されている機能のみ有効にできます', 'Seules les fonctionnalités recommandées par ce modèle peuvent être activées',
+  'Solo puedes activar las funciones recomendadas por esta plantilla', 'Можно включить только функции, рекомендованные в этом шаблоне',
+  'Só é possível ativar os recursos recomendados por este modelo', 'Sie können nur die in dieser Vorlage empfohlenen Funktionen aktivieren')
+add('启用打工时间管理需要先启用在留管理', 'Enable residence management before tracking part-time work hours',
+  'アルバイト時間管理を有効にするには、先に在留管理を有効にしてください',
+  'Activez la gestion du séjour avant le suivi des heures de travail à temps partiel',
+  'Activa la gestión de residencia antes de controlar las horas de trabajo a tiempo parcial',
+  'Чтобы учитывать часы подработки, сначала включите учёт статуса пребывания',
+  'Ative a gestão de residência antes de controlar as horas de trabalho parcial',
+  'Aktivieren Sie zuerst die Aufenthaltsverwaltung, um Nebenjobzeiten zu erfassen')
+add('合并历史考试后教学配置不符合要求', 'The academic settings are invalid after merging existing exams',
+  '既存の試験を統合した結果、教務設定が要件を満たしていません', 'Les paramètres pédagogiques sont invalides après la fusion des examens existants',
+  'La configuración académica no es válida tras incorporar los exámenes existentes', 'После объединения с прежними экзаменами настройки обучения некорректны',
+  'As configurações acadêmicas ficaram inválidas após a inclusão dos exames existentes', 'Nach dem Zusammenführen mit den bisherigen Prüfungen sind die Unterrichtseinstellungen ungültig')
+add('合并历史选项后下拉选项不符合要求：{0}', 'Invalid dropdown options after merging existing entries: {0}',
+  '既存の選択肢を統合した結果、プルダウンの選択肢が要件を満たしていません：{0}', 'Options de liste invalides après la fusion avec les options existantes : {0}',
+  'Opciones de la lista desplegable no válidas tras incorporar las existentes: {0}', 'После объединения с прежними вариантами список содержит недопустимые значения: {0}',
+  'Opções inválidas na lista suspensa após a inclusão das opções existentes: {0}', 'Ungültige Auswahlliste nach dem Zusammenführen mit den bisherigen Einträgen: {0}')

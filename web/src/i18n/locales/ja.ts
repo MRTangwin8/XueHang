@@ -122,6 +122,7 @@ export default {
     "invalidLink": "再設定リンクが無効です。もう一度申請してください。", "failed": "再設定できませんでした。もう一度申請してください。"
   },
   "install": {
+    "presetRulesHint": "後から「業務ルール」で変更できます。",
     "title": "初回セットアップ", "subtitle": "基本設定を完了すると、学航をご利用いただけます",
     "steps": { "welcome": "ようこそ", "database": "データベース", "site": "拠点・校舎", "admin": "管理者", "running": "インストール" },
     "welcomeTitle": "学航へようこそ", "tokenHelp": "セットアップコードはサーバーコンソールと server/.install-token で確認できます。",

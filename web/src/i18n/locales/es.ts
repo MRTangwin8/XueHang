@@ -124,6 +124,7 @@ export default {
     "invalidLink": "El enlace no es válido. Solicita uno nuevo.",
     "failed": "No se pudo restablecer. Solicita otro enlace." },
   "install": {
+    "presetRulesHint": "Puedes cambiar estos ajustes más adelante en «Reglas de negocio».",
     "title": "Instalación inicial", "subtitle": "Completa la configuración básica para usar Xuehang",
     "steps": { "welcome": "Bienvenida", "database": "Base de datos", "site": "Sitio y campus", "admin": "Administrador", "running": "Instalación" },
     "welcomeTitle": "Bienvenido a Xuehang", "tokenHelp": "El código está en la consola y en server/.install-token.", "token": "Código de instalación",

@@ -83,8 +83,10 @@ export interface HistoryRow {
   subjectAvg: Record<string, number | null>
 }
 
+export type PresetRule = 'intakeEnabled' | 'residenceEnabled' | 'workHoursEnabled' | 'academicEnabled' | 'billingEnabled' | 'guardianEnabled'
 export interface PresetSummary {
   id: string
+  rules: PresetRule[]
   name: string
   description: string
   examTypes: string[]
@@ -123,6 +125,6 @@ export const gradesApi = {
   config: () => api.get<{ config: EduConfig; defaults: EduConfig; inUse: string[]; kinds: string[] }>('/grades/config'),
   saveConfig: (conf: EduConfig) => api.put<EduConfig>('/grades/config', conf),
   presets: () => api.get<PresetSummary[]>('/grades/presets'),
-  applyPreset: (id: string, parts: string[]) => api.post<{ result: Record<string, number> }>(`/grades/presets/${id}/apply`, { parts }),
+  applyPreset: (id: string, parts: string[], rules: PresetRule[] = []) => api.post<{ result: Record<string, number> }>(`/grades/presets/${id}/apply`, { parts, rules }),
   classGroups: () => api.get<{ id: number; name: string; campusId: number; status: string }[]>('/common/class-groups'),
 }

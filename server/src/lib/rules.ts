@@ -100,7 +100,7 @@ export const rulesSchema = z
   })
   .refine((r) => r.boardEndHour > r.boardStartHour, { message: '看板结束时刻必须晚于开始时刻', path: ['boardEndHour'] })
 
-const dictSchema = z.object({
+export const dictSchema = z.object({
   values: z.array(z.string().trim().min(1).max(50)).min(1, '至少保留一个选项').max(100),
   hidden: z.array(z.string().trim()).max(100).default([]),
 })

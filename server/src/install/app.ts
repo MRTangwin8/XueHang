@@ -16,6 +16,7 @@ import { ensureDriver, providerOf, setupDatabase, type DbProvider } from '../lib
 import { zStrongPassword } from '../lib/password'
 import { DATA_DIR, ENV_FILE, SERVER_ROOT, SQLITE_DIR, SQLITE_URL, TOKEN_FILE } from '../lib/paths'
 import { registerWebStatic } from '../lib/webstatic'
+import { DEFAULT_PRESET, PRESET_RULES, presetRuleError, presetSummaries } from '../lib/presets-data'
 
 
 const dbSchema = z.object({
@@ -48,7 +49,11 @@ const installSchema = z.object({
   keepDemoPasswords: z.boolean().default(false),
   /** 数据库里已有表时，确认清空后再安装 */
   resetExisting: z.boolean().default(false),
-  preset: z.string().trim().max(30).default('jp-juku'),
+  preset: z.string().trim().max(30).default(DEFAULT_PRESET),
+  presetRules: z.array(z.enum(PRESET_RULES)).default([]),
+}).superRefine(({ preset, presetRules }, ctx) => {
+  const message = presetRuleError(preset, presetRules)
+  if (message) ctx.addIssue({ code: 'custom', path: ['preset'], message })
 })
 
 export function databaseUrl(db: DbInput): string {
@@ -198,10 +203,7 @@ export async function buildInstallApp(onInstalled: () => void) {
   app.get('/api/health', async () => ({ ok: true, installMode: true }))
   app.get('/api/install/status', async () => ({ installed: false, running: job?.state === 'running' }))
   /** 可选行业模板（不含数据库访问，安装前即可读取） */
-  app.get('/api/install/presets', async () => {
-    const { presetSummaries } = await import('../lib/presets-data')
-    return presetSummaries()
-  })
+  app.get('/api/install/presets', async () => presetSummaries())
 
   /** 环境检查 */
   app.get('/api/install/check', async () => {
@@ -267,7 +269,7 @@ export async function buildInstallApp(onInstalled: () => void) {
         log('1/3 初始化数据库…\n')
         await setupDatabase(url, log)
         log('2/3 写入基础数据…\n')
-        await runBootstrap({ siteName: b.siteName, campus: b.campus, admin: b.admin, demoData: b.demoData, keepDemoPasswords: b.keepDemoPasswords, preset: b.preset }, url, log)
+        await runBootstrap({ siteName: b.siteName, campus: b.campus, admin: b.admin, demoData: b.demoData, keepDemoPasswords: b.keepDemoPasswords, preset: b.preset, presetRules: b.presetRules }, url, log)
         log('3/3 保存配置…\n')
         writeEnv(url)
         try {

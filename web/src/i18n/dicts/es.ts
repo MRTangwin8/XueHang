@@ -57,7 +57,21 @@ export default {
     "其他": "Otro",
     "高中": "Bachillerato",
     "硕士": "Máster",
-    "博士": "Doctorado"
+    "博士": "Doctorado",
+    "小学": "Primaria",
+    "小1": "1.º de primaria",
+    "小2": "2.º de primaria",
+    "小3": "3.º de primaria",
+    "小4": "4.º de primaria",
+    "小5": "5.º de primaria",
+    "小6": "6.º de primaria",
+    "中1": "1.º de secundaria",
+    "中2": "2.º de secundaria",
+    "中3": "3.º de secundaria",
+    "高1": "1.º de bachillerato",
+    "高2": "2.º de bachillerato",
+    "高3": "3.º de bachillerato",
+    "既卒": "Ya graduado"
   },
   "subjectCategories": {
     "学部文科": "Humanidades de grado",
@@ -92,7 +106,29 @@ export default {
     "基础班": "Curso básico",
     "提高班": "Curso intermedio",
     "精品班": "Curso premium",
-    "一对一": "Clase individual"
+    "一对一": "Clase individual",
+    "初级": "Inicial",
+    "初中级": "Preintermedio",
+    "中级": "Intermedio",
+    "中上级": "Intermedio alto",
+    "上级": "Avanzado",
+    "升学班": "Preparación para el ingreso",
+    "学部": "Grado universitario",
+    "专门课程": "Formación profesional",
+    "大学院": "Posgrado",
+    "留学生别科": "Curso preparatorio para estudiantes internacionales",
+    "科目等履修生": "Estudiante de asignaturas sueltas con créditos",
+    "交换留学": "Intercambio estudiantil",
+    "语言能力": "Competencia lingüística",
+    "升学考试": "Exámenes de acceso",
+    "文书辅导": "Asesoría para ensayos de admisión",
+    "其他": "Otro",
+    "美术": "Bellas artes",
+    "设计": "Diseño",
+    "音乐": "Música",
+    "簿记": "Contabilidad",
+    "信息技术": "Informática",
+    "特定技能": "Trabajador cualificado específico (SSW)"
   },
   "targetDegrees": {
     "学部": "Grado universitario",
@@ -108,7 +144,21 @@ export default {
     "升学": "Continuación de estudios",
     "求职": "Empleo",
     "移民": "Inmigración",
-    "兴趣": "Interés personal"
+    "兴趣": "Interés personal",
+    "大学": "Universidad",
+    "大学院": "Posgrado",
+    "短期大学": "Centro de estudios superiores de ciclo corto",
+    "专门学校": "Escuela de formación profesional",
+    "就职": "Inserción laboral",
+    "回国": "Regreso al país de origen",
+    "中学升学": "Acceso a secundaria",
+    "高中升学": "Acceso al bachillerato",
+    "大学升学": "Acceso a la universidad",
+    "高中": "Bachillerato",
+    "本科": "Grado universitario",
+    "硕士": "Máster",
+    "考级": "Examen de nivel",
+    "考证": "Certificación"
   },
   "studentStatuses": {
     "ENROLLED": "Matriculado",
@@ -263,7 +313,15 @@ export default {
     "读书笔记": "Notas de lectura",
     "个人陈述": "Declaración personal",
     "推荐信": "Carta de recomendación",
-    "简历": "Currículum"
+    "简历": "Currículum",
+    "履历书": "Currículum",
+    "职务经历书": "Historial profesional detallado",
+    "报告": "Informe",
+    "毕业论文": "Trabajo de fin de estudios",
+    "活动列表": "Lista de actividades",
+    "补充文书": "Ensayos complementarios",
+    "作品集": "Portafolio",
+    "创作说明": "Declaración de artista"
   },
   "docStatuses": {
     "SUBMITTED": "Pendiente de asignación",
@@ -313,6 +371,11 @@ export default {
     "全真模考": "Simulacro completo",
     "结课考试": "Examen de fin de curso",
     "阶段考核": "Evaluación de progreso",
-    "结课考核": "Evaluación de fin de curso"
+    "结课考核": "Evaluación de fin de curso",
+    "分班测试": "Prueba de nivel",
+    "报告": "Informe",
+    "补考": "Examen de recuperación",
+    "实技考试": "Prueba práctica",
+    "作品集评审": "Evaluación del portafolio"
   }
 }

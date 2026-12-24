@@ -240,7 +240,7 @@ export function studentFormFromDetail(x: StudentDetail): StudentFormModel {
 
 /** 是否填写了任何内容 */
 export const examFilled = (e: ExamEntry) =>
-  !!(e.level || e.score != null || e.examDate || Object.values(e.scores).some((v) => v != null && (v as unknown) !== ''))
+  !!(e.level || e.score != null || e.examDate || e.note || Object.values(e.scores).some((v) => v != null && (v as unknown) !== ''))
 
 /** 表单 → 接口 payload */
 export function studentPayload(f: StudentFormModel) {

@@ -8,13 +8,16 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDict } from '@/stores/dict'
+import { useAuth } from '@/stores/auth'
 import { useDialogWidth } from '@/utils/format'
 import { CUSTOM_FIELD_TYPES, FIELD_LABEL_KEYS, NO_REQUIRED, PROFILE_FIELDS, localName, type CustomField, type EduConfig, type ExamTypeDef, type GradeTemplate, type ProfileField } from '@/utils/edu'
 import SubjectEditor from '../components/SubjectEditor.vue'
-import { gradesApi, type PresetSummary } from '../api'
+import PresetRules from '../components/PresetRules.vue'
+import { gradesApi, type PresetRule, type PresetSummary } from '../api'
 
 const { t } = useI18n()
 const dict = useDict()
+const auth = useAuth()
 const route = useRoute()
 const tab = ref(String(route.query.tab || 'presets'))
 watch(() => route.query.tab, (v) => v && (tab.value = String(v)))
@@ -65,17 +68,20 @@ const PARTS = ['exams', 'grades', 'profile', 'dicts', 'subjects'] as const
 const applyDlg = ref(false)
 const applyTarget = ref<PresetSummary | null>(null)
 const parts = ref<string[]>([...PARTS])
+const rules = ref<PresetRule[]>([])
+const enabled = computed(() => applyTarget.value?.rules.filter((k) => (dict.rules as Record<string, unknown> | null)?.[k]) ?? [])
 const applying = ref(false)
 function openApply(p: PresetSummary) {
   applyTarget.value = p
   parts.value = [...PARTS]
+  rules.value = []
   applyDlg.value = true
 }
 async function doApply() {
-  if (!applyTarget.value || !parts.value.length) return
+  if (!applyTarget.value || (!parts.value.length && !rules.value.length)) return
   applying.value = true
   try {
-    await gradesApi.applyPreset(applyTarget.value.id, parts.value)
+    await gradesApi.applyPreset(applyTarget.value.id, parts.value, rules.value)
     ElMessage.success(t('grades.settings.applied', { p1: localName(applyTarget.value.name) }))
     applyDlg.value = false
     await Promise.all([load(), dict.load(true)])
@@ -174,6 +180,8 @@ async function resetDefaults() {
                 <dd>{{ p.examTypes.map(localName).join(t('grades.settings.sep')) }}</dd>
                 <dt>{{ t('grades.settings.templates') }}</dt>
                 <dd>{{ p.gradeTemplates.map(localName).join(t('grades.settings.sep')) }}</dd>
+                <dt v-if="p.rules.length">{{ t('grades.settings.recommended') }}</dt>
+                <dd v-if="p.rules.length">{{ p.rules.map(k => t(`system.rules.fields.${k}`)).join(t('grades.settings.sep')) }}</dd>
                 <dt v-if="p.dicts.educations">{{ fieldDefault('education') }}</dt>
                 <dd v-if="p.dicts.educations">{{ p.dicts.educations.slice(0, 8).map((v) => dict.tr('educations', v)).join(t('grades.settings.sep')) }}{{ p.dicts.educations.length > 8 ? '…' : '' }}</dd>
                 <dt>{{ t('grades.settings.teachingSubjects') }}</dt>
@@ -377,10 +385,14 @@ async function resetDefaults() {
       <el-checkbox-group v-model="parts" class="parts">
         <el-checkbox v-for="p in PARTS" :key="p" :value="p">{{ t(`grades.parts.${p}`) }}</el-checkbox>
       </el-checkbox-group>
+      <template v-if="applyTarget?.rules.length && auth.can('system.rules')">
+        <h4>{{ t('grades.settings.enableRecommended') }}</h4>
+        <PresetRules v-model="rules" :rules="applyTarget.rules" :enabled="enabled" class="parts" />
+      </template>
       <el-alert type="info" :closable="false" show-icon :title="t('grades.settings.importNote')" style="margin-top: 12px" />
       <template #footer>
         <el-button @click="applyDlg = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="applying" :disabled="!parts.length" @click="doApply">{{ t('grades.settings.import') }}</el-button>
+        <el-button type="primary" :loading="applying" :disabled="!parts.length && !rules.length" @click="doApply">{{ t('grades.settings.import') }}</el-button>
       </template>
     </el-dialog>
   </div>

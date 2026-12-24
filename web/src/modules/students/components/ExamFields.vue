@@ -133,6 +133,7 @@ const highlights = computed(() =>
           <el-select v-if="e.levels.length" v-model="r.level" clearable size="small" :placeholder="t('students.messages.level')" style="width: 110px">
             <el-option v-for="lv in e.levels" :key="lv" :value="lv" :label="localName(lv)" />
           </el-select>
+          <el-input v-if="e.maxAttempts > 1 && !e.subjects.length" v-model="r.note" size="small" :placeholder="t('common.remark')" maxlength="200" style="width: 180px" />
           <span class="spacer" />
           <span v-if="autoTotal(e)" class="total">{{ t('students.messages.total') }} <b>{{ total(e, r) ?? '—' }}</b></span>
           <el-input-number v-else v-model="r.score" size="small" :min="0" :max="e.scoreMax ?? undefined" :step="e.scoreStep" :controls="false"

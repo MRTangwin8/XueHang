@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { localName } from '@/utils/edu'
+import type { PresetRule, PresetSummary } from '@/modules/grades/api'
+import PresetRules from '@/modules/grades/components/PresetRules.vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -58,7 +60,10 @@ const setup = reactive({
   preset: 'jp-juku',
 })
 /** 行业模板（考试类型、成绩模板、档案字段、下拉选项、教授课程） */
-const presets = ref<{ id: string; name: string; description: string }[]>([])
+const presets = ref<PresetSummary[]>([])
+const recommended = computed(() => presets.value.find((p) => p.id === setup.preset)?.rules ?? [])
+const presetRules = ref<PresetRule[]>([])
+watch(recommended, (keys) => { presetRules.value = [...keys] })
 
 const longRequest = { silent: true, timeout: 10 * 60_000 }
 const environmentOk = computed(() => !!environment.value?.nodeOk && !!environment.value?.serverWritable && !!environment.value?.prismaWritable)
@@ -75,7 +80,7 @@ function errorMessage(error: unknown) {
 
 async function loadEnvironment() {
   checking.value = true
-  http.get<{ id: string; name: string; description: string }[]>('/install/presets', longRequest).then((r) => (presets.value = r.data)).catch(() => undefined)
+  http.get<PresetSummary[]>('/install/presets', longRequest).then((r) => (presets.value = r.data)).catch(() => undefined)
   try {
     environment.value = (await http.get<EnvironmentCheck>('/install/check', longRequest)).data
   } catch (error) {
@@ -160,6 +165,7 @@ async function startInstall() {
       keepDemoPasswords: setup.demoData && setup.keepDemoPasswords,
       resetExisting: resetExisting.value,
       preset: setup.preset,
+      presetRules: presetRules.value,
     }, longRequest)
     step.value = 4
     runStatus.state = 'running'
@@ -317,6 +323,11 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
               <span class="preset-desc">{{ localName(p.description) }}</span>
             </el-radio>
           </el-radio-group>
+          <template v-if="recommended.length">
+            <h3 class="preset-title">{{ t('grades.settings.recommended') }}</h3>
+            <PresetRules v-model="presetRules" :rules="recommended" />
+            <p class="hint">{{ t('install.presetRulesHint') }}</p>
+          </template>
         </template>
         <div class="actions split">
           <el-button @click="step = 1">{{ t('common.back') }}</el-button><span />
@@ -379,7 +390,7 @@ h1 { margin: 0; font-size: 28px; }
 .demo-opt { margin: 4px 0 0 24px; }
 .demo-opt .hint { margin: 2px 0 0; font-size: 12px; }
 .host-hint { font-size: 12px; color: var(--xh-text-2); line-height: 1.5; margin-top: 4px; }
-.preset-list { display: grid; gap: 10px; width: 100%; margin-bottom: 8px; }
+.preset-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 10px; width: 100%; margin-bottom: 8px; }
 .preset-item { height: auto !important; padding: 10px 14px !important; margin: 0 !important; align-items: flex-start; white-space: normal; }
 .preset-item :deep(.el-radio__label) { display: flex; flex-direction: column; gap: 2px; line-height: 1.5; }
 .preset-desc { font-size: 12px; color: var(--xh-text-2); font-weight: 400; }
@@ -405,6 +416,7 @@ h1 { margin: 0; font-size: 28px; }
 }
 .running-step :deep(.el-progress) { margin-bottom: 18px; }
 @media (max-width: 700px) {
+  .preset-list { grid-template-columns: 1fr; }
   .install-page { padding: 14px; }
   .install-card { padding: 24px 16px; }
   .steps :deep(.el-step__title) { font-size: 11px; line-height: 1.25; }

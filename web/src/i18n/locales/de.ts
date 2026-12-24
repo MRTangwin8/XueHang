@@ -124,6 +124,7 @@ export default {
     "invalidLink": "Dieser Link ist ungültig. Fordern Sie einen neuen an.",
     "failed": "Zurücksetzen fehlgeschlagen. Fordern Sie einen neuen Link an." },
   "install": {
+    "presetRulesHint": "Sie können diese Einstellungen später unter „Geschäftsregeln“ ändern.",
     "title": "Ersteinrichtung", "subtitle": "Schließen Sie die Grundeinrichtung von Xuehang ab",
     "steps": { "welcome": "Willkommen", "database": "Datenbank", "site": "Standort und Campus", "admin": "Administrator", "running": "Installation" },
     "welcomeTitle": "Willkommen bei Xuehang", "tokenHelp": "Der Code steht in der Serverkonsole und in server/.install-token.", "token": "Einrichtungscode",

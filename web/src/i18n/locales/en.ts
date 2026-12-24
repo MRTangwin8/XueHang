@@ -123,6 +123,7 @@ export default {
     invalidLink: 'This reset link is invalid. Please request a new one.', failed: 'Reset failed. Please request a new link.',
   },
   install: {
+    presetRulesHint: 'You can change these settings later under Business rules.',
     title: 'First-time setup', subtitle: 'Complete the basic configuration to start using Xuehang',
     steps: { welcome: 'Welcome', database: 'Database', site: 'Site & campus', admin: 'Administrator', running: 'Install' },
     welcomeTitle: 'Welcome to Xuehang', tokenHelp: 'The setup code is printed in the server console and saved in server/.install-token.',

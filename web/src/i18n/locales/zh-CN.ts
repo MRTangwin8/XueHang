@@ -122,6 +122,7 @@ export default {
     invalidLink: '重置链接无效，请重新申请', failed: '重置失败，请重新申请',
   },
   install: {
+    presetRulesHint: '以后可在「业务规则」里改。',
     title: '首次安装向导', subtitle: '完成基础配置后即可开始使用学航',
     steps: { welcome: '欢迎', database: '数据库', site: '站点与校区', admin: '管理员', running: '安装' },
     welcomeTitle: '欢迎使用学航', tokenHelp: '安装码打印在服务器控制台，也保存在 server/.install-token。',

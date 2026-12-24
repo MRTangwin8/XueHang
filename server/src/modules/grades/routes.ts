@@ -4,14 +4,15 @@ import { z } from 'zod'
 import ExcelJS from 'exceljs'
 import { prisma } from '../../lib/prisma'
 import { parse, pageArgs, pageQuery, paged, zId, zIdParam, zOptStr } from '../../lib/http'
-import { badRequest } from '../../lib/errors'
+import { badRequest, forbidden } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { notifyStudent } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { workbookBuffer } from '../../lib/excel'
 import { DICTS, RULES } from '../../dict'
 import { EDU, TOTAL_MODES, cleanScores, computeTotal, defaultEdu, examCodesInUse, parseScores, saveEdu, subjectSchema } from '../../lib/educonfig'
-import { PRESET_PARTS, applyPreset, presetSummaries } from '../../lib/presets'
+import { PRESET_PARTS, PRESET_RULES, applyPreset, presetRuleError, presetSummaries } from '../../lib/presets'
+import { saveRules } from '../../lib/rules'
 import { andCampus, hasPerm, perm, staff, student, studentOnly } from '../../plugins/auth'
 import { assertCanView, loadStudentOr404 } from '../students/service'
 import { assertTargets, assessmentScope, computeStats, loadAssessment, readSubjects, type AssessmentSubjects } from './service'
@@ -120,9 +121,21 @@ export default async function (app: FastifyInstance) {
 
   app.post('/presets/:pid/apply', { preHandler: EDU_ADMIN }, async (req) => {
     const { pid } = parse(z.object({ pid: z.string() }), req.params)
-    const { parts } = parse(z.object({ parts: z.array(z.enum(PRESET_PARTS)).min(1, '请至少选择一项').default([...PRESET_PARTS]) }), req.body ?? {})
+    const { parts, rules } = parse(z.object({
+      parts: z.array(z.enum(PRESET_PARTS)).default([...PRESET_PARTS]),
+      rules: z.array(z.enum(PRESET_RULES)).default([]),
+    }), req.body ?? {})
+    if (!parts.length && !rules.length) throw badRequest('请至少选择一项')
+    if (rules.length && !hasPerm(staff(req), 'system.rules')) throw forbidden()
+    const error = presetRuleError(pid, rules, RULES.residenceEnabled)
+    if (error) throw badRequest(error)
     const result = await applyPreset(pid, parts)
-    await audit(req, 'apply', 'Preset', pid, { parts, result })
+    if (rules.length) {
+      const patch = Object.fromEntries(rules.map((key) => [key, true]))
+      await saveRules(patch)
+      await audit(req, 'update', 'Rules', 'rules', patch)
+    }
+    await audit(req, 'apply', 'Preset', pid, { parts, rules, result })
     return { ok: true, result, config: EDU }
   })
 

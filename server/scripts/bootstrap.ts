@@ -9,8 +9,8 @@ import { randomBytes } from 'node:crypto'
 import { prisma } from '../src/lib/prisma'
 import { hashPassword } from '../src/lib/password'
 import { createDefaults } from '../src/lib/defaults'
-import { loadSettings } from '../src/lib/rules'
-import { DEFAULT_PRESET, applyPreset, findPreset } from '../src/lib/presets'
+import { loadSettings, saveRules } from '../src/lib/rules'
+import { DEFAULT_PRESET, applyPreset, findPreset, presetRuleError, type PresetRule } from '../src/lib/presets'
 
 interface Payload {
   siteName?: string
@@ -21,6 +21,7 @@ interface Payload {
   keepDemoPasswords?: boolean
   /** 行业模板 id（见 src/lib/presets.ts），默认日本升学私塾 */
   preset?: string
+  presetRules?: PresetRule[]
 }
 
 const p = JSON.parse(process.env.INSTALL_PAYLOAD ?? '{}') as Payload
@@ -34,7 +35,11 @@ if (await prisma.user.count()) {
   process.exit(1)
 }
 
-const preset = findPreset(p.preset ?? DEFAULT_PRESET) ?? findPreset(DEFAULT_PRESET)!
+const presetId = p.preset ?? DEFAULT_PRESET
+const rules = p.presetRules ?? []
+const error = presetRuleError(presetId, rules)
+if (error) throw new Error(error)
+const preset = findPreset(presetId)!
 const passwordHash = await hashPassword(p.admin.password)
 
 if (p.demoData) {
@@ -81,6 +86,7 @@ if (p.demoData) {
 // 行业模板：考试类型、成绩模板、档案字段、下拉选项（教授课程已在上面写入；演示数据时补充缺少的课程）
 await loadSettings()
 await applyPreset(preset.id, p.demoData ? undefined : ['exams', 'grades', 'profile', 'dicts'])
+if (rules.length) await saveRules(Object.fromEntries(rules.map((key) => [key, true])))
 console.log(`已导入行业模板：${preset.name}`)
 
 if (p.siteName) {
