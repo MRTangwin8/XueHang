@@ -1,4 +1,5 @@
-import { localizeNotice } from '../schedule/notices'
+import { hiddenNotices, noticeText } from './notices'
+import { settings as lineSettings } from '../line/service'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
@@ -9,7 +10,7 @@ import { forbidden } from '../../lib/errors'
 import { andCampus, anyUser, campusLimit, hasPerm, perm, staff, staffOnly } from '../../plugins/auth'
 import { DICT_HIDDEN, DICTS, RULES } from '../../dict'
 import { EDU } from '../../lib/educonfig'
-import { pickLang, translate } from '../../i18n'
+import { pickLang } from '../../i18n'
 
 /**
  * 公共接口：字典、上传、各种下拉选择的轻量查询、站内通知。
@@ -22,7 +23,8 @@ export default async function (app: FastifyInstance) {
     // 校内网络（签到 IP 白名单）不对外公开
     const { studentCheckInIps: _ips, ...rules } = RULES
     void _ips
-    return { dicts: DICTS, hidden: DICT_HIDDEN, rules, edu: EDU }
+    // LINE 的设置单独保存，这里只告诉前端是否已开通（决定学生端是否显示入口）
+    return { dicts: DICTS, hidden: DICT_HIDDEN, rules: { ...rules, lineEnabled: (await lineSettings()).enabled }, edu: EDU }
   })
 
   /** 上传：?kind=document|print|image|file → { url, name, size } */
@@ -119,17 +121,14 @@ export default async function (app: FastifyInstance) {
   app.get('/notifications', { preHandler: anyUser }, async (req) => {
     const p = req.user
     const where: Prisma.NotificationWhereInput = p.type === 'staff' ? { userId: p.id } : { studentId: p.id }
-    const residence = ['在留期限提醒', '护照期限提醒','入管届出']
-    const intake = ['请删除到期入学材料', '入学材料即将截止', '请确认学费', 'COE 即将到期', '接机提醒']
-    const titles = [...residence, ...intake,'复学后请重新选课']
-    const hidden = [...(!RULES.academicEnabled ? ['入管届出','复学后请重新选课'] : []), ...(!RULES.residenceEnabled || (p.type === 'student' && !RULES.residencePortal) ? residence : []), ...(!RULES.intakeEnabled ? intake : [])]
+    const hidden = hiddenNotices(p.type)
     if (hidden.length) where.title = { notIn: hidden }
     const [items, unread] = await Promise.all([
       prisma.notification.findMany({ where, orderBy: { id: 'desc' }, take: 50 }),
       prisma.notification.count({ where: { ...where, readAt: null } }),
     ])
     const lang = pickLang(req.headers['accept-language'])
-    return { items: items.map(n => titles.includes(n.title) ? { ...n, title: translate(n.title, lang) } : localizeNotice(n, lang)), unread }
+    return { items: items.map(n => noticeText(n, lang)), unread }
   })
 
   app.post('/notifications/:id/read', { preHandler: anyUser }, async (req) => {

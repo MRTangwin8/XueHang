@@ -1,0 +1,36 @@
+// LINE 通知：账号绑定与待发送队列
+model LineBinding {
+  id Int @id @default(autoincrement())
+  userId Int? @unique
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentId Int? @unique
+  student Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  lineUserId String @unique
+  lang String
+  boundAt DateTime @default(now())
+}
+
+model LineBindCode {
+  /// 绑定码的 SHA-256
+  codeHash String @id
+  userId Int? @unique
+  studentId Int? @unique
+  lang String
+  expiresAt DateTime
+}
+
+model LinePush {
+  notificationId Int @id
+  bindingId Int
+  /// PENDING 待发送 / SENT 已发送 / FAILED 失败 / SKIPPED 不再需要
+  status String @default("PENDING")
+  attempts Int @default(0)
+  /// 下次可以发送的时间；发送中的任务会先往后推，进程中断后到时自动重试
+  nextAt DateTime @default(now())
+  retryKey String
+  error String?
+  createdAt DateTime @default(now())
+  sentAt DateTime?
+  @@index([status, nextAt])
+  @@index([bindingId])
+}

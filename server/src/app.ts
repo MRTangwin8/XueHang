@@ -18,6 +18,7 @@ import { UPLOAD_ROOT } from './lib/upload'
 import { loadSettings } from './lib/rules'
 import { VERSION_INFO } from './lib/version'
 import { pickLang, translate } from './i18n'
+import { registerCompression } from './lib/compress'
 import { registerWebStatic } from './lib/webstatic'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -71,6 +72,7 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
   // 单文件大小上限由「业务规则」uploadMaxMB 决定（lib/upload.ts 每次上传时读取），这里设硬上限 100MB
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 10 } })
   await app.register(authPlugin)
+  registerCompression(app)
 
   // 安全响应头
   app.addHook('onSend', async (_req, reply) => {

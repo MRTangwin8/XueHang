@@ -1,0 +1,73 @@
+# 自动检查：类型检查、前端构建、scripts/ 下的全部回归检查；另在 MySQL 和 PostgreSQL 上各建一次库并访问全部查询接口。
+#   拉取请求   → 单独运行
+#   推送到 main → 由 docker.yml 调用，通过后才发布镜像
+name: check
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: 生成 Prisma 客户端
+        run: npx prisma generate
+        working-directory: server
+        env:
+          DATABASE_URL: file:./prisma/build.db
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+        working-directory: web
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mysql
+            url: mysql://root:smoke@127.0.0.1:3306/xuehang
+          - name: postgresql
+            url: postgresql://postgres:smoke@127.0.0.1:5432/xuehang
+    name: database (${{ matrix.name }})
+    services:
+      mysql:
+        image: ${{ matrix.name == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: smoke
+          MYSQL_DATABASE: xuehang
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -psmoke" --health-interval 5s --health-retries 20
+      postgres:
+        image: ${{ matrix.name == 'postgresql' && 'postgres:16' || '' }}
+        env:
+          POSTGRES_PASSWORD: smoke
+          POSTGRES_DB: xuehang
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsx ../scripts/smoke-database.mts
+        working-directory: server
+        env:
+          ALLOW_SMOKE: '1'
+          DATABASE_URL: ${{ matrix.url }}

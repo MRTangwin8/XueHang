@@ -92,6 +92,7 @@ export default {
     profile: '个人设置',
     logout: '安全退出',
     language: '语言',
+    languageLoadFailed: "语言文件加载失败，请刷新页面后重试",
     weakPassword: '当前密码过于简单（需 8 位以上且包含字母和数字），为了账号安全请尽快修改。',
     changeNow: '立即修改',
     readOnlyBanner: "当前为只读演示账号：可以查看全部页面，但不能保存任何修改。",

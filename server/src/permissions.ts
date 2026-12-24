@@ -54,6 +54,7 @@ export const PERMISSIONS: PermGroup[] = [
       { code: 'order.all', name: '订单记录 / 缴费明细（全部）' },
       { code: 'order.pay', name: '登记缴费' },
       { code: 'order.refund', name: '退费' },
+      { code: 'order.billing', name: '请求书 / 领收书设置（开具方、收款账户、编号）' },
       { code: 'product.manage', name: '单期课程 / 套餐课程管理' },
       { code: 'grade.view', name: '成绩管理：查看考试与成绩' },
       { code: 'grade.enter', name: '成绩管理：录入成绩（已有的考试）' },
@@ -130,6 +131,7 @@ export const PERMISSIONS: PermGroup[] = [
       { code: 'system.rules', name: '业务规则与下拉选项' },
       { code: 'system.edu', name: '成绩与档案设置 / 行业模板' },
       { code: 'system.mail', name: '邮件（SMTP）设置' },
+      { code: 'system.line', name: 'LINE 通知设置' },
     ],
   },
 ]

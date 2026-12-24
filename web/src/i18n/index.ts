@@ -1,10 +1,11 @@
 /**
  * 国际化（vue-i18n，Composition API 模式）。
  *
- * 语言包组成（自动合并，新增模块无需改本文件）：
+ * 语言包组成（按语言下载、自动合并，新增模块无需改本文件）：
  *   src/i18n/locales/<locale>.ts            公共词条：common / menu / layout / auth / profile / validation …
  *   src/modules/<m>/locales/<locale>.ts     模块词条，默认导出 { <模块名>: { … } }
  *   src/i18n/dicts/<locale>.ts              业务字典标签翻译（DictSelect / DictTag 使用，见 stores/dict.ts）
+ *   src/i18n/names/<locale>.ts              行业模板内置名称翻译（见 utils/edu.ts）
  *
  * 用法：
  *   const { t } = useI18n();  t('common.save')
@@ -12,7 +13,9 @@
  *   路由 meta.title 可写成词条 key（如 'crm.menu.customers'），菜单 / 面包屑 / 浏览器标题会自动翻译；
  *   写中文也可以（找不到词条时原样显示）。
  */
+import { shallowReactive } from 'vue'
 import { createI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { dayjs } from '@/utils/time'
 import 'dayjs/locale/en'
 import 'dayjs/locale/ja'
@@ -38,8 +41,19 @@ export const DEFAULT_LOCALE: LocaleCode = 'zh-CN'
 const STORAGE_KEY = 'yh_locale'
 
 type Messages = Record<string, unknown>
-const coreFiles = import.meta.glob<{ default: Messages }>('./locales/*.ts', { eager: true })
-const moduleFiles = import.meta.glob<{ default: Messages }>('../modules/*/locales/*.ts', { eager: true })
+type Loaders<T> = Record<string, () => Promise<{ default: T }>>
+// 只下载用到的语言；构建时同一语言的文件合成一个（见 vite.config.ts）
+const messageFiles: Loaders<Messages> = {
+  ...import.meta.glob<{ default: Messages }>('./locales/*.ts'),
+  ...import.meta.glob<{ default: Messages }>('../modules/*/locales/*.ts'),
+}
+const dictFiles = import.meta.glob<{ default: Record<string, Record<string, string>> }>('./dicts/*.ts')
+const nameFiles = import.meta.glob<{ default: Record<string, string> }>('./names/*.ts')
+
+/** 已加载语言的字典标签 { locale: { [dictKey]: { [value]: label } } }；中文没有文件，直接用服务端返回的标签 */
+export const dictLabels: Record<string, Record<string, Record<string, string>>> = {}
+/** 已加载语言的行业模板内置名称 { locale: { 中文名: 译名 } } */
+export const presetNames: Record<string, Record<string, string>> = {}
 
 function deepMerge(target: Messages, src: Messages): Messages {
   for (const [k, v] of Object.entries(src)) {
@@ -50,16 +64,8 @@ function deepMerge(target: Messages, src: Messages): Messages {
   return target
 }
 
-const localeOf = (path: string) => path.split('/').pop()!.replace(/\.ts$/, '')
-
-function buildMessages(): Record<string, Messages> {
-  const out: Record<string, Messages> = {}
-  for (const [path, mod] of [...Object.entries(coreFiles), ...Object.entries(moduleFiles)]) {
-    const code = localeOf(path)
-    out[code] = deepMerge(out[code] ?? {}, structuredClone(mod.default))
-  }
-  return out
-}
+const load = <T>(files: Loaders<T>, code: string) =>
+  Promise.all(Object.entries(files).filter(([path]) => path.endsWith(`/${code}.ts`)).map(async ([, file]) => (await file()).default))
 
 /** 浏览器语言 → 支持的语言 */
 function detect(): LocaleCode {
@@ -83,7 +89,7 @@ export const i18n = createI18n({
   globalInjection: true,
   locale: detect(),
   fallbackLocale: [DEFAULT_LOCALE, 'en'],
-  messages: buildMessages() as never,
+  messages: {},
   missingWarn: false,
   fallbackWarn: false,
 })
@@ -92,8 +98,59 @@ export function currentLocale(): LocaleCode {
   return i18n.global.locale.value as LocaleCode
 }
 
-/** 切换语言：界面、日期、Element Plus、请求头（Accept-Language）同步切换 */
-export function setLocale(code: LocaleCode) {
+const loaded = shallowReactive(new Set<string>())
+const loading = new Map<string, Promise<void>>()
+
+/** 下载一种语言的词条、字典和模板名称；已下载过的直接返回，失败后可重试 */
+export function loadLocale(code: LocaleCode): Promise<void> {
+  if (loaded.has(code)) return Promise.resolve()
+  let job = loading.get(code)
+  if (!job) {
+    job = Promise.all([load(messageFiles, code), load(dictFiles, code), load(nameFiles, code)])
+      .then(([messages, [dict], [names]]) => {
+        if (dict) dictLabels[code] = dict
+        if (names) presetNames[code] = names
+        i18n.global.setLocaleMessage(code, messages.reduce<Messages>((out, m) => deepMerge(out, structuredClone(m)), {}) as never)
+        loaded.add(code)
+      })
+      .finally(() => loading.delete(code))
+    loading.set(code, job)
+  }
+  return job
+}
+
+/** 这些语言是否都已可用（响应式） */
+export const localesReady = (codes: readonly LocaleCode[]) => codes.every((c) => loaded.has(c))
+
+/** 内容要用到界面语言以外的语言时（成绩单、证明书、双语报告），显示前先调用；失败时提示并返回 false */
+export async function ensureLocales(codes: readonly LocaleCode[]): Promise<boolean> {
+  try {
+    await Promise.all(codes.map(loadLocale))
+    return true
+  } catch {
+    ElMessage.error(t('layout.languageLoadFailed'))
+    return false
+  }
+}
+
+/** 首次打开页面：加载当前语言；失败时改用默认语言 */
+export async function initLocale() {
+  try {
+    await loadLocale(currentLocale())
+  } catch {
+    await loadLocale(DEFAULT_LOCALE)
+    i18n.global.locale.value = DEFAULT_LOCALE
+  }
+  applyLocaleSideEffects()
+}
+
+let wanted: LocaleCode | undefined
+/** 切换语言：下载完成后，界面、日期、Element Plus、请求头（Accept-Language）同步切换 */
+export async function setLocale(code: LocaleCode) {
+  if (!LOCALES.some((l) => l.code === code)) code = DEFAULT_LOCALE
+  wanted = code
+  // 下载期间又选了别的语言时，以最后一次选择为准
+  if (!(await ensureLocales([code])) || wanted !== code) return
   i18n.global.locale.value = code
   try {
     localStorage.setItem(STORAGE_KEY, code)

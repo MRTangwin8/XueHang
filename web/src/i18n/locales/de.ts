@@ -90,6 +90,7 @@ export default {
     "profile": "Mein Profil",
     "logout": "Abmelden",
     "language": "Sprache",
+    "languageLoadFailed": "Die Sprachdatei konnte nicht geladen werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "weakPassword": "Ihr Passwort ist zu einfach (mindestens 8 Zeichen mit Buchstaben und Zahlen). Ändern Sie es bitte bald, um Ihr Konto zu schützen.",
     "changeNow": "Jetzt ändern",
     "readOnlyBanner": "Schreibgeschütztes Demokonto: Alle Seiten können angesehen werden, Änderungen lassen sich jedoch nicht speichern.",

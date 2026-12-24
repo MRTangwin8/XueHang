@@ -36,7 +36,7 @@ async function upload(id: number, file: File) {
     busy.value = false
   }
 }
-post('session').then(r => { data.value = r; setLocale(r.language); }).catch(() => { failed.value = true; })
+post('session').then(async r => { await setLocale(r.language); data.value = r }).catch(() => { failed.value = true; })
 </script>
 <template><main><header><h2>{{t('intake.upload')}}</h2><LangSwitcher/></header>
   <el-result v-if="failed" icon="warning" :title="t('res.invalid')"/>

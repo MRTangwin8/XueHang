@@ -1,0 +1,84 @@
+// 留学生打工（资格外活动）时间
+model PartTimeJob {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  employer String
+  workplace String?
+  phone String?
+  content String?
+  /// YYYY-MM-DD
+  startedOn String
+  endedOn String?
+  note String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shifts PartTimeShift[]
+  @@index([studentId])
+}
+
+model PartTimeShift {
+  id Int @id @default(autoincrement())
+  jobId Int
+  job PartTimeJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  studentId Int
+  /// 上班当天 YYYY-MM-DD；时间为当天 0 点起的分钟数，过夜班次 endMin 大于 1440
+  date String
+  startMin Int
+  endMin Int
+  /// 当天 24 点前的休息、次日 0 点后的休息（分钟）
+  breakMinutes Int @default(0)
+  breakNext Int @default(0)
+  /// 教职工代为登记时填工号 ID
+  staffId Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([studentId, date])
+  @@index([jobId])
+}
+
+// 学则规定的长期休业期间
+model PartTimeVacation {
+  id Int @id @default(autoincrement())
+  campusId Int
+  campus Campus @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  name String
+  fromOn String
+  toOn String
+  @@index([campusId, fromOn])
+}
+
+// 预警：一段连续的超时算一件，关闭时填写指导记录
+model PartTimeAlert {
+  id Int @id @default(autoincrement())
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// WEEK 连续 7 天超过上限 / DAY 长假单日超过上限 / CHECK 跨长假等需人工确认 / PERMIT 无有效许可
+  kind String
+  fromOn String
+  toOn String
+  peakOn String
+  minutes Int
+  status String @default("OPEN")
+  /// 超时日期还没到，等到当天再通知老师
+  waiting Boolean @default(false)
+  record String?
+  handledById Int?
+  handledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([studentId, kind])
+  @@index([status, fromOn])
+}
+
+// 学生的月度申报：确认当月已如实登记，或没有打工
+model PartTimeReport {
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// YYYY-MM
+  month String
+  worked Boolean
+  submittedAt DateTime @default(now())
+  remindedAt DateTime?
+  @@id([studentId, month])
+}

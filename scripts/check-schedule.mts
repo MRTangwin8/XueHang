@@ -223,6 +223,21 @@ try {
   await db.session.update({ where: { id: last.id }, data: { status: 'CANCELLED' } })
   await extendWeeklyClasses(5)
   assert.equal(await db.session.count({ where: { classGroupId: changed.id, startAt: last.startAt } }), 1)
+  // 最后一节用「仅本次」挪到别的日子后再续排，原时间不会又多出一节
+  const lastMoved = await newClass('Moved', null, {})
+  await send(token, 'PUT', '/' + lastMoved.sessions[2].id, { date: date(17) })
+  await extendWeeklyClasses(5)
+  assert.equal(await db.session.count({ where: { classGroupId: lastMoved.id, startAt: lastMoved.sessions[2].startAt } }), 0)
+  assert.deepEqual((await later(lastMoved.id)).map(d => d.format('YYYY-MM-DD')).sort(), [date(22)])
+  // 从某一周起换教室和老师后，只按新的安排续排，不会同一时间建两节
+  const switched = await newClass('Switched', teacherId, {})
+  const newRoom = (await room('Switched 2')).id, newTeacher = await staff('Second', campusId, '')
+  await send(token, 'PUT', '/' + switched.sessions[1].id, { scope: 'following', roomId: newRoom, teacherId: newTeacher.id })
+  await extendWeeklyClasses(6)
+  const added = await db.session.findMany({ where: { classGroupId: switched.id, note: '按周自动续排' } })
+  assert.ok(added.length > 1)
+  assert.equal(new Set(added.map(s => +s.startAt)).size, added.length)
+  assert.ok(added.every(s => s.roomId === newRoom && s.teacherId === newTeacher.id))
   console.log(`PASS: schedule — ${checks} HTTP checks`)
 } finally {
   await app.close()

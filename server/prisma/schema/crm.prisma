@@ -44,6 +44,8 @@ model Organization {
   customers Customer[]
   students  Student[]
   followUps OrgFollowUp[]
+
+  @@index([ownerId])
 }
 
 model OrgFollowUp {
@@ -56,6 +58,8 @@ model OrgFollowUp {
   content        String
   followAt       DateTime     @default(now())
   createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
 }
 
 /// 潜在客户。ownerId 为空 = 公海客户
@@ -101,6 +105,7 @@ model Customer {
 
   @@index([ownerId])
   @@index([status])
+  @@index([campusId])
 }
 
 model FollowUp {

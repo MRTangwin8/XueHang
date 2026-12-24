@@ -14,6 +14,7 @@ datasource db {
 }
 
 model Campus {
+  partTimeVacations PartTimeVacation[]
   applicants Applicant[]
   intakeTerms IntakeTerm[]
   id        Int       @id @default(autoincrement())
@@ -45,6 +46,7 @@ model Campus {
 
 /// 教职工账号（工号）。identity 区分 教师 / 职工
 model User {
+  lineBinding LineBinding?
   applicants Applicant[]
   id           Int       @id @default(autoincrement())
   staffNo      String    @unique /// 工号，登录名
@@ -180,6 +182,7 @@ model OperationLog {
 
   @@index([entity, entityId])
   @@index([createdAt])
+  @@index([userId])
 }
 
 /// 站内通知（待批改文书、待确认课时等提醒）。userId / studentId 二选一
@@ -197,6 +200,7 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([studentId, readAt])
+  @@index([createdAt])
 }
 
 model Setting {

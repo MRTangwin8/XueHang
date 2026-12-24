@@ -4,9 +4,9 @@
  * 系统标题与标签按报告所选的 1–2 种语言分别用 vue-i18n（{ locale }）渲染；
  * 字典值（出勤状态、考试类别、学科分类、面谈类型）在快照中存原始代码，这里按语言翻译。
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LOCALES, type LocaleCode } from '@/i18n'
+import { LOCALES, dictLabels, ensureLocales, localesReady, type LocaleCode } from '@/i18n'
 import { useDict } from '@/stores/dict'
 import { fmtDate, fmtDateTime } from '@/utils/time'
 import { hours } from '@/utils/format'
@@ -27,15 +27,11 @@ onMounted(() => {
   if (!dict.loaded) dict.load().catch(() => undefined)
 })
 
-const dictFiles = import.meta.glob<{ default: Record<string, Record<string, string>> }>('../../../i18n/dicts/*.ts', { eager: true })
-const DICT_I18N: Record<string, Record<string, Record<string, string>>> = Object.fromEntries(
-  Object.entries(dictFiles).map(([p, m]) => [p.split('/').pop()!.replace(/\.ts$/, ''), m.default]),
-)
-
 const activeLangs = computed<LocaleCode[]>(() => {
   const uniq = [...new Set(props.langs)].slice(0, 2)
   return uniq.length ? uniq : ['zh-CN']
 })
+watch(activeLangs, (codes) => void ensureLocales(codes), { immediate: true })
 const langName = (code: LocaleCode) => LOCALES.find((l) => l.code === code)?.name ?? code
 
 /** 按指定 locale 翻译词条（收窄签名避免 TS2589） */
@@ -46,7 +42,7 @@ const tLoc = (key: string, locale: LocaleCode, named: Record<string, unknown> = 
 function dictAt(dictKey: string, value: string | null | undefined, locale: LocaleCode): string {
   if (!value) return '—'
   if (locale !== 'zh-CN') {
-    const hit = DICT_I18N[locale]?.[dictKey]?.[value]
+    const hit = dictLabels[locale]?.[dictKey]?.[value]
     if (hit) return hit
   }
   const opts = dict.raw[dictKey] ?? []
@@ -87,7 +83,7 @@ const filledCommentSections = computed(() =>
 </script>
 
 <template>
-  <div v-if="snapshot" class="report-sheet" :class="{ bilingual: activeLangs.length === 2 }">
+  <div v-if="snapshot && localesReady(activeLangs)" class="report-sheet" :class="{ bilingual: activeLangs.length === 2 }">
     <!-- 封面头部 -->
     <header class="report-cover">
       <div class="cover-top">

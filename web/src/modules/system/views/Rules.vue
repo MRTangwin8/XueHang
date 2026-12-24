@@ -23,7 +23,8 @@ const months = Array.from({ length: 12 }, (_, i) => i + 1)
 
 const groups = [
   { name: 'intake', fields: ['intakeEnabled','intakeLinkDays','intakeUploadMB','intakeDailyUploads','intakeCoeMonths','intakeDocRemindDays','intakeTuitionRemindDays','intakeCoeExpireRemindDays','intakeArrivalRemindDays','intakeRetentionMonths'] },
-  { name: 'residence', fields: ['residenceEnabled','residencePortal','residenceRemindDays','residenceUnitMinutes','residenceLeaveCounts','residenceLateRule','residenceIncludeVip','residenceThreshold','residenceLowMonths'] },
+  { name: 'residence', fields: ['residenceEnabled','residencePortal','residenceRemindDays','residenceUnitMinutes','residenceLeaveCounts','residenceLateRule','residenceIncludeVip','residenceThreshold','residenceLowMonths','workHoursEnabled','workHoursWeekly','workHoursDaily','workHoursReport','lessonHoursYear','lessonHoursWeeks','lessonHoursWeekly','lessonBreakMinutes'] },
+  { name: 'billing', fields: ['billingEnabled','billingPortal','billingRemindBefore','billingRemindLate'] },
   { name: 'guardian', fields: ['guardianEnabled','guardianMinorCanOptOut','guardianLinkDays'] },
   { name: 'vip', fields: ['vipAutoConfirmEnabled', 'vipAutoConfirmHours', 'vipStudentConfirm', 'vipRecordRequired'] },
   { name: 'interview', fields: ['interviewCancelLockHours', 'interviewConfirmText'] },
@@ -36,6 +37,7 @@ const groups = [
   { name: 'academic', fields: ['academicEnabled', 'academicCreditCap','graduatePortal','examEligibilityRate','examLateRule','diplomaLabel','diplomaNoFormat','certificateNoFormat'] },
   { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
   { name: 'numbering', fields: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'] },
+  { name: 'cleanup', fields: ['logKeepMonths', 'noticeKeepMonths'] },
   { name: 'login', fields: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'] },
   { name: 'portal', fields: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalQuizPractice', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'] },
   { name: 'timetable', fields: ['timetableExportTitle', 'timetableExportFooter', 'timetableExportShowTeacher', 'timetableExportShowRoom'] },
@@ -66,6 +68,10 @@ const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
   makeupStatuses: { kind: 'checks' }, makeupDays: { min: 1, max: 90 },
   residenceEnabled:{kind:'switch'}, residencePortal:{kind:'switch'}, residenceRemindDays:{kind:'days'}, residenceUnitMinutes:{min:1,max:240},
   residenceLeaveCounts:{kind:'switch'}, residenceLateRule:{min:0,max:100}, residenceIncludeVip:{kind:'switch'}, residenceThreshold:{min:0,max:100}, residenceLowMonths:{min:1,max:36},
+  workHoursEnabled:{kind:'switch'}, workHoursWeekly:{min:1,max:80}, workHoursDaily:{min:1,max:24}, workHoursReport:{kind:'switch'},
+  lessonHoursYear:{min:1,max:5000}, lessonHoursWeeks:{min:1,max:53}, lessonHoursWeekly:{min:1,max:80}, lessonBreakMinutes:{min:0,max:60},
+  billingEnabled:{kind:'switch'}, billingPortal:{kind:'switch'}, billingRemindBefore:{min:0,max:60}, billingRemindLate:{min:0,max:60},
+  logKeepMonths:{min:0,max:120}, noticeKeepMonths:{min:0,max:120},
   guardianEnabled:{kind:'switch'}, guardianMinorCanOptOut:{kind:'switch'}, guardianLinkDays:{min:1,max:365},
   graduatePortal:{kind:'switch'}, examEligibilityRate:{min:0,max:100}, examLateRule:{min:0,max:100},
   diplomaLabel:{kind:'line',max:50}, diplomaNoFormat:{kind:'line',max:80}, certificateNoFormat:{kind:'line',max:80},
@@ -286,6 +292,7 @@ const version = useVersion()
               <div v-if="key === 'vipRecordRequired'" class="field-hint">{{ t('system.rules.vipRecordRequiredHint') }}</div>
               <div v-if="key === 'classAutoExtendWeeks'" class="field-hint">{{ t('system.rules.classAutoExtendWeeksHint') }}</div>
               <div v-if="['scheduleNotice', 'lessonRemindHours', 'calendarFeedEnabled'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
+              <div v-if="['workHoursEnabled', 'workHoursWeekly', 'workHoursDaily', 'workHoursReport', 'lessonHoursYear', 'lessonBreakMinutes', 'billingEnabled', 'billingRemindBefore', 'logKeepMonths', 'noticeKeepMonths'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
               <div v-if="key === 'teacherCheckIn'" class="field-hint">{{ t('system.rules.teacherCheckInHint') }}</div>
               <div v-if="['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'alertEnabled', 'alertLowRate'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
               <div v-if="key === 'makeupStatuses' || key === 'makeupDays'" class="field-hint">{{ t(`makeup.rules.${key}Hint`) }}</div>

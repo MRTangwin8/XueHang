@@ -1,17 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api } from '@/api/http'
-import { i18n } from '@/i18n'
+import { dictLabels, i18n } from '@/i18n'
 import type { EduConfig } from '@/utils/edu'
-
-/**
- * 字典标签翻译：src/i18n/dicts/<locale>.ts 默认导出 { [dictKey]: { [value]: label } }。
- * 中文不需要文件（直接用服务端返回的标签）。
- */
-const dictFiles = import.meta.glob<{ default: Record<string, Record<string, string>> }>('../i18n/dicts/*.ts', { eager: true })
-const DICT_I18N: Record<string, Record<string, Record<string, string>>> = Object.fromEntries(
-  Object.entries(dictFiles).map(([p, m]) => [p.split('/').pop()!.replace(/\.ts$/, ''), m.default]),
-)
 
 export interface DictOption {
   value: string
@@ -40,6 +31,22 @@ export interface Rules {
   residenceIncludeVip: boolean
   residenceLeaveCounts: boolean
   residenceLowMonths: number
+  workHoursEnabled: boolean
+  workHoursWeekly: number
+  workHoursDaily: number
+  workHoursReport: boolean
+  lessonHoursYear: number
+  lessonHoursWeeks: number
+  lessonHoursWeekly: number
+  lessonBreakMinutes: number
+  /** LINE 通知是否已开通（设置在单独的页面，不属于业务规则） */
+  lineEnabled?: boolean
+  billingEnabled: boolean
+  billingPortal: boolean
+  billingRemindBefore: number
+  billingRemindLate: number
+  logKeepMonths: number
+  noticeKeepMonths: number
   guardianEnabled: boolean
   guardianMinorCanOptOut: boolean
   guardianLinkDays: number
@@ -141,7 +148,7 @@ export const useDict = defineStore('dict', () => {
   /** 字典标签按当前语言翻译（src/i18n/dicts/<locale>.ts）；没有译文时用服务端的中文标签 */
   function translate(key: string, value: string, fallback: string): string {
     const loc = i18n.global.locale.value as string
-    return DICT_I18N[loc]?.[key]?.[value] ?? fallback
+    return dictLabels[loc]?.[key]?.[value] ?? fallback
   }
 
   /** 全部选项（含已隐藏），用于显示标签 */

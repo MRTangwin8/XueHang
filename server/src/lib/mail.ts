@@ -4,10 +4,10 @@
  * 用途：站内提醒同时发邮件（可开关）、找回密码、发送测试邮件。
  */
 import nodemailer, { type Transporter } from 'nodemailer'
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { prisma } from './prisma'
 import { badRequest } from './errors'
+import { openSecret, sealSecret } from './secret'
 
 export const smtpSchema = z.object({
   enabled: z.boolean(),
@@ -43,25 +43,6 @@ const DEFAULTS: SmtpStored = {
   siteUrl: '',
 }
 
-// ---------------- 加解密 ----------------
-const key = () => createHash('sha256').update(`smtp:${process.env.JWT_SECRET ?? 'dev-only-change-me'}`).digest()
-function encrypt(plain: string): string {
-  const iv = randomBytes(12)
-  const c = createCipheriv('aes-256-gcm', key(), iv)
-  const data = Buffer.concat([c.update(plain, 'utf8'), c.final()])
-  return [iv, c.getAuthTag(), data].map((b) => b.toString('base64')).join('.')
-}
-function decrypt(enc: string): string | null {
-  try {
-    const [iv, tag, data] = enc.split('.').map((s) => Buffer.from(s, 'base64'))
-    const d = createDecipheriv('aes-256-gcm', key(), iv)
-    d.setAuthTag(tag)
-    return Buffer.concat([d.update(data), d.final()]).toString('utf8')
-  } catch {
-    return null // JWT_SECRET 变更后无法解密，需要重新填写密码
-  }
-}
-
 // ---------------- 读写配置 ----------------
 let cache: SmtpStored | null = null
 let transporter: Transporter | null = null
@@ -88,7 +69,7 @@ export async function getSmtpPublic() {
 export async function saveSmtp(input: unknown) {
   const b = smtpSchema.parse(input)
   const cur = await getSmtp()
-  const passwordEnc = b.password === undefined ? cur.passwordEnc : b.password === '' ? null : encrypt(b.password)
+  const passwordEnc = b.password === undefined ? cur.passwordEnc : b.password === '' ? null : sealSecret('smtp', b.password)
   const { password: _omit, ...rest } = b
   const next: SmtpStored = { ...rest, passwordEnc }
   if (next.enabled && (!next.host || !next.fromAddress)) throw badRequest('启用邮件前请填写 SMTP 服务器和发件地址')
@@ -103,7 +84,7 @@ async function getTransporter(): Promise<{ t: Transporter; from: string } | null
   const s = await getSmtp()
   if (!s.enabled || !s.host || !s.fromAddress) return null
   if (!transporter) {
-    const pass = s.passwordEnc ? decrypt(s.passwordEnc) : null
+    const pass = s.passwordEnc ? openSecret('smtp', s.passwordEnc) : null
     transporter = nodemailer.createTransport({
       host: s.host,
       port: s.port,

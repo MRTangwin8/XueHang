@@ -8,12 +8,16 @@ import { parse } from '../../lib/http'
 import { audit } from '../../lib/audit'
 import { listEditableDicts, resetDict, resetRules, saveDict, saveRules } from '../../lib/rules'
 import { DEFAULT_RULES, RULES } from '../../dict'
-import { perm } from '../../plugins/auth'
+import { perm, staff } from '../../plugins/auth'
 
 export default async function (app: FastifyInstance) {
   const guard = { preHandler: perm('system.rules') }
 
-  app.get('/', guard, async () => ({ rules: RULES, defaults: DEFAULT_RULES }))
+  app.get('/', guard, async (req) => {
+    // 只读（演示）账号看不到学校的签到网络
+    const hide = staff(req).readOnly && RULES.studentCheckInIps
+    return { rules: hide ? { ...RULES, studentCheckInIps: '**' } : RULES, defaults: DEFAULT_RULES }
+  })
 
   app.put('/', guard, async (req) => {
     const rules = await saveRules(req.body)

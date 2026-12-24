@@ -3,6 +3,11 @@
 // ============================================================
 
 model Student {
+  billingDocuments BillingDocument[]
+  partTimeJobs PartTimeJob[]
+  partTimeAlerts PartTimeAlert[]
+  partTimeReports PartTimeReport[]
+  lineBinding LineBinding?
   statusChanges StudentStatusChange[]
   certificates CertificateIssue[]
   diplomaNumbers DiplomaNumber[]
@@ -112,6 +117,7 @@ model Student {
   @@index([status])
   @@index([mainTeacherId])
   @@index([salesId])
+  @@index([campusId])
 }
 
 /// 考试 / 证书成绩。examType 取自「成绩设置 → 考试类型」；多回考试用 attempt 区分；分科成绩存 scores（JSON：{ 科目key: 分数 }）

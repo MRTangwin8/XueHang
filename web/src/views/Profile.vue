@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '@/stores/auth'
+import LineCard from '@/modules/line/LineCard.vue'
 import { checkPassword, PASSWORD_RULE_TEXT } from '@/utils/password'
 
 const { t } = useI18n()
@@ -55,5 +56,6 @@ async function submit() {
         </el-form-item>
       </el-form>
     </div>
+    <LineCard />
   </div>
 </template>

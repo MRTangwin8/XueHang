@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useAuth } from '@/stores/auth'
-import { LOCALES } from '@/i18n'
+import { LOCALES, ensureLocales } from '@/i18n'
 import { fmtDateTime } from '@/utils/time'
 import { useDialogWidth } from '@/utils/format'
 import { grades, languages, type Options, type Student, type Snapshot, type Issue, type Issued, type Language, type IssueRow } from '../api'
@@ -50,6 +50,7 @@ async function view(id: number, official = false) {
   try {
     const issue = official ? await grades.issued(id) : undefined
     const data = issue?.snapshot ?? await grades.record(id)
+    if (issue && !(await ensureLocales([issue.lang]))) return
     if (v === revision) { record.value = data; issued.value = issue }
   } finally { if (v === revision) loading.value = false }
 }
@@ -81,7 +82,7 @@ async function save() {
       dialog.value = ''; await view(id)
     } else {
       const result = await grades.issue(prior.value?.studentId ?? record.value!.student.id, lang.value, prior.value?.id)
-      issued.value = result; record.value = result.snapshot
+      if (await ensureLocales([result.lang])) { issued.value = result; record.value = result.snapshot }
     }
   })
 }

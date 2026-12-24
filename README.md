@@ -1,173 +1,180 @@
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
-# 学航 · 教学管理平台
+# XueHang · Teaching Management Platform
 
-开源的 **CRM + 教学管理系统**，适用于各类培训机构：日本语学校、升学私塾、中小学学科辅导、语言培训、职业技能与兴趣培训等。一套系统串起招生跟进、报名缴费、排课约课、成绩管理和教学服务。
+Open-source CRM and teaching management for Japanese language schools, exam prep centers, K–12 tutoring and vocational training. Staff can follow a student from first inquiry to published grades. Students can check schedules, submit homework and file requests on their phones.
 
-不同行业的差异用 **行业模板** 处理：考试类型、成绩科目、档案字段、下拉选项和教授课程都可以一键导入，导入后也能逐项修改。
+Japanese exam prep (default), Chinese K–12 tutoring, language training and a minimal general preset. Customize exams, certificates, subjects, profile fields and dropdowns. Reimporting preserves existing data. Import the subjects taught in one click and edit them later.
 
-[功能介绍](docs/功能介绍.md) · [使用指南](docs/使用指南.md) · [部署指南](docs/部署指南.md)
+Guides in Chinese: [Features](docs/功能介绍.md) · [User guide](docs/使用指南.md) · [Deployment](docs/部署指南.md)
 
-![信息中心](docs/screenshots/dashboard.png)
+![Dashboard](docs/screenshots/en/dashboard.png)
 
-## 核心亮点
+## Highlights
 
-以下三项默认关闭，可在「业务规则」中分别开启： **启用学期制教务** · **启用在留管理** · **启用保护者简报**。
+The following features are off by default. Turn them on individually under Business rules: **Enable term-based academic affairs** · **Enable residence management** · **Track part-time work hours** · **Enable invoices and receipts** · **Enable guardian briefings**. Turn on LINE notifications under LINE notification settings.
 
-- **行业模板，一键适配**：内置「日本升学私塾」「中国中小学培训机构」「语言培训机构」「通用培训机构（精简）」四套模板，安装时选好，之后也可以随时重新导入。
-- **成绩管理**：可以建月考、模拟考、期中期末等考试，按科目模板生成成绩表，支持从 Excel 粘贴。系统自动算总分（各科相加 / 平均 / 手填）和排名，给出均分、及格率与分数段分布，结果可导出 Excel、发布到学生端；学员页有成绩趋势图。
-- **成绩科目可自定义**：学员档案里的考试与证书都能配置，包括等级、满分、分科成绩、可录回数和固定考试月份，例如 JLPT、EJU、雅思（取均分）、托福、中考、高考、四六级。
-- **档案字段可自定义**：档案中每个字段都可以单独设置是否显示、是否必填，并改成本机构的叫法（如把「最终学历」改为「年级」，「语言学校」改为「就读学校」）。
-- **从招生到在读**：客户跟进、公海领取、报名建档、套餐选购、缴费与退费记录前后衔接。
-- **统一教室排期**：班课、一对一（VIP）和其他占用共用一张课表，自动检测教室、教师和学员的时间冲突；可以按每周、隔周重复排课，自动避开节假日。
-- **调课通知与日历订阅**：加课、调课、取消后自动通知学生和老师，多处变动合并成一条；课表可以订阅到 Google、Outlook、苹果日历。
-- **课时账本**：一对一课时按总课时、已确认、待确认、剩余分开记账，学生可自行确认，也可在下课后自动确认，自动确认可在后台开关。
-- **教学服务**：班课点名、面谈与面试预约、文书批改、打印计费、通知公告、资料下载。
-- **课次作业**：老师在课次里布置作业（附件、截止时间、是否打分），学生在学生端交文字、照片、PDF 或录音；老师逐人打分写评语、返还批注照片或退回重交，历次提交都保留；催交和截止前自动提醒，「待批改」集中显示作业、测验主观题和文书。
-- **课程内容**：班课按单元（一般一节课一个）整理讲义、视频链接、文字、测验和作业，分预习 / 课堂 / 复习；可从课次一键生成、定时公开、复制到其他班课；老师能看到谁打开过资料，学生在「我的课程」查看。作业分数可以转入成绩管理。
-- **学员预警与学习概况**：连续缺席、作业逾期、出勤率低时自动提醒担当老师（请假、未点名、免交不算，条件可改），可标记「已知悉」；学员详情一页看到近 30 / 90 天的出勤、作业、测验趋势、错题知识点、VIP 剩余课时和面谈的下一步行动。
-- **学生自助签到**：老师在班课上显示每 30 秒更换的口令和二维码（可投屏），学生在学生端输入或扫码，结果直接写进点名表；同一设备代签会标出，可限制只用学校网络，老师改动留修改记录。
-- **题库与在线测验**：单选、多选、判断、排序、填空、主观题（老师批改），阅读 / 听力共用材料，Excel 模板或「EJU 单词工具」试卷 JSON 导入；固定选题或随机抽题，听力可限播放次数；指派给班课或学员在学生端作答，学生还有错题本和自由练习；公开链接用于招生测评，作答者可自动登记为客户线索；自动判分、导出 Excel，成绩可转入「成绩管理」；「题目分析」给出每题难度、区分度、选项分布和信度（KR-20），自动标出疑似答案有误、干扰项过强的题。
-- **上课自动生成工资**：课次确认后按可自定义的工资规则（按小时 / 按节 / 按人数，固定单价或个人时薪倍率；周末 / 节假日 / 夜间加价可叠加）为老师生成工资申报，可按排课时长或签到签退的实际时长计薪；课次取消、改课时自动重算或生成差额，差额可按筛选批量审核，交通费按天计算。
-- **权限分工**：按职务分配权限，数据范围可设为本人、本校区或全部，每个账号还能单独勾选额外可管理的校区；排课和成绩权限做了细分（班课默认只能由教务排，成绩分为查看、录入、发布、管理）；薪资审核范围可以按审核人单独配置。内置「只读管理员」角色，能看全部、不能改任何数据，适合公开演示或审计。
-- **学生课表**：学生端「我的课表」把教务排的班课和一对一课程放在同一个周 / 月日历里，可查看教室、老师、出勤和课堂记录，上完的一对一课程可直接确认课时。
-- **双端 + 多语言 + 手机端**：教职工后台与学生端入口分开，页面适配手机，界面支持 8 种语言。
-- **部署灵活**：提供 Docker 镜像和一键部署脚本；支持 SQLite、MySQL / MariaDB、PostgreSQL；首次安装在浏览器中完成。SMTP 邮件支持站内提醒同步发邮件和找回密码。
-- **从招生到续费** — 招生看板按阶段统计客户，回访日历提示下一次联系。销售可预约班课试听、记录反馈，报名后跟进 VIP 剩余课时、续费、分期计划和逾期欠费。
-- **课前、课中与补课** — 教师按单元发布资料、作业和测验，定时向本班发布课程公告。缺席补课包汇集已公开内容、作业和教师提供的录像链接，完成补课不改变点名结果。
-- **即时反馈练习** — 学生逐题核对客观题并查看解析，已核对的答案会锁定。练习不计入正式成绩册。正式测验可按人延时或增加次数，并分析难度、区分度和选项分布。
-- **成绩册与双语学习报告** — 按类别加权汇总测验、作业、考试、出勤和手动成绩，调分须写明理由。教师可按期间生成单语或双语学习报告，发布后学生即可查看。
-- **学期制教务** — 设置学期、节次、时间割和教学大纲，按先到先得或抽签选课，支持候补。教师提交科目成绩，教务确认后可核算 GPA、核对毕业学分并签发中日英成绩单。
-- **各种申请** — 学校可自定义表单和附件要求，设置一至两步审批。学生可补充退回的材料、下载办理结果，无需开启学期制。
-- **日本留学进学管理** — 按院校和募集批次整理志愿，核对材料和出愿日历，记录校内考及面试反馈。合格人数和合格件数分开统计，学生只读查看本人进度。
-- **批量导入** — 招生和教务人员可从 Excel 导入客户、学员基础档案和学期成绩草稿。
-- **日本语学校的在留管理** — 在「在留一览」核对在留资格、在留期限和资格外活动许可。证件到期分档提醒，按课时计算出席率，连续低出席生成指导待办，可导出三份中日双语 Excel 表。
-- **保护者简报** — 每名学员最多登记三位保护者。通过邮件发送限时只读链接，无需账号。月度简报和查看页遵守学员隐私设置，未成年人能否关闭共享由学校决定。
+- **Industry presets.** Four presets ship with the system: Japan exam-prep school, China K-12 tutoring center, language school, and a minimal general training center. Pick one during installation and re-import or switch at any time.
+- **Grade management.** Create quizzes, monthly or mock exams, mid-terms, and finals from subject templates, then enter scores in a grid or paste them from Excel. Totals are calculated automatically (sum, average, or manual entry) and students are ranked. Each assessment shows per-subject averages, pass rates, and a score distribution, exports to Excel, and can be published to the student portal. Student pages include a trend chart.
+- **Configurable exam records.** Student profiles can record any exam or certificate, with its own levels, full marks, subject scores, number of attempts, and fixed exam months. Examples: JLPT, EJU, IELTS (band average), TOEFL, Zhongkao, Gaokao, CET.
+- **Configurable profile fields.** Show, hide, require, or rename each student profile field to match your institution, for example "Highest qualification" → "Grade".
+- **From lead to enrolled student.** Customer follow-up, a shared lead pool, enrollment, packages, and payment and refund records connect end to end.
+- **Unified room scheduling.** Group lessons, one-to-one (VIP) lessons, and other bookings share one timetable. Room, teacher, and student conflicts are detected, and lessons can repeat weekly or every few weeks while skipping holidays.
+- **Change notices and calendar subscription.** Students and teachers are notified when lessons are added, moved, or cancelled, with related changes combined into one message. Timetables can be added to Google, Outlook, or Apple Calendar.
+- **Lesson-hour ledger.** One-to-one hours are tracked as total, confirmed, pending, and remaining. Students can confirm lessons themselves, and optional auto-confirmation runs after each lesson.
+- **Student services.** Attendance, consultation and interview booking, document review, printing quotes, notices, and shared files.
+- **Lesson homework.** Teachers assign homework from a lesson (attachments, due date, optional scoring). Students hand in text, photos, PDFs or recordings from the student portal. Teachers score and comment one by one, return annotated photos or send work back for a redo, and every version is kept. Reminders go out on demand and before the deadline, and a "To grade" page collects homework, quiz essays and documents.
+- **Course content.** Each group class gets a unit per lesson with before-class, in-class and after-class sections holding files, video links, text, quizzes and homework. Units can be generated from lessons, published on a schedule and copied to another class. Teachers see who opened each material, and students read everything under "My courses". Homework scores can be sent to grade management.
+- **Student alerts and learning overview.** The homeroom teacher is notified when a student misses classes in a row, has overdue homework or a low attendance rate. Excused absences, lessons without roll call and exempted homework are ignored, and the thresholds can be changed. Teachers mark alerts as acknowledged. One page per student shows 30 / 90-day attendance, homework, quiz trend, weak topics, remaining one-to-one hours and the next step agreed in the last consultation.
+- **Student self check-in.** The teacher shows a code that changes every 30 seconds plus a QR code (full screen for a projector). Students type it or scan it in the student portal and the roll call fills in. Check-ins from the same device are flagged, check-in can be limited to the school network, and teacher changes are logged.
+- **Question bank and online quizzes.** Single / multiple choice, true-false, ordering, fill-in and essay questions (graded by teachers), with shared reading or listening material. Import from an Excel template or the EJU Vocabulary Tool's JSON. Build quizzes from fixed questions or random draws, and limit how often listening audio can be played. Assign quizzes to classes or students in the student portal, where students also get a wrong-answer notebook and free practice; or share a public link for placement tests, with respondents optionally added as CRM leads. Objective questions are graded automatically, with Excel export and transfer into Grades. Item analysis shows difficulty, discrimination, option choices and KR-20 reliability, and flags questions with a likely wrong key or an overly attractive distractor.
+- **Pay generated from lessons.** When a lesson is confirmed, a pay claim is created for the teacher from configurable rules (per hour, per lesson or per student-hour; fixed rate or the teacher's own rate × multiplier; stackable weekend, holiday and evening premiums), paid by scheduled time or by actual check-in / check-out time. Cancelled or corrected lessons are recalculated or adjusted automatically, adjustments can be approved in bulk by filter, and transport is paid once per teaching day.
+- **Role-based access.** Permissions work together with own / campus / all data scopes, and each account can be given extra campuses to manage. Scheduling and grade permissions are fine-grained (group lessons are scheduled by the academic office by default; grades split into view, enter, publish, and manage). Payroll review scopes can be set per reviewer. **Read-only admin role.** A built-in role that can view everything but change nothing, for public demos or auditors.
+- **Student timetable.** The student portal shows group classes and one-to-one lessons together in a week / month calendar, with room, teacher, attendance and lesson notes; finished one-to-one lessons can be confirmed right there.
+- **Two portals, eight languages, mobile ready.** Staff and students have separate portals, with responsive layouts and eight interface languages.
+- **Flexible deployment.** Ships with a Docker image and a one-command deploy script. Runs on SQLite, MySQL / MariaDB, or PostgreSQL, with a browser-based first-run installer. SMTP email covers notification emails and password recovery.
+- **From inquiry to renewal** — The admissions board groups leads by stage. Use the follow-up calendar to plan calls, book trial lessons and record feedback. After enrollment, track remaining one-to-one hours, renewals, installments and overdue balances.
+- **Coursework and missed lessons** — Teachers organize materials, homework and quizzes into units and schedule class announcements. A catch-up pack brings together published content, assignments and recording links for absent students. Completing it leaves attendance unchanged.
+- **Practice with immediate feedback** — Students check objective questions one at a time and see explanations. Checked answers are locked. Practice does not count toward the gradebook. For graded quizzes, adjust time or attempts per student and analyze difficulty, discrimination and answer choices.
+- **Gradebook and bilingual learning reports** — Weight quizzes, homework, exams, attendance and manual entries by category. Overrides require a reason. Teachers can publish reports for a selected period in one or two languages for students to read.
+- **Term-based academic affairs** — Set up terms, periods, timetables and syllabi. Offer first-come or lottery registration with waiting lists. Once academic staff confirm grades submitted by teachers, review GPA and graduation credits and issue transcripts in Chinese, Japanese or English.
+- **Student requests** — Custom forms and attachments, one or two approval steps, returns for corrections and downloadable results. Works without term-based academic affairs.
+- **Applications to Japanese institutions** — Track choices by school and admissions round, check documents and deadlines, and record entrance exam and interview feedback. Count successful applicants separately from offers. Students have read-only access to their own progress.
+- **Bulk import** — Import leads, basic student records and draft term grades from Excel.
+- **Residence management for Japanese language schools** — Check status of residence, expiration dates and permission for activities outside that status in Residence overview. Receive staged expiry reminders, calculate attendance by instructional unit, follow up on sustained low attendance and export three Japanese–Chinese Excel reports.
+- **Invoices and receipts** — Issue invoices in bulk by order, installment or class, and a receipt for each payment. Print in Japanese, Chinese or English and customize the addressee, seal, bank details and tax display. Students get automatic reminders before installments are due and again if they miss a payment.
+- **Part-time work hours** — Students log their shifts across all jobs. Teachers get alerts if the combined total exceeds 28 hours in any 7 consecutive days or 8 hours in a day during an extended break, or if the student has no valid work permit.
+- **LINE notifications** — Staff and students who link their LINE accounts also receive in-app notifications on LINE. For grades, tuition and other sensitive topics, LINE messages show only the category and a sign-in link.
+- **Instructional hours** — Review teaching units by class for each academic year, week or month. Spot gaps in the timetable early by comparing totals with the standard for accredited Japanese language schools: 760 teaching units and 35 teaching weeks per year.
+- **Guardian briefing** — Register up to three guardians per student. Email time-limited, read-only links without creating accounts. Monthly emails and shared views respect privacy settings. Schools decide whether minors can opt out.
 
-## 功能截图
+## Screenshots
 
-| 教室预约（按教室排期） | 周视图 |
+| Room bookings | Week view |
 |---|---|
-| ![教室预约](docs/screenshots/schedule-board.png) | ![周视图](docs/screenshots/schedule-week.png) |
+| ![Room bookings](docs/screenshots/en/schedule-board.png) | ![Week view](docs/screenshots/en/schedule-week.png) |
 
-| 成绩录入（排名、低于及格线标红） | 统计分析 |
+| Grade entry | Statistics |
 |---|---|
-| ![成绩录入](docs/screenshots/grades-entry.png) | ![统计分析](docs/screenshots/grades-stats.png) |
+| ![Grade entry](docs/screenshots/en/grades-entry.png) | ![Statistics](docs/screenshots/en/grades-stats.png) |
 
-| 学员的校内考试趋势 | 学员档案：可配置的考试 / 证书成绩 |
+| Grade trends | Exams and certificates |
 |---|---|
-| ![学员成绩趋势](docs/screenshots/student-grades.png) | ![档案成绩录入](docs/screenshots/student-form.png) |
+| ![Grade trends](docs/screenshots/en/student-grades.png) | ![Exams and certificates](docs/screenshots/en/student-form.png) |
 
-| 行业模板 | 考试类型配置 |
+| Industry presets | Exam types |
 |---|---|
-| ![行业模板](docs/screenshots/settings-presets.png) | ![考试类型](docs/screenshots/settings-exams.png) |
+| ![Industry presets](docs/screenshots/en/settings-presets.png) | ![Exam types](docs/screenshots/en/settings-exams.png) |
 
-| 客户管理 | 报表统计 |
+| Leads | CRM reports |
 |---|---|
-| ![客户管理](docs/screenshots/crm-customers.png) | ![报表统计](docs/screenshots/crm-stats.png) |
+| ![Leads](docs/screenshots/en/crm-customers.png) | ![CRM reports](docs/screenshots/en/crm-stats.png) |
 
-| 学员详情 | 订单记录 |
+| Student profile | Orders |
 |---|---|
-| ![学员详情](docs/screenshots/student-detail.png) | ![订单记录](docs/screenshots/orders.png) |
+| ![Student profile](docs/screenshots/en/student-detail.png) | ![Orders](docs/screenshots/en/orders.png) |
 
-| 学生端：我的课表（班课 + 一对一） | 学生端首页 |
+| My timetable | Student home |
 |---|---|
-| ![我的课表](docs/screenshots/portal-timetable.png) | ![学生端](docs/screenshots/portal-home.png) |
+| ![My timetable](docs/screenshots/en/portal-timetable.png) | ![Student home](docs/screenshots/en/portal-home.png) |
 
-| 课程表（班课 + VIP 同一日历） | 后台搜索（Ctrl+K） |
+| Timetable | Global search |
 |---|---|
-| ![课程表](docs/screenshots/timetable.png) | ![搜索](docs/screenshots/global-search.png) |
+| ![Timetable](docs/screenshots/en/timetable.png) | ![Global search](docs/screenshots/en/global-search.png) |
 
-| 业务规则：打印费 / 工资货币可选日元、人民币或自定义 | 可管理校区 |
+| Currency | Managed campuses |
 |---|---|
-| ![货币设置](docs/screenshots/rules-currency.png) | ![可管理校区](docs/screenshots/user-managed-campuses.png) |
+| ![Currency](docs/screenshots/en/rules-currency.png) | ![Managed campuses](docs/screenshots/en/user-managed-campuses.png) |
 
-| 多语言（英语） | 多语言（日语） |
+| English interface | Japanese interface |
 |---|---|
-| ![English](docs/screenshots/en-grades-stats.png) | ![日本語](docs/screenshots/ja-settings-presets.png) |
+| ![English interface](docs/screenshots/en-grades-stats.png) | ![Japanese interface](docs/screenshots/ja-settings-presets.png) |
 
 <p align="center">
-  <img src="docs/screenshots/mobile-portal-timetable.png" alt="手机端：我的课表" width="260" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-portal-grades.png" alt="手机端：我的成绩" width="260" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-board.png" alt="手机端：教室预约" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-timetable.png" alt="Mobile timetable" width="260" />
+  <img src="docs/screenshots/en/mobile-portal-grades.png" alt="Mobile grades" width="260" />
+  <img src="docs/screenshots/en/mobile-board.png" alt="Mobile room bookings" width="260" />
 </p>
 
-| 题库与测验：作答（阅读材料 + 答题卡） | 工资规则：上课后自动生成工资 |
+| Quiz player | Pay rules |
 |---|---|
-| ![作答](docs/screenshots/quiz-player.png) | ![工资规则](docs/screenshots/wage-rules.png) |
+| ![Quiz player](docs/screenshots/en/quiz-player.png) | ![Pay rules](docs/screenshots/en/wage-rules.png) |
 
-| 课次作业：提交情况与名单 | 课次作业：批改（返还批注照片） |
+| Submissions | Marking |
 |---|---|
-| ![作业详情](docs/screenshots/hw-detail.png) | ![批改](docs/screenshots/hw-grade.png) |
+| ![Submissions](docs/screenshots/en/hw-detail.png) | ![Marking](docs/screenshots/en/hw-grade.png) |
 
-| 课程内容：按单元整理（预习 / 课堂 / 复习） | 学生端：我的课程 |
+| Course content | My courses |
 |---|---|
-| ![课程内容](docs/screenshots/course-space.png) | ![我的课程](docs/screenshots/portal-course.png) |
+| ![Course content](docs/screenshots/en/course-space.png) | ![My courses](docs/screenshots/en/portal-course.png) |
 
-| 学员预警 | 学生自助签到（口令 / 二维码） |
+| Student alerts | Self check-in |
 |---|---|
-| ![学员预警](docs/screenshots/alerts.png) | ![学生签到](docs/screenshots/checkin-dialog.png) |
+| ![Student alerts](docs/screenshots/en/alerts.png) | ![Self check-in](docs/screenshots/en/checkin-dialog.png) |
 
-## 功能总览
+## Feature overview
 
-| 模块 | 主要功能 |
+| Module | Features |
 |---|---|
-| 信息中心 | 最新通知、资料、岗位待办、今日本人课程与面谈、我的日报、全员日报 |
-| 客户管理 | 我的客户、公海客户、全部客户、跟进、渠道管理、合作机构、报表统计、业绩排行 |
-| 学员管理 | 新学员报名、我的／全部在籍学员、档案、考试与证书、录取信息、**成绩管理**、订单记录、缴费明细、退费记录、单期课程、套餐课程 |
-| 教务管理 | 教室预约、课程表、月课表、重复排课、一对一（VIP）班级、班课管理、教室管理 |
-| 教师中心 | 学校通知、我的课表、我担当的学生、课堂记录、资料下载、工资申报 |
-| 教学服务 | 出勤管理、面谈预约、面试预约、面谈&面试记录、文书修改、资料打印、通知公告、资料管理 |
-| 课次作业 | 布置作业（课次 / 班课）、提交情况与名单、批改与退回重交、催交与截止提醒、待批改、转入成绩管理 |
-| 课程内容 | 按单元整理班课资料（预习 / 课堂 / 复习）、从课次生成、定时 / 批量公开、阅览记录与提醒、复制到其他班课 |
-| 学员预警与签到 | 连续缺席 / 作业逾期 / 出勤率低的预警与「已知悉」、学员学习概况、学生自助签到（口令 / 二维码、投屏、同一设备提示、校内 IP 限制）、点名修改记录 |
-| 测验个人安排 | 为已指派学员单独延后截止时间、增加作答次数或加时 |
-| 课程学习 | 练习逐题核对、缺席补课包、按班定时发布课程公告、单语或双语学习报告 |
-| 成绩册 | 汇总测验、作业、考试、出勤与手动成绩，按分类加权，支持免计、调整留痕和发布 |
-| 学期与选课（默认关闭） | 学期与节次、科目目录、时间割、选课与候补、抽签、科目成绩、GPA、毕业要件及中日英成绩单 |
-| 各种申请 | 自定义表单、附件、一至两步审批、退回补充、办理结果下载，可独立于学期制使用 |
-| 问卷与授课评价 | 匿名或实名问卷、按班评价、催填与教师汇总、公开问卷经同意转客户线索 |
-| 运营 | 招生阶段看板、回访日历、班课试听预约与反馈、VIP 低课时与续费跟进、分期计划、逾期欠费和分币种汇总 |
-| 进学管理 | 院校与募集批次、志愿分级、材料核对、出愿日历、校内考与面试反馈、合格人数与件数、学生端只读查询 |
-| 批量导入 | 从 Excel 导入客户、学员基础档案和学期成绩草稿 |
-| 在留管理（默认关闭） | 在留信息与变更历史、到期提醒、按课时统计出席率、未点名单列、在留指导待办、三份中日双语 Excel 表 |
-| 保护者简报（默认关闭） | 保护者联系人、邮件发送限时只读链接、月度简报、学员隐私设置与未成年人共享规则 |
-| 人事管理 | 薪资申请管理、按人汇总、Excel 导出、薪资审核范围 |
-| 系统设置 | 站点设置（名称 / Logo / 登录页文案 / 主题色）、业务规则与下拉选项、**成绩与档案设置**（行业模板 / 考试类型 / 成绩模板 / 档案字段）、邮件、工号、职务权限、校区、教授课程、操作日志 |
-| 学生端 | 首页、**我的课表**（班课 + 一对一，周 / 月视图）、**我的课程**、我的作业、课堂签到、练习测验、**我的成绩**、我的课时、面谈／面试预约、文书修改、资料打印、通知公告、资料下载 |
+| Information center | Recent notices and files, role-dependent tasks, today's lessons and consultations, personal and staff daily reports |
+| CRM | My customers, shared pool, all customers, follow-ups, channels, partner organizations, reports, rankings |
+| Students | Enrollment, own/all students, profiles, exams & certificates, admissions, **grade management**, orders, payments, refunds, courses and packages |
+| Academic administration | Room board, timetable, monthly schedule, repeating lessons, one-to-one packages, group classes, rooms |
+| Teacher center | School notices, my schedule, assigned students, lesson records, downloads, wage claims |
+| Teaching services | Attendance, consultation and interview bookings and records, document review, printing, notices, shared files |
+| Lesson homework | Assign from a lesson or class, submissions and roster, grading and redo requests, reminders, "To grade" page, send scores to grades |
+| Course content | Units per lesson (before / in / after class), generate from lessons, scheduled and batch publishing, view records and reminders, copy to another class |
+| Alerts and check-in | Alerts for absences in a row, overdue homework and low attendance with acknowledgement, student learning overview, student self check-in (code / QR, projector view, same-device flag, school IP limit), roll call change log |
+| Individual quiz settings | Extend deadlines, allow extra attempts or grant more time for individual students |
+| Course learning | Instant feedback on practice questions, catch-up materials for absences, scheduled class announcements and bilingual progress reports |
+| Gradebooks | Weight quizzes, homework, exams, attendance and manual scores by category; excuse items, log adjustments and publish grades |
+| Academic terms (off by default) | Course catalog, timetables, enrollment, waitlists and lotteries, course grades, GPA, graduation requirements and official transcripts in Chinese, Japanese or English |
+| Student applications | Configurable forms, attachments, one or two review steps, revisions and downloadable results, independent of academic terms |
+| Surveys and teaching evaluations | Anonymous or named responses, class evaluations, reminders, teacher summaries and public surveys with opt-in CRM leads |
+| Operations | Admissions pipeline, follow-up calendar, trial bookings and feedback, low VIP hours, renewals, installments, arrears and totals by currency |
+| Applications to Japanese institutions | Schools, rounds, preferences, documents, deadlines, tests, interviews, offers and successful applicants; read-only student view |
+| Bulk import | Import leads, basic student profiles and draft term grades from Excel |
+| Residence management (off by default) | Status history, expiry alerts, attendance by instructional unit, unmarked lessons listed separately, advising tasks and three Chinese–Japanese Excel reports |
+| Invoices and receipts (off by default) | Bulk invoicing, receipts, reissuing and voiding, document register, printing in Japanese, Chinese or English, installment reminders and student portal access |
+| Part-time work hours and instructional hours | Shift logs, alerts for the 28-hour limit and daily limits during extended breaks, monthly reports, Excel export and teaching unit checks by class |
+| LINE notifications (off by default) | Personal LINE account linking, delivery by category, quota usage, error status and test messages |
+| Guardian briefings (off by default) | Contacts, temporary read-only links by email, monthly briefings, privacy preferences and sharing rules for minors |
+| HR | Wage claim review, per-person summaries, Excel export, reviewer scopes |
+| System settings | Site branding and texts, business rules and dropdowns, **grades & profile settings** (presets / exam types / grade templates / profile fields), email, staff accounts, roles, campuses, subjects, audit log |
+| Student portal | Home, **my timetable** (group + one-to-one, week / month), **my courses**, homework, class check-in, quizzes, **my grades**, lesson hours, bookings, document review, printing, notices, downloads |
 
-菜单和操作按账号权限显示。业务规则和已知限制见[功能介绍](docs/功能介绍.md)。
+Menus and actions depend on permissions. Rules and limitations — Guides in Chinese: [Features](docs/功能介绍.md)
 
-## 行业模板
+## Industry presets
 
-| 模板 | 考试 / 证书 | 成绩模板 | 档案调整 |
+| Preset | Exams & certificates | Grade templates | Profile adjustments |
 |---|---|---|---|
-| 日本升学私塾（默认） | JLPT、EJU（3 回、8 科）、托福、托业、雅思 | EJU 文科 / 理科模考、JLPT 模考、单科测验 | 完整的升学档案字段 |
-| 中国中小学培训机构 | 中考、高考（语数外 + 理化生政史地）、剑桥英语、学科竞赛 | 小学语数英、初中五科、高中（物化生 / 政史地）、单科测验 | 「学历」改为「年级」，「语言学校」改为「就读学校」，隐藏签证、来日时间等 |
-| 语言培训机构 | 雅思（取均分）、托福、托业、四六级、JLPT（分项） | 雅思 / 托福 / 托业 / JLPT 模考、单科测验 | 「罗马字名」改为「英文名」，增加课程方向、学习目的 |
-| 通用培训机构（精简） | 证书 / 等级考试 | 理论 + 实操、单科测验 | 精简为常用字段 |
+| Japan exam-prep school (default) | JLPT, EJU (3 sittings, 8 subjects), TOEFL, TOEIC, IELTS | EJU humanities / sciences mock, JLPT mock, single-subject quiz | Full admissions profile |
+| China K-12 tutoring center | Zhongkao, Gaokao (Chinese, math, foreign language, physics, chemistry, biology, politics, history and geography), Cambridge English, competitions | Primary Chinese, math and English, junior high 5 subjects, senior high (sciences / humanities), single-subject quiz | "Grade" and "Current school" fields; visa and arrival fields hidden |
+| Language school | IELTS (band average), TOEFL, TOEIC, CET-4/6, JLPT with sections | IELTS / TOEFL / TOEIC / JLPT mocks, single-subject quiz | "English name", course track, learning goal |
+| General training center (minimal) | Certificates / level exams | Theory + practical, single-subject quiz | Lean profile |
 
-导入不会删除已有数据：学员成绩里已经在用的考试类型会保留为隐藏，原有的下拉选项也保留为隐藏，教授课程只会新增。
+Importing never deletes data. Exam types already used by student records are kept but hidden, existing dropdown options are kept but hidden, and teaching subjects are only ever added.
 
-## 多语言
+## Languages
 
-界面支持简体中文（`zh-CN`）、英语（`en`）、日语（`ja`）、法语（`fr`）、西班牙语（`es`）、俄语（`ru`）、葡萄牙语（巴西，`pt`）和德语（`de`），在语言切换器里选择，偏好保存在当前浏览器。行业模板自带的考试、科目和选项名称会随语言翻译；用户自己填写的名称、姓名、通知正文等内容不翻译。
+Simplified Chinese (`zh-CN`) · English (`en`) · Japanese (`ja`) · French (`fr`) · Spanish (`es`) · Russian (`ru`) · Brazilian Portuguese (`pt`) · German (`de`)
 
-## 技术栈
+Select a language in the switcher. The browser remembers your choice. Preset exams, subjects and options are translated; custom labels, names and notices are not.
 
-| 层次 | 技术 |
+## Technology
+
+| Technology layer | Technology |
 |---|---|
-| 运行环境 | Node.js 22+（推荐 24）、npm workspaces、TypeScript |
-| 后端 `server/` | Fastify 5、Prisma 7（多文件 schema + 驱动适配器）、Zod 4、JWT、bcrypt、Nodemailer |
-| 数据库 | SQLite（默认）、MySQL / MariaDB、PostgreSQL |
-| 前端 `web/` | Vue 3、Vite 8、Element Plus、Pinia、Vue Router、vue-i18n 11 |
-| 导出 | ExcelJS |
+| Runtime | Node.js 22+ · npm workspaces · TypeScript |
+| Server `server/` | Fastify 5 · Prisma 7 (multi-file schema and driver adapters) · Zod 4 · JWT · bcrypt · Nodemailer |
+| Database | SQLite · MySQL / MariaDB · PostgreSQL |
+| Frontend `web/` | Vue 3 · Vite 8 · Element Plus · Pinia · Vue Router · vue-i18n 11 |
+| Export | ExcelJS |
 
-## 快速开始
+## Quick start
 
-### Docker 一键部署（推荐）
+### One-command Docker deployment (recommended)
 
 ```bash
 git clone https://github.com/MRTangwin8/XueHang.git
@@ -177,36 +184,43 @@ git clone https://github.com/MRTangwin8/XueHang.git
 cd XueHang && ./deploy.sh
 ```
 
-脚本会构建镜像并启动服务，然后显示安装码。标准做法是学航在 Docker 里只监听本机 `127.0.0.1:8080`，前面用 Nginx 或 IIS 做反向代理并提供 HTTPS；配好后在浏览器里按向导填安装码、选择数据库和行业模板、创建管理员。只想临时试用可以用 `DIRECT=1 ./deploy.sh`，直接访问 `http://服务器IP:8080`。镜像不含数据库服务：默认使用 SQLite，也可以在向导里填写已有的 MySQL / PostgreSQL。本地持久化文件在 `./data` 目录，外部数据库需另行备份。
+The service listens locally on port 8080 by default. Configure an HTTPS reverse proxy with Nginx or IIS. Open the site, enter the setup code printed in the terminal, select a database and preset, and create an administrator. SQLite is the default. You can connect an existing MySQL, MariaDB or PostgreSQL server. Persistent files live in `./data`.
 
-带截图的完整步骤（Nginx / IIS 反向代理配置、备份、升级、搭建只读演示站、不用 Docker 的部署方式）见[部署指南](docs/部署指南.md)。
+The script builds the image, starts the service and prints the setup code. For a quick trial: — `DIRECT=1 ./deploy.sh` → `http://server-ip:8080`.
 
-### 从源码运行
+Back up external databases separately. Proxy setup, upgrades, backups, read-only demos and deployment without Docker — Guides in Chinese: [Deployment](docs/部署指南.md)
+
+### Run from source
 
 ```bash
 npm install
-npm run dev:server   # 终端 1：后端（未配置数据库时进入安装模式）
-npm run dev:web      # 终端 2：前端
+npm run dev:server
 ```
 
-如果没有配置 `DATABASE_URL`，后端启动时会进入安装模式。用浏览器打开 `http://localhost:5173`，输入控制台打印的安装码（也保存在 `server/.install-token`），按向导依次选择数据库、填写站点与校区、选择**行业模板**、创建管理员。安装完成后，系统会在同一进程内直接切换到正式应用。生产环境需要先构建前端（`cd web && npm run build`），再用 Nginx 等反向代理部署，详见[部署指南](docs/部署指南.md)。
+```bash
+npm run dev:web
+```
 
-### 本地开发与演示
+Node.js 24 is recommended. Run the commands from the repository root in separate terminals for the server and web app. Without `DATABASE_URL`, open `http://localhost:5173/` and enter the code from the terminal or `server/.install-token`. Students use `/portal`. For production, build first with `cd web && npm run build`.
 
-将 `server/.env.example` 复制为 `server/.env`，保留其中的开发用 SQLite 地址，并填一个随机的 `JWT_SECRET`：
+The wizard sets up the database, site, campus, preset and administrator, then starts the application in the same process. Use a reverse proxy in production. Guides in Chinese: [Deployment](docs/部署指南.md)
+
+### Local development and demo
+
+For an isolated local demo, copy `server/.env.example` to `server/.env`, keep the development SQLite URL and set a random `JWT_SECRET`.
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-初始化演示数据库：
+Initialize the demo database from the repository root:
 
 ```bash
 npm run db:generate -w server
 cd server && npx prisma db push && npm run db:seed && cd ..
 ```
 
-在两个终端中分别启动：
+Start each service in a separate terminal:
 
 ```bash
 npm run dev:server
@@ -216,43 +230,45 @@ npm run dev:server
 npm run dev:web
 ```
 
-教职工后台：`http://localhost:5173/`；学生端：`http://localhost:5173/portal`。
+Staff: `http://localhost:5173/` · Students: `http://localhost:5173/portal`
 
-### 演示账号
+### Demo accounts
 
-| 角色 | 账号 | 密码 |
+| Role | Login | Password |
 |---|---|---|
-| 超级管理员 | `admin` | `admin123` |
-| 教务 | `jw01` | `123456` |
-| 市场销售 | `sales01` | `123456` |
-| 教师 | `t01`～`t04` | `123456` |
-| 事务 | `sw01` | `123456` |
-| 只读管理员（演示） | `demo` | `demo123456` |
-| 学生端 | `S2026001`～`S2026006` | `123456` |
+| Super administrator | `admin` | `admin123` |
+| Academic affairs | `jw01` | `123456` |
+| Sales | `sales01` | `123456` |
+| Teacher | `t01`–`t04` | `123456` |
+| Office staff | `sw01` | `123456` |
+| Read-only administrator (demo) | `demo` | `demo123456` |
+| Student portal | `S2026001`–`S2026006` | `123456` |
 
-以上账号只存在于用 `npm run db:seed` 建立的本地演示库。通过安装向导导入演示数据时，这些账号会被自动锁定，需要由管理员解锁并重置密码。
+These accounts exist only in the local demo database created by `npm run db:seed`. The setup wizard locks them when importing demo data. An administrator must unlock them and reset their passwords.
 
-## 文档
+## Documentation
 
-| 文档 | 内容 |
+Guides in Chinese:
+
+| Document | Contents |
 |---|---|
-| [功能介绍](docs/功能介绍.md) | 产品能力、业务规则与适用边界 |
-| [使用指南](docs/使用指南.md) | 管理员、教务、销售、教师、事务与学生的常见操作 |
-| [部署指南](docs/部署指南.md) | 安装向导、多数据库、构建、反向代理、备份与上线检查 |
-| [升级说明](docs/升级说明.md) | 各版本升级事项、升级后检查、回退、接入已有数据库 |
-| [安全说明](docs/安全说明.md) | 安全措施、已知遗留项、上线前检查清单 |
-| [第三方许可](docs/第三方许可.md) | 依赖许可审计 |
-| [开发约定](docs/开发约定.md) · [i18n 约定](docs/i18n约定.md) | 目录、接口与多语言维护规范 |
+| [Features](docs/功能介绍.md) | Features, business rules and limitations |
+| [User guide](docs/使用指南.md) | Workflows for administrators, academic staff, sales, teachers, office staff and students |
+| [Deployment](docs/部署指南.md) | Setup, databases, builds, proxies, backups and launch checks |
+| [Upgrade notes](docs/升级说明.md) | Per-version upgrade steps, post-upgrade checks, rollback and reusing an existing database |
+| [Security](docs/安全说明.md) | Safeguards, known issues and launch checklist |
+| [Third-party licenses](docs/第三方许可.md) | Dependency license audit |
+| [Development guidelines](docs/开发约定.md) · [Localization guidelines](docs/i18n约定.md) | Directory structure, APIs and localization |
 
-## 安全概要
+## Security and backups
 
-系统已具备以下措施：密码哈希、登录失败限流、JWT 认证、接口权限检查、上传文件类型与文件头校验、上传文件需登录才能访问、操作日志。生产环境必须配置强 JWT 密钥和 HTTPS，备份数据库与上传文件，并停用演示账号。邮件提醒、保护者查看链接和密码找回需配置 SMTP；保护者链接还需设置系统访问地址 `siteUrl`。上线前请完整阅读[安全说明](docs/安全说明.md)。
+Passwords are hashed and failed logins rate-limited. APIs check JWTs and permissions. Uploads are checked by type and file signature, require login to access and are covered by activity logging. Use HTTPS and a strong random `JWT_SECRET`, disable demo accounts and back up the database and uploads. Configure SMTP for email alerts, guardian links and password resets. Guardian links also require the public site URL (`siteUrl`). Before launch — Guides in Chinese: [Security](docs/安全说明.md)
 
-## 许可证
+## License
 
-本项目以 [Apache License 2.0](LICENSE) 开源，版权与第三方说明见 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE) · Copyright and third-party notices: [NOTICE](NOTICE)
 
-## 反馈与支持
+## Feedback and support
 
-- 需要新功能或发现问题：欢迎[提交 Issue](https://github.com/MRTangwin8/XueHang/issues)。
-- 需要部署帮助：请发邮件至 [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com)。
+- Feature requests and bug reports: [GitHub Issues](https://github.com/MRTangwin8/XueHang/issues)
+- Deployment help: [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com)

@@ -6,6 +6,7 @@ import { customerVersion, lockCustomer } from '../crm/customerLock'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { parse } from './parse'
 import { zId } from '../../lib/http'
+import { maskIp } from '../../lib/ipmatch'
 import { hasPerm, perm, staff, staffOnly } from '../../plugins/auth'
 import { canViewCustomer } from '../crm/util'
 import { basic, campuses, closed, date, edit, event, expiry, item, load, lock, manage, name, nodes, revoke, scope, sponsor, stages, transition, validateNodes, validateSource, version, view } from './service'
@@ -60,7 +61,7 @@ export default async function (app: FastifyInstance) {
       const refs = files(d.files)
       if (!full)
         return { id: d.id, name: d.name, status: d.status, required: d.required, translation: d.translation, category: d.category }
-      return { ...d, count: refs.length, files: admin ? refs : d.category === 'FINANCIAL' ? undefined : refs.map(({ ip, ...f }) => f) }
+      return { ...d, count: refs.length, files: admin ? (me.readOnly ? refs.map(f => ({ ...f, ip: maskIp(f.ip) })) : refs) : d.category === 'FINANCIAL' ? undefined : refs.map(({ ip, ...f }) => f) }
     })
     const actorIds = [...new Set(a.events.map(e => e.actorId).filter((n): n is number => n != null))]
     const actors = new Map(full && actorIds.length

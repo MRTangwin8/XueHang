@@ -1,0 +1,47 @@
+// 学费请求书 / 领收书：内容存快照，开出后不随设置和订单变化
+model BillingDocument {
+  id Int @id @default(autoincrement())
+  /// INVOICE 请求书 / RECEIPT 领收书
+  kind String
+  serial String @unique
+  orderId Int
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  campusId Int
+  /// 领收书对应的缴费（不建外键：作废后缴费可以删除，票据仍保留编号）
+  paymentId Int?
+  /// 有效领收书填 'P:缴费ID'，作废时清空：同一笔缴费同时只能有一张有效领收书
+  activeKey String? @unique
+  addressee String
+  /// 请求书：开具日；领收书：收款日。YYYY-MM-DD（校区当地日期）
+  issuedOn String
+  dueOn String?
+  amount Int
+  currency String
+  /// 请求书：订单累计收款达到这个金额即算结清
+  settleAt Int?
+  /// 默认打印语言 ja / zh-CN / en
+  lang String
+  snapshot String
+  replacesId Int? @unique
+  issuedById Int
+  issuedAt DateTime @default(now())
+  voidedAt DateTime?
+  voidedById Int?
+  voidReason String?
+  @@index([orderId])
+  @@index([studentId])
+  @@index([campusId, issuedAt])
+  @@index([paymentId])
+}
+
+// 分期缴费提醒的去重记录：分期每次修改都会重建，因此用「订单 + 到期日」识别
+model BillingReminder {
+  orderId Int
+  dueOn String
+  /// BEFORE 到期前 / DUE 到期当天 / LATE 逾期
+  step String
+  createdAt DateTime @default(now())
+  @@id([orderId, dueOn, step])
+}

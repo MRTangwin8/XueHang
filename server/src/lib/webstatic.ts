@@ -43,6 +43,8 @@ export async function registerWebStatic(app: FastifyInstance, decorateReply: boo
     list: false,
     dotfiles: 'deny',
     cacheControl: false,
+    // 浏览器支持时直接发送构建好的 .br / .gz（web/vite.config.ts 生成），没有则发送原文件
+    preCompressed: true,
     // 带内容哈希的资源可长期缓存；其余（favicon 等）短缓存
     setHeaders(res, file) {
       const value = file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'

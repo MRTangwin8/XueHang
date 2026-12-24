@@ -2,7 +2,7 @@
 import {onMounted,ref} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {useAuth} from '@/stores/auth'
-import {LOCALES} from '@/i18n'
+import {LOCALES,ensureLocales} from '@/i18n'
 import {useDialogWidth} from '@/utils/format'
 import StudentSelect from '@/components/StudentSelect.vue'
 import {get,post,ask} from './api'
@@ -13,9 +13,10 @@ async function load(){rows.value=await get(path);if(!props.portal)requests.value
 onMounted(load)
 const langName=(k:string)=>LOCALES.find(l=>l.code===k)?.name??k
 function edit(r?:any){form.value={studentId:r?.studentId,type:r?.type??r?.data?.kind??'ENROLLMENT',lang:r?.lang??r?.data?.lang??'ja',applicationId:r?.data?r.id:null,replacesId:r?.serial?r.id:null};open.value=true}
-async function issue(){if(busy.value)return;busy.value=true;try{print.value=await post(path,{...form.value,exception:form.value.exception||null});open.value=false;await load()}finally{busy.value=false}}
+async function issue(){if(busy.value)return;busy.value=true;try{const row=await post(path,{...form.value,exception:form.value.exception||null});open.value=false;await show(row);await load()}finally{busy.value=false}}
 async function invalidate(r:any){const reason=await ask(t('transcript.voidHint'));if(reason){await post(path+'/'+r.id+'/void',{reason});await load()}}
-async function view(id:number){print.value=await get(path+'/'+id)}
+async function show(row:any){if(await ensureLocales([row.lang]))print.value=row}
+async function view(id:number){await show(await get(path+'/'+id))}
 </script>
 <template><div class="page"><div class="page-card">
   <Print v-if="print" :row="print" @close="print=null;load()"/>

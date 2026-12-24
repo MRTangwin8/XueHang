@@ -1,4 +1,4 @@
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
 # XueHang · Plataforma de gestión educativa
 
@@ -12,7 +12,7 @@ Guías en chino: [Funciones](docs/功能介绍.md) · [Guía de uso](docs/使用
 
 ## Funciones destacadas
 
-Estas tres funciones están desactivadas de forma predeterminada. Actívelas por separado en «Reglas de negocio»: **Activar la gestión por períodos** · **Activar gestión de residencia** · **Activar boletín**
+Las siguientes funciones están desactivadas de forma predeterminada. Actívelas por separado en «Reglas de negocio»: **Activar la gestión por períodos** · **Activar gestión de residencia** · **Controlar horas de trabajo a tiempo parcial** · **Activar facturas y recibos** · **Activar boletín**. Las notificaciones de LINE se activan en «Ajustes de notificaciones de LINE».
 
 - **Plantillas sectoriales** — Elija al instalar entre preparación de exámenes en Japón, apoyo escolar en China, idiomas o una plantilla general simplificada. Puede volver a importarlas en cualquier momento.
 - **Gestión de notas** — Cree exámenes mensuales, simulacros, parciales y finales con plantillas por materia. Pegue notas desde Excel y obtenga la nota global por suma, promedio o entrada manual. Consulte puestos, medias, tasas de aprobados, distribución y evolución individual. Exporte a Excel y publique en el portal.
@@ -42,6 +42,10 @@ Estas tres funciones están desactivadas de forma predeterminada. Actívelas por
 - **Acceso a centros de Japón** — Organice las preferencias por centro y convocatoria, compruebe documentos y fechas y registre comentarios sobre pruebas y entrevistas. Distinga entre personas admitidas y plazas ofrecidas. Cada estudiante solo puede consultar su propio progreso.
 - **Importación masiva** — Importe desde Excel contactos, fichas básicas del alumnado y borradores de notas del período.
 - **Gestión de residencia en escuelas de japonés** — En «Lista de residencias», consulte la situación migratoria, la fecha de vencimiento y el permiso para realizar actividades adicionales. Reciba avisos escalonados, calcule la asistencia por unidades lectivas, intervenga ante tasas bajas persistentes y exporte tres informes Excel en japonés y chino.
+- **Facturas y recibos** — Emita facturas en lote por pedido, cuota o clase y un recibo por cada pago. Imprima en japonés, chino o inglés y configure el destinatario, el sello, los datos bancarios y la forma de mostrar el impuesto. Los estudiantes reciben recordatorios automáticos antes del vencimiento de cada cuota y de nuevo si se retrasan en el pago.
+- **Horas de trabajo a tiempo parcial** — Los estudiantes registran sus turnos. El profesorado recibe un aviso si la suma de todos los empleos supera las 28 horas en cualquier período de 7 días consecutivos o las 8 horas diarias durante las vacaciones largas, o si el estudiante carece de un permiso de trabajo válido.
+- **Notificaciones de LINE** — Al vincular su cuenta de LINE, el personal y los estudiantes reciben también por LINE las notificaciones internas. Para las notas, la matrícula y otros temas sensibles, solo se muestran la categoría y el enlace de acceso.
+- **Control de horas lectivas** — Consulte las unidades lectivas de cada clase por curso académico, semana o mes. Detecte a tiempo si faltan clases en el horario tomando como referencia los requisitos de los centros acreditados de enseñanza de japonés: 760 unidades lectivas y 35 semanas lectivas al año.
 - **Boletín para tutores** — Registre hasta tres tutores por estudiante y envíeles enlaces temporales de solo lectura por correo, sin crear cuentas. El boletín mensual y la página respetan la privacidad del estudiante. El centro decide si los menores pueden desactivar el acceso.
 
 ## Capturas de pantalla
@@ -131,6 +135,9 @@ Estas tres funciones están desactivadas de forma predeterminada. Actívelas por
 | Admisiones en Japón | Centros, convocatorias, preferencias, documentos, calendario, exámenes, entrevistas, personas admitidas y ofertas; consulta sin edición para estudiantes |
 | Importación masiva | Contactos, fichas básicas del alumnado y borradores de notas del período desde Excel |
 | Gestión de residencia (desactivada por defecto) | Historial, vencimientos, asistencia por unidad, clases sin lista aparte, orientación y tres informes Excel en chino y japonés |
+| Facturas y recibos (desactivados por defecto) | Facturación en lote, recibos, reemisión y anulación, registro de documentos, impresión en japonés, chino o inglés, avisos de vencimiento de cuotas y consulta en el portal del estudiante |
+| Horas de trabajo a tiempo parcial y horas lectivas | Registro de turnos, avisos al superar las 28 horas o el límite diario en vacaciones largas, declaración mensual, exportación a Excel y control de unidades lectivas por clase |
+| Notificaciones de LINE (desactivadas por defecto) | Vinculación de la cuenta personal de LINE, envío por categoría, seguimiento del consumo, el límite y los errores, envío de prueba |
 | Boletín para tutores (desactivado por defecto) | Contactos, enlaces temporales de solo lectura por correo, boletín mensual, privacidad y reglas para menores |
 | Recursos humanos | Revisión de pagos, resumen individual, exportación a Excel y alcance de revisión |
 | Configuración | Nombre, logo, acceso, colores, reglas, listas, plantillas, exámenes, notas, fichas, correo, identificadores, cargos, sedes, materias y registro |

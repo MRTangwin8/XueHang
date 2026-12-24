@@ -3,13 +3,15 @@ import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { pageArgs, pageQuery, paged, parse } from '../../lib/http'
-import { perm } from '../../plugins/auth'
+import { maskIp } from '../../lib/ipmatch'
+import { perm, staff } from '../../plugins/auth'
 
 const P = perm('system.log')
 
 export default async function logRoutes(app: FastifyInstance) {
   /** 操作日志：?userId&entity&action&from&to&q（q 匹配对象 ID / 详情） */
   app.get('/logs', { preHandler: P }, async (req) => {
+    const hideIp = staff(req).readOnly
     const q = parse(
       pageQuery.extend({
         userId: z.coerce.number().int().optional(),
@@ -26,7 +28,9 @@ export default async function logRoutes(app: FastifyInstance) {
     if (q.entity) where.entity = q.entity
     if (q.action) where.action = q.action
     if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: q.from } : {}), ...(q.to ? { lt: q.to } : {}) }
-    if (q.q) where.OR = [{ entityId: q.q }, { detail: { contains: q.q } }, { ip: { contains: q.q } }]
+    if (q.q) where.OR = [{ entityId: q.q }, hideIp ? { detail: { contains: q.q }, entity: { not: 'Rules' } } : { detail: { contains: q.q } },
+      // 只读账号看不到完整 IP，也不能靠搜索试出来
+      ...(hideIp ? [] : [{ ip: { contains: q.q } }])]
     const [items, total] = await Promise.all([
       prisma.operationLog.findMany({
         where,
@@ -36,7 +40,7 @@ export default async function logRoutes(app: FastifyInstance) {
       }),
       prisma.operationLog.count({ where }),
     ])
-    return paged(items, total, q)
+    return paged(hideIp ? items.map((l) => ({ ...l, ip: maskIp(l.ip), detail: l.detail?.replace(/("studentCheckInIps":")[^"]+/, '$1**') ?? null })) : items, total, q)
   })
 
   /** 筛选下拉用：已出现过的对象类型与动作 */

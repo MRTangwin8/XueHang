@@ -90,6 +90,7 @@ export default {
     "profile": "Mon profil",
     "logout": "Déconnexion",
     "language": "Langue",
+    "languageLoadFailed": "Le fichier de langue n’a pas pu être chargé. Actualisez la page et réessayez.",
     "weakPassword": (
       "Votre mot de passe est trop simple (8 caractères minimum, avec lettres et chiffres). Veuillez le modifier " +
       "rapidement pour protéger votre compte."

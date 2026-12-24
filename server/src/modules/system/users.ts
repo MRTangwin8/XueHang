@@ -7,6 +7,7 @@ import { pageArgs, pageQuery, paged, parse, zIdParam, zOptStr } from '../../lib/
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { hasPerm, invalidatePrincipal, perm, staff, campusLimit, type StaffPrincipal } from '../../plugins/auth'
 import { audit } from '../../lib/audit'
+import { maskIp } from '../../lib/ipmatch'
 import { effectiveSuperAdmins } from './roles'
 
 const P = perm('system.user')
@@ -56,10 +57,11 @@ const userInclude = {
 
 type UserRow = Prisma.UserGetPayload<{ include: typeof userInclude }>
 
-function view(u: UserRow) {
+function view(u: UserRow, me: StaffPrincipal) {
   const { passwordHash: _ph, roles, subjects, manageCampuses, ...rest } = u
   return {
     ...rest,
+    lastLoginIp: me.readOnly ? maskIp(rest.lastLoginIp) : rest.lastLoginIp,
     manageCampuses: manageCampuses.map((c) => c.campus),
     manageCampusIds: manageCampuses.map((c) => c.campusId),
     roles: roles.map((r) => r.role),
@@ -147,14 +149,14 @@ export default async function userRoutes(app: FastifyInstance) {
       }),
       prisma.user.count({ where }),
     ])
-    return paged(items.map(view), total, q)
+    return paged(items.map((u) => view(u, staff(req))), total, q)
   })
 
   app.get('/users/:id', { preHandler: P }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     const u = await prisma.user.findUnique({ where: { id }, include: userInclude })
     if (!u) throw notFound('工号不存在')
-    return view(u)
+    return view(u, staff(req))
   })
 
   app.post('/users', { preHandler: P }, async (req) => {
@@ -179,7 +181,7 @@ export default async function userRoutes(app: FastifyInstance) {
       include: userInclude,
     })
     await audit(req, 'create', 'User', u.id, { staffNo: u.staffNo, name: u.name, identity: u.identity, roleIds, subjectIds })
-    return view(u)
+    return view(u, staff(req))
   })
 
   app.put('/users/:id', { preHandler: P }, async (req) => {
@@ -224,7 +226,7 @@ export default async function userRoutes(app: FastifyInstance) {
     })
     invalidatePrincipal('staff', id)
     await audit(req, 'update', 'User', id, { ...data, roleIds: newRoleIds, subjectIds, manageCampusIds: manage, bankAccount: data.bankAccount ? '***' : null })
-    return view(u)
+    return view(u, staff(req))
   })
 
   app.post('/users/:id/reset-password', { preHandler: P }, async (req) => {

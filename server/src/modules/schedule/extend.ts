@@ -23,6 +23,8 @@ export interface ExtendResult {
 }
 
 interface Pattern {
+  /** 最近出现的次数 */
+  count: number
   interval: number
   skipHolidays: boolean
   seriesId: number | null
@@ -35,6 +37,8 @@ interface Pattern {
   title: string
   /** 该规律最近一次上课的日期（校区时区） */
   lastDate: string
+  /** 重复课已经排到哪天：这天及以前的不再补（最后一节可能单独改到了别的日子，或已删除） */
+  doneUntil: string
 }
 
 export async function extendWeeklyClasses(weeks: number, log: (msg: string) => void = () => undefined): Promise<ExtendResult> {
@@ -60,7 +64,7 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
     const recent = await prisma.session.findMany({
       where: { ...regular, startAt: { gte: new Date(latest.startAt.getTime() - 55 * 86_400_000), lte: latest.startAt } },
       orderBy: { startAt: 'asc' },
-      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true, seriesId: true, series: { select: { interval: true, skipHolidays: true } } },
+      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true, seriesId: true, series: { select: { interval: true, skipHolidays: true, endDate: true } } },
     })
     const patterns = new Map<string, Pattern>()
     for (const s of recent) {
@@ -72,8 +76,17 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
       if (!s.seriesId && patterns.get(key)?.seriesId) continue // 同一时段的补课不改变原来的间隔
       patterns.set(key, {
         interval: s.series?.interval ?? 1, skipHolidays: s.series?.skipHolidays ?? true, seriesId: s.seriesId, weekday: a.weekday, startTime: a.time, endTime: b.time, roomId: s.roomId, teacherId: s.teacherId,
-        hours: s.hours, title: s.title || g.name, lastDate: a.date,
+        hours: s.hours, title: s.title || g.name, lastDate: a.date, doneUntil: s.series?.endDate ?? '',
+        count: (patterns.get(key)?.count ?? 0) + 1,
       })
+    }
+    // 从某一周起换了教室或老师：旧规律该上的那次已经被新规律取代，只按一条续排。
+    // 手动排的课只改了一次时当作临时代课 / 换教室，仍按原来的续排；隔周交替上课的两条规律互不取代。
+    for (const [oldKey, old] of patterns) for (const [newKey, now] of patterns) {
+      if (!patterns.has(oldKey)) break
+      if (old.weekday !== now.weekday || old.startTime !== now.startTime || old.endTime !== now.endTime) continue
+      if (dayjs.utc(old.lastDate).add(7 * old.interval, 'day').format('YYYY-MM-DD') > now.lastDate) continue
+      patterns.delete(now.seriesId || now.count > 1 ? oldKey : newKey)
     }
     if (!patterns.size) continue
 
@@ -85,7 +98,7 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
       while (d.format('YYYY-MM-DD') < today) d = d.add(7 * p.interval, 'day')
       for (; !d.isAfter(horizon); d = d.add(7 * p.interval, 'day')) {
         const date = d.format('YYYY-MM-DD')
-        if (p.skipHolidays && off.has(date)) continue
+        if (date <= p.doneUntil || (p.skipHolidays && off.has(date))) continue
         planned.push({ pattern: p, startAt: zoned(date, p.startTime, tz), endAt: zoned(date, p.endTime, tz) })
       }
     }

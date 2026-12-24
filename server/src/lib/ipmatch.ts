@@ -4,6 +4,16 @@
  */
 import { isIP } from 'node:net'
 
+/** 给只读（演示）账号看的 IP：只留第一位和最后一位，如 203.0.113.45 → 2.**.**.5 */
+export function maskIp(ip: string): string
+export function maskIp(ip: string | null): string | null
+export function maskIp(ip: string | null) {
+  if (!ip) return ip
+  const v4 = ip.replace(/^::ffff:(?=\d+\.)/i, '')
+  const dot = v4.includes('.') ? '.' : ':'
+  return [v4[0], '**', '**', v4.at(-1)].join(dot)
+}
+
 function toBig(ip: string): { v: 4 | 6; n: bigint } | null {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
   if (mapped) ip = mapped[1]

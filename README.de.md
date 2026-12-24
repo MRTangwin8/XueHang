@@ -1,4 +1,4 @@
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
 # XueHang · Plattform für die Unterrichtsverwaltung
 
@@ -12,7 +12,7 @@ Anleitungen auf Chinesisch: [Funktionen](docs/功能介绍.md) · [Bedienung](do
 
 ## Schwerpunkte
 
-Diese drei Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter „Geschäftsregeln“ einzeln einschalten: **Semesterbetrieb aktivieren** · **Aufenthaltsverwaltung aktivieren** · **Elternberichte aktivieren**
+Die folgenden Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter „Geschäftsregeln“ einzeln einschalten: **Semesterbetrieb aktivieren** · **Aufenthaltsverwaltung aktivieren** · **Nebenjobzeiten erfassen** · **Rechnungen und Quittungen aktivieren** · **Elternberichte aktivieren**. LINE-Benachrichtigungen schalten Sie unter „Einstellungen für LINE-Benachrichtigungen“ ein.
 
 - **Branchenvorlagen** — Wählen Sie bei der Installation Prüfungsvorbereitung in Japan, Nachhilfe in China, Sprachschule oder die schlanke allgemeine Vorlage. Ein erneuter Import ist jederzeit möglich.
 - **Notenverwaltung** — Erstellen Sie Monats-, Probe-, Zwischen- und Abschlussprüfungen mit Fachvorlagen. Fügen Sie Punkte aus Excel ein und bilden Sie Summe oder Mittelwert oder geben Sie das Ergebnis selbst ein. Rang, Durchschnitt, Bestehensquote, Verteilung und individuelle Entwicklung sind einsehbar. Ergebnisse lassen sich nach Excel exportieren und veröffentlichen.
@@ -42,6 +42,10 @@ Diese drei Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter �
 - **Bewerbungen in Japan** — Ordnen Sie Studienwünsche nach Einrichtung und Bewerbungsrunde, prüfen Sie Unterlagen und Fristen und erfassen Sie Rückmeldungen zu Prüfungen und Gesprächen. Zugelassene Personen und Zusagen werden getrennt gezählt. Lernende können nur ihren eigenen Stand einsehen.
 - **Massenimport** — Kontakte, Stammdaten der Lernenden und vorläufige Semesternoten aus Excel importieren.
 - **Aufenthaltsverwaltung für japanische Sprachschulen** — Die „Aufenthaltsübersicht“ zeigt Aufenthaltsstatus, Ablaufdatum und Erlaubnis für zusätzliche Tätigkeiten. Das System erinnert stufenweise an Fristen, berechnet Anwesenheitsquoten nach Unterrichtseinheiten und erstellt bei anhaltend niedrigen Quoten Beratungsaufgaben. Drei Excel-Berichte stehen auf Japanisch und Chinesisch bereit.
+- **Rechnungen und Quittungen** — Stellen Sie Rechnungen gesammelt nach Bestellung, Rate oder Klasse aus und erstellen Sie für jede Zahlung eine Quittung. Sie können auf Japanisch, Chinesisch oder Englisch drucken und Empfänger, Stempel, Bankverbindung und Steueranzeige anpassen. Lernende erhalten vor Fälligkeit jeder Rate automatisch eine Erinnerung und bei Zahlungsverzug eine weitere.
+- **Nebenjobzeiten** — Lernende tragen ihre Schichten ein. Die Arbeitszeiten aller Nebenjobs werden zusammengerechnet. Lehrkräfte erhalten eine Warnung, wenn die Summe in einem beliebigen Zeitraum von 7 aufeinanderfolgenden Tagen 28 Stunden oder in längeren Ferien 8 Stunden pro Tag überschreitet. Das gilt auch, wenn keine gültige Arbeitserlaubnis vorliegt.
+- **LINE-Benachrichtigungen** — Nach der Verknüpfung ihres LINE-Kontos erhalten Beschäftigte und Lernende interne Benachrichtigungen auch über LINE. Bei Noten, Schulgebühren und anderen vertraulichen Themen zeigt LINE nur die Kategorie und den Anmeldelink an.
+- **Unterrichtsumfang prüfen** — Prüfen Sie die Unterrichtseinheiten jeder Klasse nach Schuljahr, Woche oder Monat. Der Abgleich mit den Vorgaben für anerkannte japanische Sprachschulen (760 Unterrichtseinheiten und 35 Unterrichtswochen pro Jahr) zeigt frühzeitig, wo im Stundenplan noch Unterricht fehlt.
 - **Elternbericht** — Hinterlegen Sie bis zu drei Erziehungsberechtigte pro Person. Befristete Leselinks kommen per E-Mail, ein Konto ist nicht nötig. Monatsbericht und Ansicht berücksichtigen die Freigaben der Lernenden. Die Schule entscheidet, ob Minderjährige widersprechen können.
 
 ## Bildschirmansichten
@@ -131,6 +135,9 @@ Diese drei Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter �
 | Bewerbungen in Japan | Einrichtungen, Runden, Prioritäten, Unterlagen, Kalender, Prüfungen, Gespräche, zugelassene Personen und Zusagen; nur Lesezugriff für Lernende |
 | Massenimport | Kontakte, Stammdaten der Lernenden und vorläufige Semesternoten aus Excel |
 | Aufenthaltsverwaltung (standardmäßig deaktiviert) | Verlauf, Fristen, Anwesenheit je Einheit, fehlende Erfassungen separat, Beratungsaufgaben und drei chinesisch-japanische Excel-Berichte |
+| Rechnungen und Quittungen (standardmäßig deaktiviert) | Rechnungen gesammelt ausstellen, Quittungen ausgeben, Belege neu ausstellen oder für ungültig erklären, Belegregister, Druck auf Japanisch, Chinesisch oder Englisch, Erinnerungen an fällige Raten und Einsicht im Studierendenportal |
+| Nebenjobzeiten und Unterrichtsumfang | Schichterfassung, Warnungen bei Überschreitung der 28-Stunden-Grenze oder des Tageslimits in längeren Ferien, Monatsmeldung, Excel-Export und Prüfung der Unterrichtseinheiten je Klasse |
+| LINE-Benachrichtigungen (standardmäßig deaktiviert) | Verknüpfung des persönlichen LINE-Kontos, Versand nach Kategorie, Monatsverbrauch, Limit und Fehlerstatus, Testversand |
 | Elternberichte (standardmäßig deaktiviert) | Kontakte, befristete Leselinks per E-Mail, Monatsberichte, Datenschutz und Freigaben für Minderjährige |
 | Personal | Vergütungsprüfung, Einzelübersichten, Excel-Export und Prüfbereiche |
 | Einstellungen | Name, Logo, Anmeldetexte, Farben, Regeln, Listen, Vorlagen, Prüfungen, Noten, Profile, E-Mail, Personalnummern, Rollen, Standorte, Fächer und Protokoll |

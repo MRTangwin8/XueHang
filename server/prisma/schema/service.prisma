@@ -26,6 +26,7 @@ model InterviewSlot {
 
   @@index([startAt])
   @@index([hostId])
+  @@index([studentId])
 }
 
 /// 面谈 / 面试记录（结构化）
@@ -106,6 +107,7 @@ model PrintRequest {
   deletedAt   DateTime?
 
   @@index([status])
+  @@index([studentId])
 }
 
 model Notice {
@@ -182,6 +184,7 @@ model WageClaim {
 
   @@index([userId, workDate])
   @@index([status])
+  @@index([sessionId])
 }
 
 /// 薪资审核范围：按审核人单独配置。未配置时按其角色的数据范围（ALL=全部，其他=本校区）

@@ -121,6 +121,7 @@ model CourseRegistration {
   @@unique([sectionId, studentId])
   @@index([termId, studentId])
   @@index([sectionId, status])
+  @@index([studentId])
 }
 
 /// 选课操作记录（申请、确认、取消、候补递补、抽签、教务登记）
@@ -174,6 +175,7 @@ model CourseGrade {
   @@unique([studentId, sectionId])
   @@index([studentId, status])
   @@index([courseId])
+  @@index([sectionId])
 }
 
 /// 成绩修改记录（确认后改分必须写理由）

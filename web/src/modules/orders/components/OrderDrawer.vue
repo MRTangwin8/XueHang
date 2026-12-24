@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import OrderForm from './OrderForm.vue'
+import IssueDialog from '../../billing/IssueDialog.vue'
+import { useBilling } from '../../billing/useBilling'
 import { useI18n } from 'vue-i18n'
 /** 订单详情抽屉：明细 / 缴费记录 / 登记缴费 / 退费 / 调整 / 作废。<OrderDrawer v-model="show" :order-id="id" @changed="reload" /> */
 import { computed, reactive, ref, watch } from 'vue'
@@ -23,6 +25,7 @@ const dict = useDict()
 const isMobile = useIsMobile()
 const dlgWidth = useDialogWidth('480px')
 const o = ref<OrderDetail | null>(null)
+const { dialog, docs, canIssue, canInvoice, stale, unpaid, existing, receipt, print } = useBilling(o, visible)
 const loading = ref(false)
 
 async function load() {
@@ -155,6 +158,7 @@ async function deletePayment(pid: number) {
     <div v-loading="loading" class="dr-body">
       <template v-if="o">
         <div class="actions">
+          <el-button v-if="canInvoice" @click="dialog?.open(o.id)">{{ t('billing.issue') }}</el-button>
           <el-button v-if="o.access.canPay" type="primary" icon="Wallet" @click="openPay">{{ t('orders.messages.recordPayment') }}</el-button>
           <el-button v-if="o.access.canRefund" icon="RefreshLeft" @click="openRefund">{{ t('orders.messages.refund') }}</el-button>
           <el-button v-if="o.access.canEditItems" icon="Edit" @click="openEdit(true)">{{ t('orders.f.edit') }}</el-button>
@@ -162,6 +166,7 @@ async function deletePayment(pid: number) {
           <el-button v-if="o.access.canEdit && !o.access.canEditItems" icon="Edit" @click="openEdit()">{{ t('orders.messages.adjustDiscountNotes') }}</el-button>
           <el-button v-if="o.access.canCancel" type="danger" plain icon="CircleClose" :loading="busy" @click="run(cancelOrder)">{{ t('orders.messages.void') }}</el-button>
         </div>
+        <div v-if="docs.length" class="actions"><el-button v-for="d in docs" :key="d.id" link type="primary" @click="print(d.id)">{{ d.serial }} · {{ t('billing.state.'+d.state) }}</el-button></div>
         <div class="money-grid">
           <div><span>{{ t('orders.messages.amountDue') }}</span><b>{{ money(o.payableAmount, cur) }}</b></div>
           <div><span>{{ t('orders.messages.paid') }}</span><b class="text-success">{{ money(o.paidAmount, cur) }}</b></div>
@@ -197,7 +202,10 @@ async function deletePayment(pid: number) {
           </div><b>{{ money(i.amount,cur) }}</b>
         </div>
         <h3 v-if="o.installments.length" class="page-title sec">{{ t('orders.f.schedule') }}</h3>
-        <div v-for="r in o.installments" :key="r.dueDate" class="detail-line">{{ r.dueDate }}<b>{{ money(r.amount,cur) }}</b></div>
+        <div v-if="canInvoice && stale" class="text-danger">{{ t('billing.stale') }}</div>
+        <div v-for="r in o.installments" :key="r.dueDate" class="detail-line">{{ r.dueDate }}<b>{{ money(r.amount,cur) }}</b>
+          <el-button v-if="canInvoice && !stale && unpaid(r.dueDate)" link type="primary" @click="dialog?.open(o.id,r.dueDate)">{{ t('billing.issue') }}</el-button>
+        </div>
         <template v-if="legacy.length">
           <h3 class="page-title sec">{{ t('orders.messages.vipHourPackages') }}</h3>
           <el-table :data="legacy" size="small">
@@ -231,6 +239,7 @@ async function deletePayment(pid: number) {
           <el-table-column :label="t('orders.messages.handledBy')" width="80"><template #default="{ row }: any">{{ row.payee?.name }}</template></el-table-column>
           <el-table-column label="" width="90">
             <template #default="{ row }: any">
+              <el-button v-if="canIssue || existing(row.id)" link type="primary" @click="receipt(row.id)">{{ t('billing.print.RECEIPT') }}</el-button>
               <el-link v-if="row.receiptUrl" :href="row.receiptUrl" target="_blank" type="primary" :underline="false">
                 {{ t('orders.messages.receipt') }}
               </el-link>
@@ -265,6 +274,7 @@ async function deletePayment(pid: number) {
         <div class="muted foot">{{ t('orders.messages.created', { p1: fmtDateTime(o.createdAt) }) }}</div>
       </template>
     </div>
+    <IssueDialog ref="dialog" @changed="changed" />
     <!-- 登记缴费 -->
     <el-dialog v-model="payDlg" :title="t('orders.messages.recordPayment')" :width="dlgWidth" append-to-body>
       <el-form label-width="80px" :label-position="isMobile ? 'top' : 'right'">

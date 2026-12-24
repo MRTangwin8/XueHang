@@ -36,6 +36,7 @@ model PackageItem {
 }
 
 model Order {
+  billingDocuments BillingDocument[]
   installments OrderInstallment[]
   quote Quote?
   id             Int            @id @default(autoincrement())
@@ -72,6 +73,8 @@ model Order {
   vipPackages VipPackage[]
 
   @@index([studentId])
+  @@index([campusId])
+  @@index([salesId])
 }
 
 model OrderItem {
@@ -100,6 +103,7 @@ model OrderItem {
   vipPackage   VipPackage? @relation(fields: [vipPackageId], references: [id])
 
   @@index([vipPackageId])
+  @@index([orderId])
 }
 
 /// 客户报价：转学员前谈好的收费方案，不计入应收和业绩；成交后转成订单
@@ -162,4 +166,6 @@ model Refund {
   operatorId Int?
   operator   User?    @relation("RefundOperator", fields: [operatorId], references: [id])
   createdAt  DateTime @default(now())
+
+  @@index([orderId])
 }

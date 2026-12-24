@@ -15,7 +15,7 @@ async function read() {
   try {
     const res = await fetch('/api/guardian-view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
     if (!res.ok) { failed.value = true; return }
-    data.value = await res.json(); setLocale(data.value.language)
+    const view = await res.json(); await setLocale(view.language); data.value = view
   } catch { failed.value = true }
 }
 const pct = (n: number | null) => n == null ? '—' : n.toFixed(1) + '%'

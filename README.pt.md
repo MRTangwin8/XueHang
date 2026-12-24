@@ -1,4 +1,4 @@
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
 # XueHang · Plataforma de gestão educacional
 
@@ -12,7 +12,7 @@ Guias em chinês: [Recursos](docs/功能介绍.md) · [Guia de uso](docs/使用�
 
 ## Destaques
 
-Estes três recursos vêm desativados. Ative cada um separadamente em “Regras de negócio”: **Ativar gestão por período letivo** · **Ativar gestão de residência** · **Ativar boletim**
+Os recursos a seguir vêm desativados por padrão. Ative cada um separadamente em “Regras de negócio”: **Ativar gestão por período letivo** · **Ativar gestão de residência** · **Controlar horas de trabalho parcial** · **Ativar faturas e recibos** · **Ativar boletim**. Para ativar as notificações do LINE, acesse “Configurar notificações do LINE”.
 
 - **Modelos por segmento** — Na instalação, escolha entre preparatório no Japão, reforço escolar na China, escola de idiomas e modelo geral simplificado. É possível importar o modelo novamente a qualquer momento.
 - **Gestão de notas** — Crie avaliações mensais, simulados, provas intermediárias e finais com modelos por disciplina. Cole notas do Excel e calcule o resultado por soma, média ou entrada manual. Confira classificação, médias, aprovação, distribuição e evolução individual. Exporte para Excel e publique no portal.
@@ -42,6 +42,10 @@ Estes três recursos vêm desativados. Ative cada um separadamente em “Regras 
 - **Ingresso em instituições japonesas** — Organize as opções por instituição e processo seletivo, confira documentos e prazos e registre comentários sobre provas e entrevistas. Conte separadamente os candidatos aprovados e as aprovações. Cada aluno pode apenas consultar o próprio andamento.
 - **Importação em lote** — Importe do Excel contatos, dados básicos dos alunos e rascunhos de notas do período.
 - **Gestão de residência em escolas de japonês** — Na “Lista de residências”, confira a situação migratória, a validade da autorização de residência e a permissão para atividades adicionais. Receba lembretes em etapas, calcule a frequência por hora-aula, acompanhe casos de baixa frequência persistente e exporte três planilhas Excel em japonês e chinês.
+- **Faturas e recibos** — Emita faturas em lote por pedido, parcela ou turma e um recibo para cada pagamento. Imprima em japonês, chinês ou inglês e configure o destinatário, o carimbo, os dados bancários e a exibição do imposto. Os alunos recebem lembretes automáticos antes do vencimento de cada parcela e novamente em caso de atraso.
+- **Horas de trabalho parcial** — Os alunos registram os turnos de todos os empregos. Os professores recebem um alerta se a soma das horas ultrapassar 28 horas em qualquer período de 7 dias consecutivos ou 8 horas por dia nas férias prolongadas, ou se o aluno não tiver autorização válida para trabalhar.
+- **Notificações do LINE** — Ao vincular a conta do LINE, funcionários e alunos passam a receber as notificações internas também pelo LINE. No caso de notas, mensalidades e outros assuntos sensíveis, a mensagem mostra apenas a categoria e o link de acesso.
+- **Conferência da carga horária** — Consulte o total de horas-aula de cada turma por ano letivo, semana ou mês. Para identificar com antecedência se faltam aulas na grade, compare os totais com os requisitos das escolas credenciadas de língua japonesa: 760 horas-aula e 35 semanas letivas por ano.
 - **Boletim para responsáveis** — Cadastre até três responsáveis por aluno. Envie por e-mail links temporários de leitura, sem criar contas. O boletim mensal e a página respeitam as configurações de privacidade. A escola decide se menores podem desativar o compartilhamento.
 
 ## Telas
@@ -131,6 +135,9 @@ Estes três recursos vêm desativados. Ative cada um separadamente em “Regras 
 | Ingresso no Japão | Instituições, processos seletivos, preferências, documentos, calendário, provas, entrevistas, aprovados e aprovações; alunos só consultam |
 | Importação em lote | Contatos, dados básicos dos alunos e rascunhos de notas do período via Excel |
 | Gestão de residência (desativada por padrão) | Histórico, vencimentos, frequência por unidade, aulas sem chamada à parte, orientações e três relatórios Excel em chinês e japonês |
+| Faturas e recibos (desativados por padrão) | Emissão de faturas em lote, recibos, reemissão e invalidação, registro de documentos, impressão em japonês, chinês ou inglês, lembretes de vencimento das parcelas e consulta no portal do aluno |
+| Horas de trabalho parcial e carga horária | Registro de turnos, alertas ao ultrapassar 28 horas ou o limite diário nas férias prolongadas, declaração mensal, exportação para Excel e conferência das horas-aula por turma |
+| Notificações do LINE (desativadas por padrão) | Vinculação da conta pessoal do LINE, envio por categoria, acompanhamento do uso mensal, do limite e dos erros, envio de teste |
 | Boletim para responsáveis (desativado por padrão) | Contatos, links temporários de leitura por e-mail, boletim mensal, privacidade e regras para menores |
 | Recursos humanos | Revisão de remunerações, resumos individuais, exportação para Excel e escopo de aprovação |
 | Configurações | Nome, logo, tela de acesso, cores, regras, listas, modelos, exames, notas, cadastros, e-mail, identificadores, cargos, unidades, disciplinas e registros |

@@ -1,4 +1,4 @@
-[简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt.md) · [Deutsch](README.de.md)
 
 # XueHang · Plateforme de gestion pédagogique
 
@@ -12,7 +12,7 @@ Guides en chinois : [Fonctionnalités](docs/功能介绍.md) · [Utilisation](do
 
 ## Points forts
 
-Ces trois fonctions sont désactivées par défaut. Activez-les séparément dans « Règles métier » : **Activer la scolarité par période** · **Activer le suivi des séjours** · **Activer le bulletin**
+Les fonctions suivantes sont désactivées par défaut. Activez-les séparément dans « Règles métier » : **Activer la scolarité par période** · **Activer le suivi des séjours** · **Suivre les heures de travail à temps partiel** · **Activer les factures et reçus** · **Activer le bulletin**. Les notifications LINE s’activent dans « Paramètres des notifications LINE ».
 
 - **Modèles sectoriels** — Choisissez à l’installation l’un des quatre modèles (préparation aux examens au Japon, soutien scolaire en Chine, langues ou version générale allégée). Vous pouvez le réimporter à tout moment.
 - **Gestion des notes** — Créez des examens mensuels, blancs, de mi-parcours ou de fin de période à partir de modèles par matière. Collez les notes depuis Excel, calculez le résultat par somme ou moyenne ou saisissez-le, puis consultez rangs, moyennes, taux de réussite et distribution. Exportez vers Excel, publiez les résultats et suivez les courbes individuelles.
@@ -42,6 +42,10 @@ Ces trois fonctions sont désactivées par défaut. Activez-les séparément dan
 - **Candidatures au Japon** — Classez les vœux par établissement et session, vérifiez pièces et échéances et consignez les retours des épreuves et entretiens. Distinguez le nombre de candidats admis du nombre d’admissions. Chaque élève peut uniquement consulter son propre suivi.
 - **Import en masse** — Importez depuis Excel les prospects, les fiches de base des élèves et les notes provisoires de période.
 - **Suivi des séjours dans les écoles de japonais** — Dans « Liste des séjours », vérifiez le statut de séjour, sa date d’expiration et l’autorisation d’exercer une activité hors statut. Recevez des rappels successifs, calculez l’assiduité en unités de cours, suivez les baisses durables et exportez trois tableaux Excel en japonais et chinois.
+- **Factures et reçus** — Émettez les factures en série par commande, échéance ou classe et délivrez un reçu pour chaque paiement. Imprimez en japonais, en chinois ou en anglais et personnalisez le destinataire, le sceau, les coordonnées bancaires et l’affichage des taxes. Les élèves reçoivent un rappel automatique avant chaque échéance et une relance en cas de retard.
+- **Heures de travail à temps partiel** — Les élèves déclarent leurs services. Les enseignants sont avertis si le cumul de tous les emplois dépasse 28 h sur 7 jours glissants ou 8 h par jour pendant les grandes vacances, ou si l’élève n’a pas d’autorisation de travail valide.
+- **Notifications LINE** — Une fois leur compte LINE associé, les membres du personnel et les élèves reçoivent aussi les notifications internes sur LINE. Pour les notes, les frais de scolarité et les autres sujets sensibles, seuls la catégorie et le lien de connexion s’affichent.
+- **Suivi du volume horaire** — Consultez les unités de cours de chaque classe par année scolaire, semaine ou mois. Repérez les manques dès la préparation des emplois du temps en vous référant aux seuils fixés pour les écoles de japonais agréées : 760 unités de cours et 35 semaines de cours par an.
 - **Bulletin aux responsables** — Enregistrez jusqu’à trois responsables par élève. Envoyez par courriel des liens temporaires en lecture seule, sans compte. Le bulletin mensuel et la page respectent les choix de confidentialité. L’école peut autoriser les mineurs à refuser le partage.
 
 ## Captures d’écran
@@ -131,6 +135,9 @@ Ces trois fonctions sont désactivées par défaut. Activez-les séparément dan
 | Candidatures au Japon | Établissements, sessions, vœux, pièces, calendrier, épreuves, entretiens, candidats admis et offres ; lecture seule pour les élèves |
 | Import en masse | Prospects, fiches de base des élèves et notes provisoires de période depuis Excel |
 | Suivi des séjours (désactivé par défaut) | Historique, échéances, assiduité par unité, appels manquants à part, entretiens de suivi et trois exports Excel chinois-japonais |
+| Factures et reçus (désactivés par défaut) | Facturation en série, reçus, réémission et invalidation, registre des pièces, impression en japonais, chinois ou anglais, rappels d’échéance et consultation sur le portail élève |
+| Heures de travail à temps partiel et volume horaire | Saisie des services, alertes de dépassement du plafond de 28 h et du plafond journalier des grandes vacances, déclaration mensuelle, export Excel et contrôle des unités de cours par classe |
+| Notifications LINE (désactivées par défaut) | Association du compte LINE personnel, envoi par catégorie, suivi du quota et des erreurs, envoi de test |
 | Bulletin aux responsables (désactivé par défaut) | Contacts, liens temporaires en lecture seule par courriel, bilan mensuel, confidentialité et règles pour les mineurs |
 | Ressources humaines | Validation des rémunérations, synthèses individuelles, export Excel et périmètre de contrôle |
 | Paramètres | Nom, logo, accueil, couleurs, règles, listes, modèles, examens, notes, dossiers, courriel, matricules, rôles, sites, matières et journal |

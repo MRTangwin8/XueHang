@@ -90,6 +90,7 @@ export default {
     "profile": "Meu perfil",
     "logout": "Sair",
     "language": "Idioma",
+    "languageLoadFailed": "Não foi possível carregar o arquivo de idioma. Atualize a página e tente novamente.",
     "weakPassword": "Sua senha é muito simples (mínimo de 8 caracteres com letras e números). Altere-a em breve para proteger sua conta.",
     "changeNow": "Alterar agora",
     "readOnlyBanner": "Conta de demonstração somente leitura: você pode ver todas as páginas, mas as alterações não são salvas.",

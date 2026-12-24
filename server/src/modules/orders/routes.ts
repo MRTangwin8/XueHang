@@ -207,8 +207,15 @@ export default async function (app: FastifyInstance) {
       prisma.payment.count({ where }),
       prisma.payment.groupBy({ by: ['currency'], where, _sum: { amount: true } }),
     ])
-    return { ...paged(items, total, q), sums: await sumsByCurrency(groups) }
+    const protectedIds = await receiptPayments(items)
+    const today = fmtZoned(new Date(), 'YYYY-MM-DD', DEFAULT_TZ)
+    return { ...paged(items.map(p => ({ ...p, deletable: hasPerm(me,'order.all') && !protectedIds.has(p.id) && fmtZoned(p.createdAt,'YYYY-MM-DD',DEFAULT_TZ) === today })), total, q), sums: await sumsByCurrency(groups) }
   })
+
+  async function receiptPayments(rows: { id: number }[]) {
+    const docs = await prisma.billingDocument.findMany({ where: { paymentId: { in: rows.map(p => p.id) }, kind: 'RECEIPT', voidedAt: null }, select: { paymentId: true } })
+    return new Set(docs.map(d => d.paymentId))
+  }
 
   app.get('/payments/export', { preHandler: perm('order.view', 'order.all') }, async (req, reply) => {
     const me = staff(req)
@@ -273,10 +280,15 @@ export default async function (app: FastifyInstance) {
     if (!p || p.order.deletedAt) throw notFound('缴费记录不存在')
     if (!orderVisible(me, p.order)) throw forbidden('无权操作该订单')
     const today = dayjs().tz(DEFAULT_TZ).format('YYYY-MM-DD')
-    if (fmtZoned(p.createdAt, 'YYYY-MM-DD', DEFAULT_TZ) !== today) throw badRequest('只能删除当天登记的缴费记录')
     await prisma.$transaction(async (tx) => {
+      const lock = await tx.order.updateMany({ where: { id: p.orderId, deletedAt: null, updatedAt: p.order.updatedAt }, data: { updatedAt: new Date(Math.max(Date.now(), +p.order.updatedAt+1)) } })
+      if (!lock.count) throw changed()
+      const current = await tx.payment.findUnique({ where: { id: pid }, include: { order: true } })
+      if (!current || current.orderId !== p.orderId || current.order.deletedAt || !orderVisible(me,current.order)) throw notFound('缴费记录不存在')
+      if (await tx.billingDocument.count({ where: { paymentId: pid, kind: 'RECEIPT', voidedAt: null } })) throw conflict('该缴费已开领收书，请先作废领收书')
+      if (fmtZoned(current.createdAt, 'YYYY-MM-DD', DEFAULT_TZ) !== today) throw badRequest('只能删除当天登记的缴费记录')
       const refunded = (await tx.refund.aggregate({ where: { orderId: p.orderId }, _sum: { amount: true } }))._sum.amount ?? 0
-      if (p.order.paidAmount - p.amount < refunded) throw badRequest('删除后已收金额将少于已退金额，无法删除')
+      if (current.order.paidAmount - current.amount < refunded) throw badRequest('删除后已收金额将少于已退金额，无法删除')
       await tx.payment.delete({ where: { id: pid } })
       await recalcOrder(tx, p.orderId)
     })
@@ -455,11 +467,12 @@ export default async function (app: FastifyInstance) {
     const today = dayjs().tz(DEFAULT_TZ).format('YYYY-MM-DD')
     const active = o.status !== 'CANCELLED'
     const canEdit = active && orderVisible(me,o) && (canAll || hasPerm(me,'order.pay') || hasPerm(me,'student.enroll'))
+    const protectedIds = await receiptPayments(o.payments)
     const users = await prisma.user.findMany({ where: { id: { in: o.items.flatMap(teachers) }, deletedAt: null }, select: userLite.select })
     return {
       ...o,
       items: o.items.map(i => ({ ...i, amount: subtotal(i), teacherIds: teachers(i), teachers: users.filter(u => teachers(i).includes(u.id)) })),
-      payments: o.payments.map((p) => ({ ...p, deletable: canAll && fmtZoned(p.createdAt, 'YYYY-MM-DD', DEFAULT_TZ) === today })),
+      payments: o.payments.map((p) => ({ ...p, deletable: canAll && !protectedIds.has(p.id) && fmtZoned(p.createdAt, 'YYYY-MM-DD', DEFAULT_TZ) === today })),
       access: {
         canPay: active && hasPerm(me, 'order.pay') && orderVisible(me, o),
         canRefund: active && hasPerm(me, 'order.refund') && o.paidAmount - o.refundedAmount > 0,

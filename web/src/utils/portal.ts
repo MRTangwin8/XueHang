@@ -13,6 +13,9 @@ export function portalOn(key: string): boolean {
 export function ruleOn(key?: string): boolean {
   if (!key) return true
   if (key === 'registrarResidence') return ruleOn('academicEnabled') && ruleOn('residenceEnabled')
+  if (key === 'billingPortal') return ruleOn('billingEnabled') && !!useDict().rules?.billingPortal
+  if (key === 'workHoursPortal') return ruleOn('workHoursEnabled') && ruleOn('residencePortal')
+  if (key === 'workHoursEnabled') return ruleOn('residenceEnabled') && !!useDict().rules?.workHoursEnabled
   if (key === 'residencePortal') return !!useDict().rules?.residenceEnabled && !!useDict().rules?.residencePortal
   return !!(useDict().rules as Record<string, unknown> | null | undefined)?.[key]
 }

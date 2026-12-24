@@ -28,7 +28,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 类型检查和回归检查通过后才发布镜像
+  check:
+    uses: ./.github/workflows/check.yml
+
   image:
+    needs: check
     runs-on: ubuntu-latest
     env:
       # 可选：同步发布到 Docker Hub（国内服务器更容易拉取）。在仓库 Settings → Secrets and variables → Actions 中添加：

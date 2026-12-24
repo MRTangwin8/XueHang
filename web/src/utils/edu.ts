@@ -2,7 +2,7 @@
  * 教学配置（成绩与档案设置）的前端类型与工具：
  * 考试类型、成绩模板、档案字段的显示名称 / 显示与必填。
  */
-import { currentLocale, t } from '@/i18n'
+import { currentLocale, presetNames, t } from '@/i18n'
 import { useDict } from '@/stores/dict'
 
 export type TotalMode = 'sum' | 'avg' | 'manual'
@@ -111,14 +111,9 @@ export const FIELD_LABEL_KEYS: Record<ProfileField, string> = {
 // 行业模板中内置名称的翻译（src/i18n/names/<locale>.ts：{ 中文名: 译名 }）
 // 用户自定义的名称原样显示
 // ------------------------------------------------------------------
-const nameFiles = import.meta.glob<{ default: Record<string, string> }>('../i18n/names/*.ts', { eager: true })
-const NAMES: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(nameFiles).map(([p, m]) => [p.split('/').pop()!.replace(/\.ts$/, ''), m.default]),
-)
-
 export function localName(s: string | null | undefined): string {
   if (!s) return ''
-  return NAMES[currentLocale()]?.[s] ?? s
+  return presetNames[currentLocale()]?.[s] ?? s
 }
 
 export function useEdu() {

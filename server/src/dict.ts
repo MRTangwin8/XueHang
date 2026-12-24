@@ -155,6 +155,14 @@ export const DEFAULT_RULES = {
   residenceEnabled: false, residencePortal: true, residenceRemindDays: [90, 60, 30],
   residenceUnitMinutes: 45, residenceLeaveCounts: false, residenceLateRule: 0,
   residenceIncludeVip: false, residenceThreshold: 80, residenceLowMonths: 2,
+  /** 打工时间：任意连续 7 天上限、长假期间单日上限（小时）；每月提醒学生确认上月申报 */
+  workHoursEnabled: false, workHoursWeekly: 28, workHoursDaily: 8, workHoursReport: true,
+  /** 授业时数核查的目标：每年单位时间、每年周数、每周单位时间；连堂课每两个单位时间之间的休息分钟数 */
+  lessonHoursYear: 760, lessonHoursWeeks: 35, lessonHoursWeekly: 20, lessonBreakMinutes: 0,
+  // ---- 请求书 / 领收书 ----
+  billingEnabled: false, billingPortal: true,
+  /** 分期到期前几天提醒学生、逾期几天再提醒一次（0 = 不提醒） */
+  billingRemindBefore: 7, billingRemindLate: 3,
   guardianEnabled: false, guardianMinorCanOptOut: false, guardianLinkDays: 30,
   /** 每学期默认学分上限（0 = 不限；学期上可单独设置） */
   academicCreditCap: 0,
@@ -188,6 +196,9 @@ export const DEFAULT_RULES = {
   orderNoPrefix: 'SO',
   /** 单个上传文件大小上限（MB） */
   uploadMaxMB: 20,
+  // ---- 数据清理 ----
+  /** 日常操作日志、站内通知保留几个月（0 = 不清理） */
+  logKeepMonths: 0, noticeKeepMonths: 0,
   // ---- 登录安全 ----
   /** 同一账号连续失败多少次锁定；同一 IP 失败多少次锁定；锁定分钟数；登录有效天数 */
   /** 是否启用登录失败锁定（关闭后不限制失败次数，并立即解除已有的锁定；只建议临时关闭） */

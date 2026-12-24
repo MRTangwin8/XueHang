@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { gunzipSync, gzipSync } from 'node:zlib'
 
 const server = resolve(import.meta.dirname, '../server')
 const require = createRequire(join(server, 'package.json'))
@@ -13,7 +14,12 @@ assert.match(readFileSync(join(server, 'prisma/schema/base.prisma'), 'utf8'), /p
 const dir = mkdtempSync(join(tmpdir(), 'xh-operations-'))
 const file = join(dir, 'test.db')
 Object.assign(process.env, { DATA_DIR: dir, DATABASE_URL: 'file:' + file.replaceAll('\\', '/'), JWT_SECRET: randomUUID(),
-  WEB_DIST: join(dir, 'no-web'), PRISMA_HIDE_UPDATE_MESSAGE: '1' })
+  WEB_DIST: join(dir, 'web'), PRISMA_HIDE_UPDATE_MESSAGE: '1' })
+// 模拟构建好的前端：app.js 带 .gz，raw.js 没有压缩版本
+const script = 'export default 1 // web\n', assets = join(dir, 'web/assets')
+mkdirSync(assets, { recursive: true })
+const webFiles = { [join(dir, 'web/index.html')]: '<!doctype html>', [join(assets, 'app.js')]: script, [join(assets, 'app.js.gz')]: gzipSync(script), [join(assets, 'raw.js')]: script }
+for (const [path, body] of Object.entries(webFiles)) writeFileSync(path, body)
 const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'diff', '--from-empty', '--to-schema', 'prisma/schema', '--script'], {
   cwd: server, encoding: 'utf8', windowsHide: true,
 })
@@ -181,6 +187,71 @@ try {
   assert.equal(overflow.total,10001)
   assert.deepEqual(Object.values(overflow.days),[10000])
   assert.equal((await send(sales,'GET',cal+'&q=Extra')).truncated,false)
+  // 只读账号：操作日志等处的 IP 只留首尾，也不能按 IP 搜索
+  const codes = ['system.log','system.user','system.rules']
+  const full = await staff('auditor', campusId, codes), demo = await staff('demo', campusId, codes)
+  await db.role.update({ where: { name: 'demo' }, data: { readOnly: true } })
+  const { invalidatePrincipal } = await import('../server/src/plugins/auth.ts')
+  invalidatePrincipal()
+  const { maskIp } = await import('../server/src/lib/ipmatch.ts')
+  assert.deepEqual(['1.22.33.41','::ffff:10.0.0.7','2001:db8::a',null].map(maskIp), ['1.**.**.1','1.**.**.7','2:**:**:a',null])
+  await db.operationLog.createMany({ data: [{ action:'login', entity:'Probe', ip:'203.0.113.45' },
+    { action:'update', entity:'Rules', ip:null, detail:'{"studentCheckInIps":"203.0.113.0/24","x":1}' }] })
+  await db.user.update({ where: { staffNo:'auditor' }, data: { lastLoginIp:'203.0.113.45' } })
+  RULES.studentCheckInIps = '203.0.113.0/24'
+  for (const [token, ip, hits] of [[full,'203.0.113.45',2],[demo,'2.**.**.5',0]] as const) {
+    assert.equal((await send(token,'GET','system/logs?entity=Probe')).items[0].ip, ip)
+    assert.equal((await send(token,'GET','system/logs?q=203.0.113')).total, hits)
+    const rules = JSON.stringify([await send(token,'GET','system/logs?entity=Rules'), await send(token,'GET','rules')])
+    assert.equal(rules.includes('203.0.113'), hits > 0)
+    const user = (await send(token,'GET','system/users?q=auditor')).items[0]
+    assert.equal(user.lastLoginIp, ip)
+    assert.equal((await send(token,'GET','system/users/'+user.id)).lastLoginIp, ip)
+  }
+  // 压缩：较大的 JSON 按请求头 gzip，内容不变；太小、不接受 gzip 的照原样
+  const dicts = (encoding?: string, method: 'GET' | 'HEAD' = 'GET') => app.inject({ method, url: '/api/common/dicts', headers: { authorization: 'Bearer ' + manage, ...(encoding ? { 'accept-encoding': encoding } : {}) } })
+  const plain = await dicts()
+  assert.equal(plain.statusCode, 200); assert.ok(plain.rawPayload.length > 1024)
+  assert.match(String(plain.headers.vary), /accept-encoding/i)
+  for (const encoding of ['gzip, deflate, br', 'br;q=1, gzip;q=0.5']) {
+    const zipped = await dicts(encoding)
+    assert.equal(zipped.headers['content-encoding'], 'gzip'); assert.equal(Number(zipped.headers['content-length']), zipped.rawPayload.length)
+    assert.ok(zipped.rawPayload.length < plain.rawPayload.length / 2)
+    assert.equal(gunzipSync(zipped.rawPayload).toString(), plain.body); checks++
+  }
+  for (const encoding of ['gzip;q=0', 'br', 'identity']) { assert.equal((await dicts(encoding)).headers['content-encoding'], undefined); checks++ }
+  assert.equal((await dicts('gzip', 'HEAD')).headers['content-encoding'], undefined)
+  assert.equal((await app.inject({ url: '/api/health', headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined)
+  const asset = (name: string, encoding: string) => app.inject({ url: '/assets/' + name, headers: { 'accept-encoding': encoding } })
+  const packed = await asset('app.js', 'gzip')
+  assert.equal(packed.headers['content-encoding'], 'gzip'); assert.equal(gunzipSync(packed.rawPayload).toString(), script)
+  assert.match(String(packed.headers['content-type']), /javascript/); assert.match(String(packed.headers['cache-control']), /immutable/)
+  for (const [name, encoding] of [['app.js', 'identity'], ['raw.js', 'gzip']]) {
+    const res = await asset(name!, encoding!)
+    assert.equal(res.headers['content-encoding'], undefined); assert.equal(res.body, script); checks++
+  }
+  assert.equal((await app.inject('/customers')).body, '<!doctype html>')
+  // 数据清理：默认不清理；只清理日常操作日志，学籍、收费等记录和未到期的都保留
+  {
+    const { cleanup } = await import('../server/src/modules/system/jobs.ts')
+    const { RULES: rules } = await import('../server/src/dict.ts')
+    const now = new Date('2026-12-24T00:00:00Z'), old = new Date('2026-05-01T00:00:00Z'), recent = new Date('2026-07-01T00:00:00Z')
+    const log = (entity: string, action: string, createdAt: Date) => ({ entity, action, createdAt, entityId: 'cleanup' })
+    await db.operationLog.createMany({ data: [
+      ...Array.from({ length: 501 }, () => log('Session', 'update', old)), log('User', 'login', old),
+      log('Session', 'update', recent), log('User', 'update', old), log('Student', 'statusApplied', old), log('Order', 'pay', old),
+    ] })
+    const user = await db.user.findFirstOrThrow({ select: { id: true } })
+    await db.notification.createMany({ data: [{ userId: user.id, title: 'cleanup', createdAt: old }, { userId: user.id, title: 'cleanup', createdAt: recent }] })
+    assert.deepEqual(await cleanup(now), { logs: 0, notices: 0 })
+    Object.assign(rules, { logKeepMonths: 6, noticeKeepMonths: 6 })
+    try {
+      assert.deepEqual(await cleanup(now), { logs: 502, notices: 1 })
+      assert.deepEqual((await db.operationLog.findMany({ where: { entityId: 'cleanup' }, orderBy: { id: 'asc' } })).map(l => l.entity), ['Session', 'User', 'Student', 'Order'])
+      assert.equal(await db.notification.count({ where: { title: 'cleanup' } }), 1)
+      assert.deepEqual(await cleanup(now), { logs: 0, notices: 0 }); checks += 5
+    } finally { Object.assign(rules, { logKeepMonths: 0, noticeKeepMonths: 0 }) }
+  }
   const timers: NodeJS.Timeout[] = []
   const original = globalThis.setInterval
   const jobs = [await import('../server/src/modules/crm/jobs.ts'),await import('../server/src/modules/application/jobs.ts'),
@@ -198,6 +269,8 @@ try {
   await app.close()
   await db.$disconnect()
   unlinkSync(file)
+  for (const path of Object.keys(webFiles)) unlinkSync(path)
+  rmdirSync(assets); rmdirSync(join(dir,'web'))
   rmdirSync(join(dir,'uploads'))
   rmdirSync(dir)
 }
