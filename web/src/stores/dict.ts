@@ -49,6 +49,10 @@ export interface Rules {
   vipRecordRequired: boolean
   sessionRoomRequired: boolean
   classAutoExtendWeeks: number
+  /** 课次变动通知、课前提醒（小时）、日历订阅 */
+  scheduleNotice: boolean
+  lessonRemindHours: number
+  calendarFeedEnabled: boolean
   teacherCheckIn: boolean
   /** 学生自助签到（口令 / 二维码） */
   studentCheckIn: boolean

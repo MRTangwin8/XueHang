@@ -50,7 +50,7 @@ const defaults: z.infer<typeof siteSchema> = {
   ],
 }
 
-async function readConfig() {
+export async function readConfig() {
   const row = await prisma.setting.findUnique({ where: { key: 'site' } })
   if (!row) return { ...defaults }
   try {

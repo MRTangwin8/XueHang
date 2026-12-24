@@ -61,10 +61,30 @@ async function quickConfirm(s: SessionItem) {
 // ---------------- 对话框 ----------------
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
-function onColumnClick(d: string, e: MouseEvent) {
-  if (!canCreate.value) return
-  const min = START_H * 60 + Math.floor(e.offsetY / (HOUR_H / 2)) * 30
-  toolbar.value?.open({ date: d, startTime: hm(min), endTime: hm(Math.min(min + 60, 23 * 60)) })
+const drag = ref<{ date: string; anchor: number; start: number; end: number; pointer: number }>()
+function slot(e: PointerEvent) {
+  const y = e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top
+  return Math.max(START_H * 60, Math.min(END_H * 60 - 30, START_H * 60 + Math.floor(y * 2 / HOUR_H) * 30))
+}
+function begin(date: string, e: PointerEvent) {
+  if (!canCreate.value || e.button || drag.value) return
+  const anchor = slot(e)
+  drag.value = { date, anchor, start: anchor, end: Math.min(END_H * 60, anchor + 60), pointer: e.pointerId }
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+}
+function select(e: PointerEvent) {
+  const d = drag.value
+  if (!d || d.pointer !== e.pointerId) return
+  const m = slot(e)
+  d.start = Math.min(m, d.anchor)
+  d.end = Math.min(END_H * 60, Math.max(m, d.anchor) + (m === d.anchor ? 60 : 30))
+}
+function finish(e: PointerEvent) {
+  const d = drag.value
+  if (!d || d.pointer !== e.pointerId) return
+  select(e)
+  drag.value = undefined
+  toolbar.value?.open({ date: d.date, startTime: hm(d.start), endTime: hm(d.end) })
 }
 function open(id: number) {
   currentId.value = id
@@ -135,8 +155,12 @@ function hint(e: MouseEvent) {
               class="tt-col"
               :class="{ today: d === today(), creatable: canCreate }"
               :style="{ '--hh': `${HOUR_H}px` }"
-              @mousemove.self="hint" @click.self="onColumnClick(d, $event)"
+              @mousemove.self="hint" @pointerdown.self="begin(d, $event)" @pointermove="select"
+              @pointerup="finish" @lostpointercapture="drag = undefined" @pointercancel="drag = undefined"
             >
+              <div v-if="drag?.date === d" class="selection" :style="{ top: (drag.start / 60 - START_H) * HOUR_H + 'px', height: (drag.end - drag.start) * HOUR_H / 60 + 'px' }">
+                {{ hm(drag.start) }}–{{ hm(drag.end) }}
+              </div>
               <div
                 v-for="b in blocks(d)"
                 :key="b.s.id"
@@ -190,7 +214,8 @@ function hint(e: MouseEvent) {
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hh) - 1px), #eef0f6 calc(var(--hh) - 1px), #eef0f6 var(--hh));
 }
 .tt-col.today { background-color: #fafaff; }
-.tt-col.creatable { cursor: copy; }
+.tt-col.creatable { cursor: copy; user-select: none; }
+.selection { position: absolute; inset-inline: 2px; z-index: 3; pointer-events: none; background: #bfdbfeaa; border: 1px solid #2563eb; color: #1e40af; border-radius: 6px; text-align: center; font-size: 12px; }
 .tt-block {
   position: absolute; border-radius: 7px; padding: 3px 6px; overflow: hidden; cursor: pointer; font-size: 12px; line-height: 1.35;
   background: var(--bg); border-left: 3px solid var(--c); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);

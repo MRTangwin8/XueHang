@@ -19,7 +19,8 @@ Estas tres funciones están desactivadas de forma predeterminada. Actívelas por
 - **Exámenes y certificados** — Configure niveles, máximos, materias, convocatorias y meses fijos para JLPT, EJU, IELTS (promedio), TOEFL, Zhongkao, Gaokao o CET.
 - **Fichas personalizadas** — Decida qué campos se ven y cuáles son obligatorios. Cambie «Estudios» por «Curso» o «Escuela de idiomas» por «Centro actual».
 - **Del primer contacto a la matrícula** — Asuma contactos de la bolsa común y registre seguimiento, matrícula, paquetes de clases, pagos y reembolsos.
-- **Reserva de aulas** — Clases grupales, individuales (VIP) y otras reservas comparten calendario. Programe en bloque por fechas y días de la semana con detección de conflictos de aula, docente y estudiante.
+- **Reserva de aulas** — Clases grupales, individuales (VIP) y otras reservas comparten calendario. Repita clases cada semana o cada varias semanas, evitando festivos, con detección de conflictos de aula, docente y estudiante.
+- **Avisos de cambios y suscripción al calendario** — Alumnos y docentes reciben un aviso cuando se añade, mueve o cancela una clase, con los cambios relacionados en un solo mensaje. El horario se puede añadir a Google, Outlook o Apple Calendar.
 - **Saldo de horas** — Distinga horas individuales totales, confirmadas, pendientes y disponibles. El estudiante puede confirmarlas o el centro activar la confirmación automática tras la clase.
 - **Servicios educativos** — Asistencia, citas de orientación y entrevistas, revisión de documentos, cobro de impresiones, avisos y descargas.
 - **Tareas por sesión** — Añada adjuntos, fecha límite y calificación opcional. Se admite texto, fotos, PDF y audio. Califique y comente cada entrega, devuelva fotos anotadas o pida otra versión. Se conserva el historial. Hay recordatorios manuales y automáticos antes del plazo y una cola común de tareas, respuestas abiertas y documentos.
@@ -114,7 +115,7 @@ Estas tres funciones están desactivadas de forma predeterminada. Actívelas por
 | Centro de información | Avisos y archivos recientes, tareas por cargo, clases y citas de hoy, informes diarios propios y del equipo |
 | CRM | Contactos propios, compartidos y totales, seguimiento, canales, colaboradores, informes y clasificación |
 | Alumnado | Matrícula, estudiantes asignados y todos, expedientes, exámenes, certificados, admisiones, notas, pedidos, pagos, devoluciones, cursos y paquetes |
-| Gestión académica | Reserva de aulas, horarios, vista mensual, programación en bloque, clases individuales y grupales, aulas |
+| Gestión académica | Reserva de aulas, horarios, vista mensual, clases periódicas, clases individuales y grupales, aulas |
 | Área docente | Avisos, horario, estudiantes asignados, registro de clases, descargas y solicitudes de pago |
 | Servicios educativos | Asistencia, reserva y registro de orientaciones y entrevistas, revisión, impresión, anuncios y materiales |
 | Tareas | Por sesión o grupo, lista de entregas, corrección, reenvío, avisos de plazo, pendientes y traslado de notas |

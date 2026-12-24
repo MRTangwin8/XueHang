@@ -72,5 +72,5 @@ onBeforeUnmount(() => clearInterval(timer))
 .item:hover { background: #f5f7fa; }
 .item.unread .t { font-weight: 600; }
 .item.unread .t::before { content: '● '; color: var(--el-color-danger); font-size: 10px; }
-.c { font-size: 12px; color: #606266; margin: 2px 0; }
+.c { font-size: 12px; color: #606266; margin: 2px 0; white-space: pre-line; overflow-wrap: anywhere; }
 </style>

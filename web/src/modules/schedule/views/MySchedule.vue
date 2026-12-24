@@ -9,6 +9,7 @@ import { dayjs, today, toApi } from '@/utils/time'
 import { scheduleApi, type SessionItem } from '../api'
 import { weekdayLabel, addDays, dateOf, kindStyle, KIND_LABEL, timeRange } from '../utils'
 import SessionDrawer from '../components/SessionDrawer.vue'
+import CalendarSubscribe from '../components/CalendarSubscribe.vue'
 import { useDict } from '@/stores/dict'
 import { fmtTime } from '@/utils/time'
 import { canCheckIn, canCheckOut } from '../utils-check'
@@ -122,7 +123,7 @@ const dayLabel = (d: string) => (d === today() ? t('common.today') : d === addDa
     </div>
 
     <div v-loading="loading" class="page-card">
-      <h3 class="page-title">{{ t('schedule.next14Days') }}</h3>
+      <div class="head"><h3 class="page-title">{{ t('schedule.next14Days') }}</h3><CalendarSubscribe size="small" /></div>
       <template v-if="upcoming.length">
         <div v-for="[d, items] in upcoming" :key="d" class="day">
           <div class="day-head" :class="{ today: d === today() }">{{ d.slice(5) }} <span>{{ dayLabel(d) }}</span>
@@ -154,6 +155,8 @@ const dayLabel = (d: string) => (d === today() ? t('common.today') : d === addDa
 </template>
 
 <style scoped>
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.head .page-title { margin: 0; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--xh-border); border-left: 4px solid var(--c); cursor: pointer; transition: box-shadow 0.15s; }
 .item:hover { box-shadow: var(--xh-shadow); }

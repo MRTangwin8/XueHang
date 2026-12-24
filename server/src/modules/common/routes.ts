@@ -1,3 +1,4 @@
+import { localizeNotice } from '../schedule/notices'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
@@ -128,7 +129,7 @@ export default async function (app: FastifyInstance) {
       prisma.notification.count({ where: { ...where, readAt: null } }),
     ])
     const lang = pickLang(req.headers['accept-language'])
-    return { items: items.map(n => titles.includes(n.title) ? { ...n, title: translate(n.title, lang) } : n), unread }
+    return { items: items.map(n => titles.includes(n.title) ? { ...n, title: translate(n.title, lang) } : localizeNotice(n, lang)), unread }
   })
 
   app.post('/notifications/:id/read', { preHandler: anyUser }, async (req) => {

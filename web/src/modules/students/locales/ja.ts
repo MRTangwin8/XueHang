@@ -132,6 +132,7 @@ export default {
       copyAccountDetails: "アカウント情報をコピー",
       viewStudentRecord: "学生情報を表示",
       enrollAnotherStudent: "続けて申し込む",
+      arrangeClasses: "授業を組む",
       mySales: "自分の営業担当分",
       myAssignedStudents2: "自分の担当分",
       recordSaved: "学生情報を保存しました",

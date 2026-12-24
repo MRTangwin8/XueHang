@@ -25,6 +25,7 @@ export const rulesSchema = z
     vipRecordRequired: z.boolean(),
     sessionRoomRequired: z.boolean(),
     classAutoExtendWeeks: int(0, 26),
+    scheduleNotice: z.boolean(), lessonRemindHours: int(0, 72), calendarFeedEnabled: z.boolean(),
     teacherCheckIn: z.boolean(),
     studentCheckIn: z.boolean(),
     studentCheckInLateMinutes: int(0, 120),

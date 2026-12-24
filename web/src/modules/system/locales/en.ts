@@ -212,6 +212,9 @@ export default {
       noIpLimit: "No restriction",
       alertEnabledHint: "Alerts are checked hourly and immediately after roll call, check-in or homework submission. Assigned teachers are notified of consecutive absences, overdue homework or low attendance at most once per student per day. Acknowledge an alert in Teacher center → Student alerts to pause reminders for 7 days. Turning this off clears all alerts.",
       alertLowRateHint: "Set to 0 to disable low attendance alerts. Only lessons with attendance recorded count. Leave counts as non-attendance.",
+      scheduleNoticeHint: "Notifies students and the teachers concerned when a lesson is added, moved, cancelled or gets a new room or teacher. Sent about two minutes after the last change, with one combined message per person. Nothing is sent if the change is undone in that time. Also sent by email if email is set up.",
+      lessonRemindHoursHint: "Reminds students and teachers once before each lesson, and again if the lesson is moved. Set to 0 for no reminder.",
+      calendarFeedEnabledHint: "Teachers (My schedule) and students (portal timetable) can create a private link for Google, Outlook or Apple Calendar. Turning this off disables all links at once.",
       numberingHint: "Number prefixes affect only students and orders created afterward.",
       groups: { academic: "Academic affairs", learning: "Check-in and alerts", portal: "Student portal", timetable: "Timetable export", vip: "VIP lessons", interview: "Consultations / interviews", document: "Document revision", print: "Printing", student: "Student records", board: "Schedule board", customer: "Customer pool", numbering: "Numbering and uploads", login: "Login security", dicts: "Dropdown options", money: "Currency / unit", demo: "Demo" },
       fields: {
@@ -232,6 +235,7 @@ export default {
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "B&W price (per sheet)",
         printPriceColor: "Colour price (per sheet)", printCurrency: "Printing currency / unit", wageCurrency: "Wage currency / unit", readOnlyCanSchedule: "Read-only (demo) accounts can schedule", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
         maxAdmissions: "Maximum admissions",
+        scheduleNotice: "Schedule change notifications", lessonRemindHours: "Lesson reminder (hours before)", calendarFeedEnabled: "Calendar subscription",
         boardStartHour: "Board start hour", boardEndHour: "Board end hour", customerRecycleEnabled: "Automatically recycle inactive customers",
         customerRecycleDays: "Days without follow-up", studentNoPrefix: "Student number prefix", orderNoPrefix: "Order number prefix",
         uploadMaxMB: "Maximum upload size (MB)", loginMaxFailures: "Account failure limit",

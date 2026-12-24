@@ -235,7 +235,7 @@ async function restore(s: StudentRow) {
         <template #default="{ row }">{{ dict.label('subjectCategories', row.subjectCategory) }}</template>
       </el-table-column>
       <el-table-column v-if="edu.show('languageSchool')" prop="languageSchool" :label="edu.label('languageSchool')" min-width="140" show-overflow-tooltip />
-      <el-table-column :label="t('students.messages.tuitionPackage')" min-width="170">
+      <el-table-column :label="t('orders.messages.orderItems')" min-width="170">
         <template #default="{ row }">
           <div v-if="row.packageName">{{ row.packageName }}</div>
           <span v-else class="muted">{{ t('students.messages.noPackageSelected') }}</span>

@@ -19,7 +19,8 @@ Three features are off by default. Turn them on individually under Business rule
 - **Configurable exam records.** Student profiles can record any exam or certificate, with its own levels, full marks, subject scores, number of attempts, and fixed exam months. Examples: JLPT, EJU, IELTS (band average), TOEFL, Zhongkao, Gaokao, CET.
 - **Configurable profile fields.** Show, hide, require, or rename each student profile field to match your institution, for example "Highest qualification" → "Grade".
 - **From lead to enrolled student.** Customer follow-up, a shared lead pool, enrollment, packages, and payment and refund records connect end to end.
-- **Unified room scheduling.** Group lessons, one-to-one (VIP) lessons, and other bookings share one timetable. Room, teacher, and student conflicts are detected, and batch scheduling works by date range and weekday.
+- **Unified room scheduling.** Group lessons, one-to-one (VIP) lessons, and other bookings share one timetable. Room, teacher, and student conflicts are detected, and lessons can repeat weekly or every few weeks while skipping holidays.
+- **Change notices and calendar subscription.** Students and teachers are notified when lessons are added, moved, or cancelled, with related changes combined into one message. Timetables can be added to Google, Outlook, or Apple Calendar.
 - **Lesson-hour ledger.** One-to-one hours are tracked as total, confirmed, pending, and remaining. Students can confirm lessons themselves, and optional auto-confirmation runs after each lesson.
 - **Student services.** Attendance, consultation and interview booking, document review, printing quotes, notices, and shared files.
 - **Lesson homework.** Teachers assign homework from a lesson (attachments, due date, optional scoring). Students hand in text, photos, PDFs or recordings from the student portal. Teachers score and comment one by one, return annotated photos or send work back for a redo, and every version is kept. Reminders go out on demand and before the deadline, and a "To grade" page collects homework, quiz essays and documents.
@@ -114,7 +115,7 @@ Three features are off by default. Turn them on individually under Business rule
 | Information center | Recent notices and files, role-dependent tasks, today's lessons and consultations, personal and staff daily reports |
 | CRM | My customers, shared pool, all customers, follow-ups, channels, partner organizations, reports, rankings |
 | Students | Enrollment, own/all students, profiles, exams & certificates, admissions, **grade management**, orders, payments, refunds, courses and packages |
-| Academic administration | Room board, timetable, monthly schedule, batch scheduling, one-to-one packages, group classes, rooms |
+| Academic administration | Room board, timetable, monthly schedule, repeating lessons, one-to-one packages, group classes, rooms |
 | Teacher center | School notices, my schedule, assigned students, lesson records, downloads, wage claims |
 | Teaching services | Attendance, consultation and interview bookings and records, document review, printing, notices, shared files |
 | Lesson homework | Assign from a lesson or class, submissions and roster, grading and redo requests, reminders, "To grade" page, send scores to grades |

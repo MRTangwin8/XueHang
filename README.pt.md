@@ -19,7 +19,8 @@ Estes três recursos vêm desativados. Ative cada um separadamente em “Regras 
 - **Exames e certificados** — Configure níveis, pontuação máxima, disciplinas, número de tentativas e meses fixos para JLPT, EJU, IELTS (média), TOEFL, Zhongkao, Gaokao e CET.
 - **Cadastro personalizável** — Defina a visibilidade, a obrigatoriedade e o nome de cada campo. Troque, por exemplo, “Escolaridade” por “Série” e “Escola de idiomas” por “Escola atual”.
 - **Do contato à matrícula** — Assuma contatos da lista compartilhada e acompanhe conversas, cadastro, pacotes de aulas, pagamentos e reembolsos.
-- **Reserva de salas** — Aulas em grupo, individuais (VIP) e outras reservas usam a mesma agenda. Programe em lote por intervalo de datas e dia da semana com verificação de conflitos de sala, professor e aluno.
+- **Reserva de salas** — Aulas em grupo, individuais (VIP) e outras reservas usam a mesma agenda. Repita aulas toda semana ou a cada algumas semanas, evitando feriados, com verificação de conflitos de sala, professor e aluno.
+- **Avisos de alteração e assinatura de calendário** — Alunos e professores são avisados quando uma aula é adicionada, movida ou cancelada, com as alterações relacionadas em uma só mensagem. O horário pode ser adicionado ao Google, Outlook ou Apple Calendar.
 - **Saldo de horas** — Confira horas individuais totais, confirmadas, pendentes e restantes. O aluno pode confirmar ou a escola pode ativar a confirmação automática após a aula.
 - **Serviços educacionais** — Chamada, agendamento de orientações e entrevistas, revisão de documentos, cobrança de impressões, avisos e materiais para download.
 - **Tarefas por aula** — Defina anexos, prazo e avaliação opcional. Os alunos enviam texto, fotos, PDF ou áudio. Atribua notas, comente, devolva fotos anotadas ou peça reenvio. Todas as versões ficam salvas. Há lembretes manuais e automáticos antes do prazo e uma fila de correção para tarefas, questões abertas e documentos.
@@ -114,7 +115,7 @@ Estes três recursos vêm desativados. Ative cada um separadamente em “Regras 
 | Central de informações | Avisos e arquivos recentes, tarefas por cargo, aulas e orientações do dia, relatórios diários individuais e da equipe |
 | CRM | Contatos próprios, compartilhados e gerais, acompanhamento, canais, parceiros, relatórios e classificação |
 | Alunos | Matrícula, alunos próprios e todos, fichas, exames, certificados, aprovações, notas, pedidos, pagamentos, reembolsos, cursos e pacotes |
-| Secretaria | Reserva de salas, horários, calendário mensal, agendamento em lote, aulas individuais e coletivas, salas |
+| Secretaria | Reserva de salas, horários, calendário mensal, aulas recorrentes, aulas individuais e coletivas, salas |
 | Área do professor | Avisos, horário, alunos sob orientação, registros, downloads e solicitações de remuneração |
 | Serviços educacionais | Chamada, agendamento e registro de orientações e entrevistas, revisão, impressão, avisos e materiais |
 | Tarefas | Por aula ou turma, lista de entregas, correção, reenvio, lembretes de prazo, fila e transferência de notas |

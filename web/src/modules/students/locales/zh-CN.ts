@@ -132,6 +132,7 @@ export default {
       copyAccountDetails: "复制账号",
       viewStudentRecord: "查看学员档案",
       enrollAnotherStudent: "继续报名",
+      arrangeClasses: "安排课程",
       mySales: "我销售的",
       myAssignedStudents2: "我担当的",
       recordSaved: "档案已保存",

@@ -185,7 +185,8 @@ function assertWritable(req: FastifyRequest, p: Principal) {
     if (p.status === 'GRADUATED') {
       const allowed = READ_ONLY_ALLOW.some(r => r.test(path)) || path === '/api/auth/change-password' ||
         /^\/api\/application\/portal\/(?:upload|requests(?:\/\d+\/(?:resubmit|cancel))?)$/.test(path)
-      if (req.method !== 'POST' || !allowed) throw forbidden()
+      // 毕业后仍能看课表的，也要能更换、关闭自己的日历链接
+      if (path !== '/api/schedule/calendar' && (req.method !== 'POST' || !allowed)) throw forbidden()
     }
     if (p.status === 'SUSPENDED' && path.startsWith('/api/academic/portal/')) throw forbidden()
   }

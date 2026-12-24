@@ -31,7 +31,7 @@ const groups = [
   { name: 'print', fields: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'] },
   { name: 'money', fields: ['wageCurrency'] },
   { name: 'student', fields: ['maxAdmissions'] },
-  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'] },
+  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'scheduleNotice', 'lessonRemindHours', 'calendarFeedEnabled', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'] },
   { name: 'learning', fields: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'] },
   { name: 'academic', fields: ['academicEnabled', 'academicCreditCap','graduatePortal','examEligibilityRate','examLateRule','diplomaLabel','diplomaNoFormat','certificateNoFormat'] },
   { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
@@ -60,7 +60,7 @@ const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
   portalModules: { kind: 'checks' }, printFileTypes: { kind: 'checks' }, portalGradeShowRank: { kind: 'switch' }, portalGradeShowAverage: { kind: 'switch' },
   portalGradeShowBest: { kind: 'switch' }, timetableExportTitle: { kind: 'line', max: 60 }, timetableExportFooter: { kind: 'line', max: 120 },
   timetableExportShowTeacher: { kind: 'switch' }, timetableExportShowRoom: { kind: 'switch' },
-  classAutoExtendWeeks: { min: 0, max: 26 },
+  classAutoExtendWeeks: { min: 0, max: 26 }, scheduleNotice: { kind: 'switch' }, lessonRemindHours: { min: 0, max: 72 }, calendarFeedEnabled: { kind: 'switch' },
   loginLockEnabled: { kind: 'switch' }, vipRecordRequired: { kind: 'switch' }, sessionRoomRequired: { kind: 'switch' }, teacherCheckIn: { kind: 'switch' },
   studentCheckIn: { kind: 'switch' }, studentCheckInLateMinutes: { min: 0, max: 120 }, studentCheckInIps: { kind: 'line', max: 1000 },
   makeupStatuses: { kind: 'checks' }, makeupDays: { min: 1, max: 90 },
@@ -285,6 +285,7 @@ const version = useVersion()
               <div v-if="key === 'loginLockEnabled'" class="field-hint">{{ t('system.rules.loginLockEnabledHint') }}</div>
               <div v-if="key === 'vipRecordRequired'" class="field-hint">{{ t('system.rules.vipRecordRequiredHint') }}</div>
               <div v-if="key === 'classAutoExtendWeeks'" class="field-hint">{{ t('system.rules.classAutoExtendWeeksHint') }}</div>
+              <div v-if="['scheduleNotice', 'lessonRemindHours', 'calendarFeedEnabled'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
               <div v-if="key === 'teacherCheckIn'" class="field-hint">{{ t('system.rules.teacherCheckInHint') }}</div>
               <div v-if="['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'alertEnabled', 'alertLowRate'].includes(key)" class="field-hint">{{ t(`system.rules.${key}Hint`) }}</div>
               <div v-if="key === 'makeupStatuses' || key === 'makeupDays'" class="field-hint">{{ t(`makeup.rules.${key}Hint`) }}</div>

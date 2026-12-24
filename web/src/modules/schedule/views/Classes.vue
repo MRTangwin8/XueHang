@@ -12,7 +12,7 @@ import { useDialogWidth, useIsMobile } from '@/utils/format'
 import { fmtDate, fmtMonthDay, fmtTime } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
 import { scheduleApi, type ClassDetail, type ClassGroup, type SessionPreset } from '../api'
-import BatchDialog from '../components/BatchDialog.vue'
+import SessionDialog from '../components/SessionDialog.vue'
 
 const { t } = useI18n()
 
@@ -141,11 +141,11 @@ async function removeStudent(sid: number, name: string) {
 }
 
 // ---------------- 排课 ----------------
-const batchVisible = ref(false)
+const scheduleVisible = ref(false)
 const preset = ref<SessionPreset | null>(null)
 function schedule(c: ClassGroup) {
-  preset.value = { kind: 'CLASS', classGroupId: c.id, campusId: c.campusId, roomId: c.defaultRoomId, teacherId: c.teacherId }
-  batchVisible.value = true
+  preset.value = { repeat: true, kind: 'CLASS', classGroupId: c.id, campusId: c.campusId, roomId: c.defaultRoomId, teacherId: c.teacherId }
+  scheduleVisible.value = true
 }
 function viewTimetable(c: ClassGroup) {
   router.push({ path: '/schedule/timetable', query: { classGroupId: c.id, campusId: c.campusId } })
@@ -169,10 +169,10 @@ function viewTimetable(c: ClassGroup) {
         <el-button type="primary" @click="search">{{ t('schedule.search') }}</el-button>
       </div>
       <el-table v-loading="loading" :data="items">
-        <el-table-column :label="t('schedule.class')" min-width="180">
+        <el-table-column :label="t('schedule.class')" min-width="170">
           <template #default="{ row }: any"><b>{{ row.name }}</b><div class="muted">{{ row.subject }}</div></template>
         </el-table-column>
-        <el-table-column v-if="!isMobile" :label="t('common.campus')" prop="campus.name" width="110" />
+        <el-table-column v-if="!isMobile" :label="t('common.campus')" prop="campus.name" width="105" />
         <el-table-column :label="t('schedule.teacher')" width="100">
         <template #default="{ row }: any">{{ row.teacher?.name ?? '—' }}</template>
         </el-table-column>
@@ -185,8 +185,8 @@ function viewTimetable(c: ClassGroup) {
         <el-table-column v-if="!isMobile" :label="t('schedule.sessions')" width="70" align="center">
         <template #default="{ row }: any">{{ row.sessionCount }}</template>
         </el-table-column>
-        <el-table-column v-if="!isMobile" :label="t('schedule.recurrence')" min-width="170">
-          <template #default="{ row }: any">{{ row.startDate ? `${fmtDate(row.startDate)} ~ ${fmtDate(row.endDate)}` : '—' }}</template>
+        <el-table-column v-if="!isMobile" :label="t('schedule.recurrence')" width="115">
+          <template #default="{ row }: any">{{ row.startDate ? `${fmtDate(row.startDate)} ~` : '—' }}<div>{{ fmtDate(row.endDate) }}</div></template>
         </el-table-column>
         <el-table-column :label="t('common.status')" width="80">
           <template #default="{ row }: any">
@@ -195,25 +195,18 @@ function viewTimetable(c: ClassGroup) {
           }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : canCourse ? 370 : 300" fixed="right">
+        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : canCourse ? 290 : 215" fixed="right">
           <template #default="{ row }: any">
             <el-button v-if="row.status === 'ACTIVE'" link type="primary" @click="schedule(row)">{{ t('schedule.scheduleSessions') }}</el-button>
             <el-button link type="primary" @click="openStudents(row)">{{ t('schedule.student') }}</el-button>
-            <template v-if="!isMobile">
-              <el-button v-if="canCourse" link type="primary" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-button>
-              <el-button link type="primary" @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-button>
-              <el-button v-if="!row.rosterLocked" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
-              <el-button link type="primary" @click="toggleFinish(row)">{{
-                row.status === 'ACTIVE' ? t('schedule.endCourse') : t('common.restore')
-              }}</el-button>
-              <el-button v-if="!row.rosterLocked" link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
-            </template>
-            <el-dropdown v-else trigger="click">
+            <el-button v-if="!isMobile" link type="primary" @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-button>
+            <el-button v-if="!isMobile && canCourse" link type="primary" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-button>
+            <el-dropdown trigger="click" class="more">
               <el-button link type="primary">{{ t('common.more') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-if="canCourse" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-dropdown-item>
-                  <el-dropdown-item @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="isMobile && canCourse" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="isMobile" @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-dropdown-item>
                   <el-dropdown-item v-if="!row.rosterLocked" @click="openEdit(row)">{{ t('common.edit') }}</el-dropdown-item>
                   <el-dropdown-item @click="toggleFinish(row)">{{ row.status === 'ACTIVE' ? t('schedule.endCourse') : t('common.restore') }}</el-dropdown-item>
                   <el-dropdown-item v-if="!row.rosterLocked" @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
@@ -315,10 +308,11 @@ function viewTimetable(c: ClassGroup) {
       </template>
     </el-drawer>
 
-    <BatchDialog v-model="batchVisible" :preset="preset" @saved="load" />
+    <SessionDialog v-model="scheduleVisible" :preset="preset" @saved="load" />
   </div>
 </template>
 
 <style scoped>
+.more { margin-left: 12px; vertical-align: middle; }
 .add-row { display: flex; gap: 8px; margin-bottom: 12px; }
 </style>

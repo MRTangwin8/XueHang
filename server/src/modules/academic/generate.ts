@@ -1,3 +1,4 @@
+import { recordChanges } from '../schedule/notices'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { parse, zId, zIdParam } from '../../lib/http'
@@ -77,9 +78,12 @@ export function registerGeneration(app: FastifyInstance) {
       const s = await managed(tx, staff(req), id)
       const ids = slotsOf(s.slots).map(slot => slot.id)
       for (const entry of sessions) {
+        const before = await tx.session.findUnique({ where: { id: entry.id } })
         const changed = await tx.session.updateMany({ where: { ...entry, classGroupId: s.classGroupId, campusId: s.term.campusId,
           kind: 'CLASS', termSlot: { not: null, notIn: ids }, status: 'SCHEDULED', startAt: { gt: new Date() } }, data: { status: 'CANCELLED' } })
         if (!changed.count) throw forbidden('课次不可取消或已变化，请重新预览')
+        // 学员由讲义通知负责，这里通知任课老师
+        await recordChanges(tx, [{ id: entry.id, before }], { id: req.user.id })
       }
     })
     await audit(req, 'cancelObsolete', 'AcademicSection', id, sessions.map(s => s.id))

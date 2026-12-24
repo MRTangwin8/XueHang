@@ -1,5 +1,5 @@
 import quotes from './quotes'
-import { changed, lines, MAX, money, plan, prepare, pricing, subtotal, syncExpiry, syncLines, teachers, totals } from './lines'
+import { changed, lines, MAX, money, orderTitle, plan, prepare, pricing, subtotal, syncExpiry, syncLines, teachers, totals } from './lines'
 import { canEditCustomer } from '../crm/util'
 import { workbookBuffer } from '../../lib/excel'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -201,7 +201,7 @@ export default async function (app: FastifyInstance) {
         orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
         include: {
           payee: userLite,
-          order: { select: { id: true, orderNo: true, campusId: true, campus: { select: { name: true } }, student: studentLite, package: { select: { name: true } } } },
+          order: { select: { id: true, orderNo: true, campusId: true, campus: { select: { name: true } }, student: studentLite, items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { name: true } } } },
         },
       }),
       prisma.payment.count({ where }),
@@ -219,7 +219,7 @@ export default async function (app: FastifyInstance) {
       take: 20000,
       include: {
         payee: userLite,
-        order: { select: { orderNo: true, campus: { select: { name: true } }, student: studentLite, package: { select: { name: true } } } },
+        order: { select: { orderNo: true, campus: { select: { name: true } }, student: studentLite, items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { name: true } } } },
       },
     })
     const wb = new ExcelJS.Workbook()
@@ -229,7 +229,7 @@ export default async function (app: FastifyInstance) {
       { header: '订单号', key: 'orderNo', width: 16 },
       { header: '学号', key: 'studentNo', width: 12 },
       { header: '学员', key: 'student', width: 12 },
-      { header: '私塾套餐', key: 'pkg', width: 24 },
+      { header: '订单明细', key: 'pkg', width: 24 },
       { header: '类别', key: 'kind', width: 16 },
       { header: '方式', key: 'method', width: 12 },
       { header: '币种', key: 'currency', width: 8 },
@@ -247,7 +247,7 @@ export default async function (app: FastifyInstance) {
         orderNo: r.order.orderNo,
         studentNo: r.order.student.studentNo,
         student: r.order.student.name,
-        pkg: r.order.package?.name ?? '',
+        pkg: orderTitle(r.order),
         kind: r.kind,
         method: r.method,
         currency: r.currency,
@@ -313,7 +313,7 @@ export default async function (app: FastifyInstance) {
         orderBy: [{ refundedAt: 'desc' }, { id: 'desc' }],
         include: {
           operator: userLite,
-          order: { select: { id: true, orderNo: true, campus: { select: { name: true } }, student: studentLite, package: { select: { name: true } } } },
+          order: { select: { id: true, orderNo: true, campus: { select: { name: true } }, student: studentLite, items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { name: true } } } },
         },
       }),
       prisma.refund.count({ where }),

@@ -11,7 +11,7 @@ import { useDict } from '@/stores/dict'
 import { money, useIsMobile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import OrderDrawer from '../components/OrderDrawer.vue'
-import { ordersApi, type OrderRow } from '../api'
+import { itemNames, ordersApi, type OrderRow } from '../api'
 import { useUrlFilters } from '../useUrlFilters'
 
 const { t } = useI18n()
@@ -47,11 +47,6 @@ function open(row: OrderRow) {
   drawer.value = true
 }
 /** 前两项名称，多出的只写数量；套餐自带的 VIP 课时行（名称为「套餐名 VIP」）不重复列出 */
-const itemNames = (o: OrderRow) => {
-  const all = (o.items ?? []).map((i) => i.name)
-  const names = all.filter((n) => !all.some((m) => n === `${m} VIP`))
-  return names.slice(0, 2).join('、') + (names.length > 2 ? ` +${names.length - 2}` : '')
-}
 const sumList = computed(() => Object.entries(sums.value))
 </script>
 

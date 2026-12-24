@@ -11,6 +11,7 @@ import { RULES } from '../../dict'
 import { confirmSession } from './service'
 import { syncWageLater } from '../service/wage-rules'
 import { extendWeeklyClasses } from './extend'
+import { startNotices } from './notices'
 
 const INTERVAL_MS = 10 * 60_000
 
@@ -61,6 +62,8 @@ export default function (app: FastifyInstance) {
   }
   void tick()
   setInterval(tick, INTERVAL_MS).unref()
+
+  startNotices(app)
 
   // 班课按周自动续排（业务规则 → 排课看板）：启动后跑一次，之后每 30 分钟检查一次（已排过的不会重复排）
   let extending = false

@@ -131,6 +131,12 @@ export const DEFAULT_RULES = {
   sessionRoomRequired: true,
   /** 班课按周自动续排：保持未来多少周有课（0 = 关闭）。按每个进行中班课最近四周的规律往后补课次 */
   classAutoExtendWeeks: 0,
+  /** 课次新增、改时间 / 教室 / 老师、取消后通知学员和老师（静默两分钟后按人合并成一条） */
+  scheduleNotice: true,
+  /** 课前多少小时提醒学员和老师（0 = 不提醒） */
+  lessonRemindHours: 0,
+  /** 老师和学员可以用私人链接把课表订阅到 Outlook / Google / 苹果日历 */
+  calendarFeedEnabled: true,
   /** 老师在「我的课表」里签到 / 签退（工资可按实际授课时长计算） */
   teacherCheckIn: false,
   /** 学生自助签到：老师在班课课次上「开启学生签到」，学生在学生端输入滚动口令或扫码 */

@@ -14,6 +14,7 @@ import { money, hours, useIsMobile, useDialogWidth } from '@/utils/format'
 import { fmtDate, today, toApi } from '@/utils/time'
 import OrderCreateDialog from '@/modules/orders/components/OrderCreateDialog.vue'
 import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
+import { itemNames } from '@/modules/orders/api'
 import StudentForm from '../components/StudentForm.vue'
 import StudentGrades from '@/modules/grades/components/StudentGrades.vue'
 import MyTimetable from '@/modules/schedule/views/portal/MyTimetable.vue'
@@ -21,6 +22,8 @@ import StudentLearning from '@/modules/learning/components/StudentLearning.vue'
 import StudentReports from '@/modules/report/components/StudentReports.vue'
 import Residence from '@/modules/residence/Detail.vue'
 import { api } from '@/api/http'
+import SessionDialog from '@/modules/schedule/components/SessionDialog.vue'
+import type { SessionPreset } from '@/modules/schedule/api'
 import Contacts from '@/modules/residence/Contacts.vue'
 import Targets from '@/modules/admissions/Targets.vue'
 import { computeTotal, localName, useEdu, type ExamTypeDef, customFieldText } from '@/utils/edu'
@@ -162,6 +165,17 @@ function openOrderDrawer(oid: number) {
   drawer.value = true
 }
 const onOrderRow = (r: { id: number }) => openOrderDrawer(r.id)
+// 直接在学员页给课时包约课
+type Package = StudentDetail['vipPackages'][number]
+const bookOpen = ref(false)
+const bookPreset = ref<SessionPreset | null>(null)
+const canBook = (p: Package) => !s.value?.deletedAt && p.status === 'ACTIVE' && p.totalHours > p.usedHours + p.pendingHours
+  && (auth.can('schedule.edit') || (auth.can('schedule.own') && p.teachers.some((x) => x.teacher.id === auth.me?.id)))
+function book(p: Package) {
+  const only = p.teachers.length === 1 ? p.teachers[0].teacher.id : null
+  bookPreset.value = { kind: 'VIP', repeat: true, vipPackageId: p.id, campusId: s.value?.campusId, teacherId: auth.can('schedule.edit') ? only : auth.me?.id }
+  bookOpen.value = true
+}
 const teacherNames = (p: unknown) => (p as StudentDetail['vipPackages'][number]).teachers.map((t) => t.teacher.name).join('、')
 function onMore(cmd: string) {
   if (cmd === 'status') openStatus()
@@ -361,9 +375,9 @@ function onMore(cmd: string) {
             </div>
             <el-table :data="s.orders ?? []" size="small" @row-click="onOrderRow" class="click-rows">
               <el-table-column prop="orderNo" :label="t('students.messages.orderNumber')" width="140" />
-              <el-table-column :label="t('students.messages.tuitionPackage')" min-width="160">
+              <el-table-column :label="t('orders.messages.orderItems')" min-width="160">
                 <template #default="{ row }">
-                  {{ row.package?.name }}
+                  {{ itemNames(row) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.classAssignment')" width="90">
@@ -399,7 +413,10 @@ function onMore(cmd: string) {
           </el-tab-pane>
           <!-- 班课与 VIP -->
           <el-tab-pane :label="t('students.messages.groupClassesVip')" name="classes">
-            <h3 class="page-title">{{ t('students.messages.groupClasses') }}</h3>
+            <h3 class="page-title">
+              {{ t('students.messages.groupClasses') }}
+              <el-button v-if="auth.can('class.manage')" link type="primary" @click="router.push('/schedule/classes')">{{ t('schedule.menu.classes') }}</el-button>
+            </h3>
             <el-table :data="s.classGroups" size="small">
               <el-table-column prop="name" :label="t('students.messages.class')" min-width="160" />
               <el-table-column prop="subject" :label="t('students.messages.subject')" width="120" />
@@ -477,6 +494,11 @@ function onMore(cmd: string) {
                   <DictTag dict="vipStatuses" :value="row.status" />
                 </template>
               </el-table-column>
+              <el-table-column width="80">
+                <template #default="{ row }: any">
+                  <el-button v-if="canBook(row)" link type="primary" @click="book(row)">{{ t('schedule.bookLesson') }}</el-button>
+                </template>
+              </el-table-column>
               <template #empty><el-empty :description="t('students.messages.noVipHourPackages')" :image-size="60" /></template>
             </el-table>
           </el-tab-pane>
@@ -511,6 +533,7 @@ function onMore(cmd: string) {
           <el-button type="primary" @click="saveStatus">{{ t('common.save') }}</el-button>
         </template>
       </el-dialog>
+      <SessionDialog v-model="bookOpen" :preset="bookPreset" @saved="load" />
       <OrderCreateDialog v-model="orderDlg" :student="s" @created="load" />
       <OrderDrawer v-model="drawer" :order-id="drawerId" @changed="load" />
     </template>

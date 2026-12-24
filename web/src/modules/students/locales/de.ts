@@ -133,6 +133,7 @@ export default {
       copyAccountDetails: "Zugangsdaten kopieren",
       viewStudentRecord: "Studierendenakte anzeigen",
       enrollAnotherStudent: "Weitere Anmeldung",
+      arrangeClasses: "Unterricht planen",
       mySales: "Meine Verkäufe",
       myAssignedStudents2: "Meine Betreuung",
       recordSaved: "Akte gespeichert",

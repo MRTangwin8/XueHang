@@ -3,13 +3,15 @@
  * 往后补齐课次，保证未来 N 周都有课。
  *
  * - 只处理班课（VIP 课时包涉及课时账本，不自动续排）；状态改为「已结课」的班课不再续排。
- * - 只往今天之后补，不补过去的空档；同一班课在同一时刻已有课次时跳过（重复运行不会重复排）。
+ * - 单独改过的课次（临时调课）和已改规则的旧组不算规律；隔周、是否避开节假日按原来的重复规则。
+ * - 只往今天之后补，不补过去的空档；同一班课在同一时刻已有课次（含已取消的）时跳过，重复运行不会重复排。
  * - 与已有课次在教室或老师上冲突的时段直接跳过，不强制排入。
  * - 班课设置了起止日期且结束日期早于续排到的日期时，把结束日期顺延到最后一节课。
  *
  * 调用方：后台「业务规则 → 排课看板 → 班课按周自动续排」（定时任务），以及命令行
  *   node --import tsx scripts/extend-classes.ts --weeks 12
  */
+import { holidays } from '../../lib/holidays'
 import { prisma } from '../../lib/prisma'
 import { DEFAULT_TZ, dayjs } from '../../lib/time'
 import { findConflicts, localParts, round2, zoned } from './service'
@@ -21,6 +23,9 @@ export interface ExtendResult {
 }
 
 interface Pattern {
+  interval: number
+  skipHolidays: boolean
+  seriesId: number | null
   weekday: number
   startTime: string
   endTime: string
@@ -35,6 +40,7 @@ interface Pattern {
 export async function extendWeeklyClasses(weeks: number, log: (msg: string) => void = () => undefined): Promise<ExtendResult> {
   const result: ExtendResult = { classes: 0, created: 0, skippedConflicts: 0 }
   if (weeks <= 0) return result
+  const off = await holidays()
   const groups = await prisma.classGroup.findMany({
     // 学期制的开讲科目按学期时间割生成课次，不参与按周续排
     where: { deletedAt: null, status: 'ACTIVE', section: null },
@@ -43,26 +49,29 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
   for (const g of groups) {
     if (g.campus.deletedAt) continue
     const tz = g.campus.timezone || DEFAULT_TZ
+    const regular = { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' }, detached: false, OR: [{ seriesId: null }, { series: { ended: false } }] }
     const latest = await prisma.session.findFirst({
-      where: { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' } },
+      where: regular,
       orderBy: { startAt: 'desc' },
       select: { startAt: true },
     })
     if (!latest) continue
-    // 最近四周的课次 → 每周固定的上课规律
+    // 最近四周的课次 → 每周固定的上课规律；间隔更长的重复课（最多 8 周）回看一个间隔
     const recent = await prisma.session.findMany({
-      where: { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: new Date(latest.startAt.getTime() - 27 * 86_400_000), lte: latest.startAt } },
+      where: { ...regular, startAt: { gte: new Date(latest.startAt.getTime() - 55 * 86_400_000), lte: latest.startAt } },
       orderBy: { startAt: 'asc' },
-      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true },
+      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true, seriesId: true, series: { select: { interval: true, skipHolidays: true } } },
     })
     const patterns = new Map<string, Pattern>()
     for (const s of recent) {
+      if (latest.startAt.getTime() - s.startAt.getTime() >= Math.max(4, s.series?.interval ?? 1) * 7 * 86_400_000) continue
       const a = localParts(s.startAt, tz)
       const b = localParts(s.endAt, tz)
       if (a.date !== b.date) continue // 跨天的课次不按周续排
       const key = [a.weekday, a.time, b.time, s.roomId ?? '', s.teacherId ?? ''].join('|')
+      if (!s.seriesId && patterns.get(key)?.seriesId) continue // 同一时段的补课不改变原来的间隔
       patterns.set(key, {
-        weekday: a.weekday, startTime: a.time, endTime: b.time, roomId: s.roomId, teacherId: s.teacherId,
+        interval: s.series?.interval ?? 1, skipHolidays: s.series?.skipHolidays ?? true, seriesId: s.seriesId, weekday: a.weekday, startTime: a.time, endTime: b.time, roomId: s.roomId, teacherId: s.teacherId,
         hours: s.hours, title: s.title || g.name, lastDate: a.date,
       })
     }
@@ -72,10 +81,11 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
     const horizon = dayjs.utc(today).add(weeks * 7, 'day')
     const planned: { pattern: Pattern; startAt: Date; endAt: Date }[] = []
     for (const p of patterns.values()) {
-      let d = dayjs.utc(p.lastDate).add(7, 'day')
-      while (d.format('YYYY-MM-DD') < today) d = d.add(7, 'day')
-      for (; !d.isAfter(horizon); d = d.add(7, 'day')) {
+      let d = dayjs.utc(p.lastDate).add(7 * p.interval, 'day')
+      while (d.format('YYYY-MM-DD') < today) d = d.add(7 * p.interval, 'day')
+      for (; !d.isAfter(horizon); d = d.add(7 * p.interval, 'day')) {
         const date = d.format('YYYY-MM-DD')
+        if (p.skipHolidays && off.has(date)) continue
         planned.push({ pattern: p, startAt: zoned(date, p.startTime, tz), endAt: zoned(date, p.endTime, tz) })
       }
     }
@@ -84,9 +94,9 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
     let made = 0
     let lastEnd: Date | null = null
     await prisma.$transaction(async (tx) => {
-      // 已有课次（同一班课同一开始时刻）不重复排
+      // 已有课次（同一班课同一开始时刻）不重复排；教务取消掉的那一节也不补回来
       const existing = await tx.session.findMany({
-        where: { classGroupId: g.id, status: { not: 'CANCELLED' }, startAt: { in: planned.map((x) => x.startAt) } },
+        where: { classGroupId: g.id, startAt: { in: planned.map((x) => x.startAt) } },
         select: { startAt: true },
       })
       const taken = new Set(existing.map((s) => s.startAt.getTime()))
@@ -106,9 +116,13 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
         await tx.session.create({
           data: {
             campusId: g.campusId, kind: 'CLASS', title: x.pattern.title, roomId: x.pattern.roomId, teacherId: x.pattern.teacherId,
-            classGroupId: g.id, startAt: x.startAt, endAt: x.endAt, hours: round2(x.pattern.hours), status: 'SCHEDULED', note: '按周自动续排',
+            classGroupId: g.id, seriesId: x.pattern.seriesId, startAt: x.startAt, endAt: x.endAt, hours: round2(x.pattern.hours), status: 'SCHEDULED', note: '按周自动续排',
           },
         })
+        if (x.pattern.seriesId) {
+          const endDate = localParts(x.startAt, tz).date
+          await tx.sessionSeries.updateMany({ where: { id: x.pattern.seriesId, endDate: { lt: endDate } }, data: { endDate } })
+        }
         made++
         if (!lastEnd || x.endAt > lastEnd) lastEnd = x.endAt
       }

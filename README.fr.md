@@ -19,7 +19,8 @@ Ces trois fonctions sont désactivées par défaut. Activez-les séparément dan
 - **Examens et certificats** — Définissez niveaux, barèmes, matières, nombre de sessions et mois fixes pour le JLPT, l’EJU, l’IELTS (moyenne), le TOEFL, le Zhongkao, le Gaokao ou le CET.
 - **Dossiers personnalisés** — Rendez chaque champ visible ou obligatoire et modifiez son intitulé, par exemple « Niveau d’études » en « Classe » ou « École de langues » en « Établissement actuel ».
 - **Du premier contact à l’inscription** — Prenez en charge un prospect du vivier commun et suivez les échanges, le dossier, les forfaits, les règlements et les remboursements.
-- **Réservation des salles** — Planifiez en série par période et jour de semaine. Le calendrier commun aux groupes, cours particuliers (VIP) et autres réservations détecte les conflits de salle, d’enseignant et d’élève.
+- **Réservation des salles** — Répétez un cours chaque semaine ou toutes les quelques semaines en évitant les jours fériés. Le calendrier commun aux groupes, cours particuliers (VIP) et autres réservations détecte les conflits de salle, d’enseignant et d’élève.
+- **Avis de changement et abonnement au calendrier** — Élèves et enseignants sont prévenus des cours ajoutés, déplacés ou annulés, les changements liés étant réunis en un seul message. L’emploi du temps peut être ajouté à Google, Outlook ou Apple Calendar.
 - **Décompte des heures** — Distinguez le total, les heures confirmées, en attente et restantes des cours particuliers. L’élève confirme lui-même ou l’école active la confirmation automatique après le cours.
 - **Services pédagogiques** — Appel, rendez-vous de conseil et entretiens, correction de documents, facturation des impressions, annonces et ressources à télécharger.
 - **Devoirs par séance** — Joignez des fichiers, fixez une échéance et choisissez de noter ou non. Les élèves rendent texte, photos, PDF ou audio. Commentez, notez, renvoyez une photo annotée ou demandez une nouvelle version. Toutes sont conservées. Relances manuelles et automatiques avant échéance ; devoirs, réponses rédigées et documents à corriger sont regroupés.
@@ -114,7 +115,7 @@ Ces trois fonctions sont désactivées par défaut. Activez-les séparément dan
 | Centre d’information | Annonces et fichiers récents, tâches par rôle, cours et rendez-vous du jour, rapports quotidiens individuels et collectifs |
 | CRM | Prospects personnels, partagés et globaux, suivi, canaux, partenaires, statistiques et classement |
 | Élèves | Inscriptions, élèves suivis ou tous, dossiers, examens, certificats, admissions, notes, commandes, paiements, remboursements, cours et forfaits |
-| Scolarité | Réservation des salles, emploi du temps mensuel, planification en série, cours particuliers et collectifs, salles |
+| Scolarité | Réservation des salles, emploi du temps mensuel, cours récurrents, cours particuliers et collectifs, salles |
 | Espace enseignant | Annonces, planning, élèves suivis, comptes rendus, ressources et demandes de rémunération |
 | Services pédagogiques | Appel, réservation et suivi des consultations et entretiens, relecture, impressions, annonces et fichiers |
 | Devoirs | Par séance ou classe, liste des remises, notation, nouvelle remise, relances, échéances, file de correction et transfert des notes |

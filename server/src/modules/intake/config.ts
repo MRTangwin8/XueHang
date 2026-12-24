@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { audit } from '../../lib/audit'
-import { badRequest, notFound } from '../../lib/errors'
+import { badRequest, conflict, notFound } from '../../lib/errors'
 import { parse } from './parse'
 import { zId, zIdParam } from '../../lib/http'
 import { assertCampus, perm, staff } from '../../plugins/auth'
@@ -57,7 +57,7 @@ export function config(app: FastifyInstance) {
     })
   })
 
-  app.get('/terms', async (req) => prisma.intakeTerm.findMany({ where: { ...campuses(staff(req)), campus: { deletedAt: null } }, include: { campus: { select: { name: true } } }, orderBy: { startsAt: 'desc' } }))
+  app.get('/terms', async (req) => prisma.intakeTerm.findMany({ where: { ...campuses(staff(req)), campus: { deletedAt: null } }, include: { campus: { select: { name: true } }, _count: { select: { applicants: true } } }, orderBy: { startsAt: 'desc' } }))
 
   app.post('/terms', guard, async (req) => {
     const data = parse(term, req.body)
@@ -74,6 +74,17 @@ export function config(app: FastifyInstance) {
     const row = id ? await prisma.intakeTerm.update({ where: { id }, data }) : await prisma.intakeTerm.create({ data })
     await audit(req, id ? 'update' : 'create', 'IntakeTerm', row.id)
     return row
+  })
+
+  app.delete('/terms/:id', guard, async (req) => {
+    const { id } = parse(zIdParam, req.params)
+    const row = await prisma.intakeTerm.findUnique({ where: { id }, select: { campusId: true } })
+    if (!row) throw notFound()
+    assertCampus(staff(req), row.campusId)
+    // 条件写进删除语句，避免检查之后又有人登记出愿者
+    if (!(await prisma.intakeTerm.deleteMany({ where: { id, applicants: { none: {} } } })).count) throw conflict('该入学期已有出愿记录，不能删除')
+    await audit(req, 'delete', 'IntakeTerm', id)
+    return { ok: true }
   })
 
   app.get('/templates', guard, async () => (await prisma.intakeChecklist.findMany()).map(t => ({ ...t, countries: JSON.parse(t.countries), items: JSON.parse(t.items) })))

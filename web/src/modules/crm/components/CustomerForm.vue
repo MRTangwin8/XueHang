@@ -84,6 +84,8 @@ watch(visible, (v) => {
   formRef.value?.clearValidate()
 })
 
+watch(() => [form.wechat, form.qq, form.email], () => formRef.value?.clearValidate('phone'))
+
 async function checkDup() {
   if (!form.phone && !form.wechat && !form.qq) {
     dups.value = []
@@ -150,7 +152,7 @@ async function submit() {
       <div class="grid">
         <el-form-item :label="t('crm.messages.name')" prop="name"><el-input v-model="form.name" maxlength="50" /></el-form-item>
         <el-form-item :label="t('crm.messages.gender')"><DictSelect v-model="form.gender" dict="genders" radio /></el-form-item>
-        <el-form-item :label="t('crm.messages.phone')" prop="phone"><el-input v-model="form.phone" @blur="checkDup" /></el-form-item>
+        <el-form-item :label="t('crm.messages.phone')" prop="phone"><el-input v-model="form.phone" :placeholder="t('crm.messages.contactRequired')" @blur="checkDup" /></el-form-item>
         <el-form-item :label="t('crm.messages.wechat')"><el-input v-model="form.wechat" @blur="checkDup" /></el-form-item>
         <el-form-item label="QQ"><el-input v-model="form.qq" @blur="checkDup" /></el-form-item>
         <el-form-item :label="t('crm.messages.email')"><el-input v-model="form.email" /></el-form-item>

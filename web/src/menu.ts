@@ -24,11 +24,11 @@ export type MenuGroupKey = (typeof MENU_GROUPS)[number]['key']
  */
 export const MENU_TABS = {
   daily: {},
-  customers: {},
+  customers: { remember: true },
   crmStats: {},
   channels: {},
   intake: { keep: ['termId'] },
-  students: {},
+  students: { remember: true },
   residence: {},
   billing: {},
   products: {},

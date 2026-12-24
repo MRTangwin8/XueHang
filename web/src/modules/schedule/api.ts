@@ -15,6 +15,8 @@ export interface SessionItem {
   teacherId: number | null
   classGroupId: number | null
   vipPackageId: number | null
+  termSlot?: string | null
+  detached?: boolean
   seriesId: number | null
   startAt: string
   endAt: string
@@ -29,7 +31,7 @@ export interface SessionItem {
   teacher: Ref | null
   classGroup: Ref | null
   vipPackage: (Ref & { student: Ref }) | null
-  series: { id: number; startDate: string; endDate: string; weekdays: string; startTime: string; endTime: string } | null
+  series: { interval: number; skipHolidays: boolean; id: number; startDate: string; endDate: string; weekdays: string; startTime: string; endTime: string } | null
   hasRecord: boolean
   canEdit: boolean
 }
@@ -55,6 +57,7 @@ export interface SessionDetail extends Omit<SessionItem, 'vipPackage' | 'classGr
 
 export type ConflictReason = 'ROOM' | 'TEACHER' | 'STUDENT'
 export interface ConflictInfo {
+  hidden?: boolean
   sessionId: number
   kind: SessionKind
   title: string
@@ -134,6 +137,7 @@ export interface VipDetail extends VipPackage { sessions: SessionItem[] }
 
 /** 新建课次对话框的预填值 */
 export interface SessionPreset {
+  repeat?: boolean
   note?: string
   hours?: number
   kind?: SessionKind
@@ -173,18 +177,35 @@ export interface SessionPayload {
   note?: string | null
   force?: boolean
 }
-export interface BatchPayload extends SessionPayload {
-  startDate: string
-  endDate: string
+export interface Repeat {
+  interval: number
   weekdays: number[]
-  startTime: string
-  endTime: string
-  skipConflicts?: boolean
+  end: { mode: 'UNTIL'; date: string } | { mode: 'COUNT'; count: number } | { mode: 'HOURS' }
+  skipHolidays: boolean
+  includeDates: string[]
+  forceDates: string[]
+  excludeDates: string[]
 }
-export interface BatchPreviewItem { date: string; weekday: number; startAt: string; endAt: string; conflicts: ConflictInfo[] }
-export interface BatchResult { seriesId: number; created: number; totalHours: number; skipped: { date: string; weekday: number; conflicts: ConflictInfo[] }[] }
-
+export interface PlanInput extends SessionPayload {
+  date: string; startTime: string; endTime: string; scope: EditScope
+  repeat?: Repeat; sessionId?: number; focusDate?: string; expected?: string[]
+}
+export interface PlanItem {
+  date: string; weekday: number; status: 'OK' | 'HOLIDAY' | 'CONFLICT'; included: boolean; conflicts: ConflictInfo[]
+}
+export interface Plan {
+  items: PlanItem[]; count: number; hours: number; remaining?: number; endDate: string | null; short?: number
+  rooms: { id: number; busy: number }[]
+  changes?: { moved: number; created: number; cancelled: number; kept: number }
+  timezone: string
+  day: { date: string; busy: { hidden?: boolean; startAt: string; endAt: string; title: string; reasons: ConflictReason[]; mine: boolean }[] }
+}
+export interface CalendarFeed { path: string | null; lastUsedAt: string | null }
 export interface UpdatePayload {
+  /** false = 不通知学员和老师 */
+  notify?: boolean
+  repeat?: Repeat
+  expected?: string[]
   title?: string
   roomId?: number | null
   teacherId?: number | null
@@ -206,18 +227,19 @@ export const scheduleApi = {
   // 课次
   sessions: (q: SessionQuery) => api.get<SessionItem[]>('/schedule/sessions', clean(q)),
   session: (id: number) => api.get<SessionDetail>(`/schedule/sessions/${id}`),
-  check: (items: { roomId?: number | null; teacherId?: number | null; vipPackageId?: number | null; startAt: string; endAt: string; excludeId?: number | null }[]) =>
-    api.post<ConflictInfo[][]>('/schedule/sessions/check', { items }, silent),
-  create: (body: SessionPayload & { startAt: string; endAt: string }) => api.post<SessionItem>('/schedule/sessions', body, silent),
+  plan: (body: PlanInput) => api.post<Plan>('/schedule/sessions/plan', body, silent),
+  create: (body: PlanInput) => api.post('/schedule/sessions', body, silent),
   update: (id: number, body: UpdatePayload) => api.put<{ updated: number; skipped: number; hoursDelta: number }>(`/schedule/sessions/${id}`, body, silent),
-  cancel: (id: number, body: { scope: EditScope; reason?: string }) => api.post<{ cancelled: number; skipped: number; releasedHours: number }>(`/schedule/sessions/${id}/cancel`, body),
+  /** 本人的日历订阅链接 */
+  calendar: () => api.get<CalendarFeed>('/schedule/calendar'),
+  renewCalendar: () => api.post<CalendarFeed>('/schedule/calendar', {}),
+  stopCalendar: () => api.delete<CalendarFeed>('/schedule/calendar'),
+  cancel: (id: number, body: { scope: EditScope; reason?: string; notify?: boolean }) => api.post<{ cancelled: number; skipped: number; releasedHours: number }>(`/schedule/sessions/${id}/cancel`, body),
   confirm: (id: number) => api.post(`/schedule/sessions/${id}/confirm`, {}),
   checkIn: (id: number) => api.post<{ checkInAt: string }>(`/schedule/sessions/${id}/check-in`, {}),
   checkOut: (id: number) => api.post<{ checkOutAt: string }>(`/schedule/sessions/${id}/check-out`, {}),
   setCheck: (id: number, b: { checkInAt: string | null; checkOutAt: string | null }) => api.put(`/schedule/sessions/${id}/check`, b),
   saveRecord: (id: number, body: { content: string; homework?: string | null; performance?: string | null; studentVisible?: boolean }) => api.put<LessonRecord>(`/schedule/sessions/${id}/record`, body),
-  batchPreview: (body: BatchPayload) => api.post<BatchPreviewItem[]>('/schedule/sessions/batch/preview', body),
-  batch: (body: BatchPayload) => api.post<BatchResult>('/schedule/sessions/batch', body, silent),
 
   // 教室
   rooms: (campusId?: number | null, includeInactive = false) => api.get<Room[]>('/schedule/rooms', clean({ campusId, includeInactive: includeInactive || undefined })),

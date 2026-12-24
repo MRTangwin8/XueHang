@@ -47,7 +47,7 @@ export interface Payment {
   note: string | null
   createdAt: string
   deletable?: boolean
-  order?: { id: number; orderNo: string; campus?: { name: string }; student: StudentLite; package?: { name: string } | null }
+  order?: { id: number; orderNo: string; campus?: { name: string }; student: StudentLite; items?: { name: string }[]; package?: { name: string } | null }
 }
 
 export interface Refund {
@@ -59,7 +59,7 @@ export interface Refund {
   refundedAt: string
   reason: string | null
   operator?: UserLite | null
-  order?: { id: number; orderNo: string; campus?: { name: string }; student: StudentLite; package?: { name: string } | null }
+  order?: { id: number; orderNo: string; campus?: { name: string }; student: StudentLite; items?: { name: string }[]; package?: { name: string } | null }
 }
 
 export interface OrderRow {
@@ -176,4 +176,11 @@ export function cleanParams(o: Record<string, unknown>) {
 export function sumsText(sums: Sums | undefined, fmt: (v: number, c: string) => string) {
   const e = Object.entries(sums ?? {})
   return e.length ? e.map(([c, v]) => fmt(v, c)).join(' / ') : fmt(0, 'JPY')
+}
+
+/** 订单内容：收费明细名称，超过两项时缩写；没有明细的旧订单用套餐名 */
+export function itemNames(o?: { items?: { name: string }[]; package?: { name: string } | null } | null) {
+  const all = (o?.items ?? []).map((i) => i.name)
+  const names = all.filter((n) => !all.some((m) => n === `${m} VIP`))
+  return names.length ? names.slice(0, 2).join('、') + (names.length > 2 ? ` +${names.length - 2}` : '') : o?.package?.name ?? ''
 }

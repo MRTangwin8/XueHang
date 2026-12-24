@@ -105,6 +105,9 @@ model VipPackageTeacher {
 
 /// 批量排课批次：起止日期 + 星期 + 时间段
 model SessionSeries {
+  interval     Int       @default(1)
+  skipHolidays Boolean   @default(true)
+  ended        Boolean   @default(false) /// 从某节起改了规则、已由新的一组接替：自动续排不再沿用
   id          Int       @id @default(autoincrement())
   startDate   String /// YYYY-MM-DD（校区时区）
   endDate     String /// YYYY-MM-DD
@@ -119,6 +122,7 @@ model SessionSeries {
 
 /// 统一课次：班课 / VIP / 其他占用（会议、活动）
 model Session {
+  detached     Boolean        @default(false)
   trials       TrialBooking[]
   id           Int            @id @default(autoincrement())
   campusId     Int
@@ -153,6 +157,9 @@ model Session {
   plannedRoomId  Int?
   /// 讲义通知：最后一次通知学员时的状态（如 CANCELLED、开始时间 + 教室），后台任务据此合并、去重
   noticeState    String?
+  /// 课前提醒：已按哪个开始时间提醒过；改期后与 startAt 不同，会重新提醒
+  remindedFor    DateTime?
+  notice         SessionNotice?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
@@ -172,6 +179,30 @@ model Session {
   @@index([vipPackageId])
   @@index([classGroupId])
   @@index([classGroupId, termSlot, plannedStartAt])
+}
+
+/// 待发的课次变动：学员和老师最后知道的安排（status 为空 = 新排的课）。静默几分钟后合并通知，发出即删除
+model SessionNotice {
+  sessionId Int       @id
+  session   Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  status    String?
+  startAt   DateTime?
+  endAt     DateTime?
+  roomId    Int?
+  teacherId Int?
+  /// 改动人（不通知本人）；先后由不同的人改过时为空
+  actorId   Int?
+  updatedAt DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
+/// 日历订阅链接。owner：u12 = 教职工，s34 = 学员；链接签名由 nonce 和 JWT_SECRET 算出，不存链接本身
+model CalendarFeed {
+  owner      String    @id
+  nonce      String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
 }
 
 /// 课堂记录（班课 / VIP 通用）

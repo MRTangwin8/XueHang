@@ -11,7 +11,7 @@ import { useDict } from '@/stores/dict'
 import { money, useIsMobile, downloadFile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import OrderDrawer from '../components/OrderDrawer.vue'
-import { ordersApi, cleanParams, type Payment, type Sums } from '../api'
+import { itemNames, ordersApi, cleanParams, type Payment, type Sums } from '../api'
 import { useUrlFilters } from '../useUrlFilters'
 
 const { t } = useI18n()
@@ -125,7 +125,7 @@ function open(p: Payment) {
             </b>
           </div>
           <div class="c-line">{{ dict.label('paymentKinds', p.kind) }} · {{ dict.label('paymentMethods', p.method) }} · {{ fmtDate(p.paidAt) }}</div>
-          <div class="c-line muted">{{ t('orders.messages.handledBy2', { p1: p.payee?.name ?? '—', p2: p.order?.package?.name }) }}</div>
+          <div class="c-line muted">{{ t('orders.messages.handledBy2', { p1: p.payee?.name ?? '—', p2: itemNames(p.order) }) }}</div>
         </div>
       </div>
       <el-table v-else v-loading="loading" :data="rows" class="click-rows" @row-click="open">
@@ -142,9 +142,9 @@ function open(p: Payment) {
         <el-table-column :label="t('orders.messages.student')" min-width="120">
           <template #default="{ row }">{{ row.order?.student.name }}<div class="muted">{{ row.order?.student.studentNo }}</div></template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.tuitionPackage')" min-width="160" show-overflow-tooltip>
+        <el-table-column :label="t('orders.messages.orderItems')" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.order?.package?.name }}
+            {{ itemNames(row.order) }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.category')" min-width="120">

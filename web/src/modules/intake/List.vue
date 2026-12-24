@@ -92,7 +92,7 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
 <template>
   <div class="page">
     <el-empty v-if="ready && !terms.length" class="page-card" :description="tr('emptyTerm')">
-      <el-button v-if="admin" type="primary" @click="router.push('/intake/terms')">{{ tr('createTerm') }}</el-button>
+      <el-button v-if="admin" type="primary" @click="router.push('/intake/terms?new=1')">{{ tr('createTerm') }}</el-button>
     </el-empty>
     <template v-else-if="ready">
       <div class="head">

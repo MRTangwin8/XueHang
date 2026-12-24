@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
@@ -10,6 +11,7 @@ import Fields from './Fields.vue'
 import { categories, normalize, newItem } from './model'
 
 const props = defineProps<{ mode: 'terms' | 'templates' }>()
+const route = useRoute(), router = useRouter()
 const { t } = useI18n(), auth = useAuth(), width = useDialogWidth('900px')
 const rows = ref<any[]>([]), f = ref<any>(), open = ref(false), busy = ref(false)
 const admin = computed(() => auth.can('intake.manage') && !auth.me?.readOnly)
@@ -20,13 +22,18 @@ async function load() {
   const data = await api.get<any[]>('/intake/' + mode)
   if (props.mode === mode) rows.value = data
 }
-watch(() => props.mode, () => { open.value = false; void load() }, { immediate: true })
+watch(() => props.mode, () => { rows.value = []; open.value = false; void load() }, { immediate: true })
 function edit(row?: any) {
   if (row) f.value = normalize(JSON.parse(JSON.stringify(row)))
-  else if (props.mode === 'terms') f.value = { status: 'OPEN', capacity: 1, campusId: auth.me?.campusId }
+  else if (props.mode === 'terms') f.value = { status: 'OPEN', capacity: null, campusId: auth.me?.campusId }
   else f.value = { countries: [], items: [newItem()] }
   open.value = true
 }
+onMounted(() => {
+  if (!route.query.new || !admin.value) return
+  edit()
+  void router.replace({ query: { ...route.query, new: undefined } })
+})
 async function save() {
   const data = f.value
   if (!data.name?.trim()) return ElMessage.warning(tr('requiredHint'))
@@ -48,7 +55,7 @@ async function remove(row: any, index?: number) {
   const message = t('common.confirmDelete', { name: row.name || tr('itemName') })
   if (!await ElMessageBox.confirm(message).catch(() => false)) return
   if (index != null) return f.value.items.splice(index, 1)
-  await api.delete('/intake/templates/' + row.id)
+  await api.delete(`/intake/${props.mode}/${row.id}`)
   await load()
 }
 function move(i: number, by: number) {
@@ -79,7 +86,7 @@ function move(i: number, by: number) {
         <el-table-column v-if="admin" :label="t('common.operation')" width="145">
           <template #default="{ row }: any">
             <el-button link type="primary" @click="edit(row)">{{ t('common.edit') }}</el-button>
-            <el-button v-if="row.countries?.length" link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
+            <el-button v-if="mode === 'terms' ? !row._count?.applicants : row.countries?.length" link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>

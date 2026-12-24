@@ -15,6 +15,7 @@ import { dayjs, fmtTime, today, toApi } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
 import { useSite } from '@/stores/site'
 import { portalOn } from '@/utils/portal'
+import CalendarSubscribe from '../../components/CalendarSubscribe.vue'
 import { portalApi, scheduleApi, type TimetableItem } from '../../api'
 import { downloadTimetable } from '../../exportTimetable'
 import { addDays, dateOf, kindStyle, KIND_LABEL, mondayOf, timeRange, weekdayLabel } from '../../utils'
@@ -199,6 +200,7 @@ async function exportImage() {
           <span><i class="dot" :style="kindStyle('CLASS')" /> {{ KIND_LABEL.CLASS }}</span>
           <span><i class="dot" :style="kindStyle('VIP')" /> VIP</span>
         </span>
+        <CalendarSubscribe v-if="!props.studentId" size="small" />
         <el-button size="small" icon="Picture" :loading="exporting" @click="exportImage">{{ t('schedule.exportImage') }}</el-button>
         <el-radio-group v-model="view" size="small">
           <el-radio-button value="week">{{ t('schedule.portalTimetable.week') }}</el-radio-button>
@@ -328,6 +330,7 @@ async function exportImage() {
 .sum-next { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 240px; }
 .next-title { padding: 1px 8px; border-radius: 6px; background: var(--bg); color: var(--c); font-weight: 600; }
 .tt-bar { align-items: center; }
+.tt-bar > .el-button { margin: 0; }
 .range { font-size: 15px; }
 .legend { display: inline-flex; align-items: center; gap: 12px; font-size: 12px; color: var(--xh-text-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
@@ -381,6 +384,7 @@ async function exportImage() {
 @media (max-width: 767px) {
   .mcell { min-height: 52px; align-items: center; }
   .mnum { align-self: center; }
-  .legend { display: none; }
+  .legend, .tt-bar .spacer { display: none; }
+  .tt-bar > .el-button { flex: 1 1 40%; }
 }
 </style>

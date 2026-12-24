@@ -14,6 +14,7 @@ import { hasPerm, inCampus } from '../../plugins/auth'
 import type { Tx } from '../../lib/prisma'
 import { badRequest, notFound } from '../../lib/errors'
 import { dayjs, DEFAULT_TZ } from '../../lib/time'
+import { recordChanges, type ChangeBy } from './notices'
 
 /** 浮点容差：课时最多两位小数 */
 const EPS = 1e-6
@@ -55,6 +56,7 @@ export interface ConflictQuery {
 export type ConflictReason = 'ROOM' | 'TEACHER' | 'STUDENT'
 
 export interface ConflictInfo {
+  hidden?: boolean
   sessionId: number
   kind: string
   title: string
@@ -73,7 +75,7 @@ export const REASON_LABEL: Record<ConflictReason, string> = { ROOM: '教室占�
  * 对每个查询项返回与之冲突的已有课次（非取消、时间重叠 a.start < b.end && b.start < a.end）。
  * 所有项合并成一次数据库查询，批量 200 条也只查一次。
  */
-export async function findConflicts(tx: Tx, items: ConflictQuery[]): Promise<ConflictInfo[][]> {
+export async function findConflicts(tx: Tx, items: ConflictQuery[], me?: StaffPrincipal): Promise<ConflictInfo[][]> {
   if (!items.length) return []
   // VIP 包 → 学生
   const pkgIds = [...new Set(items.map((i) => i.vipPackageId).filter((v): v is number => !!v))]
@@ -116,9 +118,10 @@ export async function findConflicts(tx: Tx, items: ConflictQuery[]): Promise<Con
       if (it.teacherId && s.teacherId === it.teacherId) reasons.push('TEACHER')
       if (sid && s.vipPackage?.studentId === sid) reasons.push('STUDENT')
       if (!reasons.length) continue
+      const hidden = me && isOwnOnly(me) && s.teacherId !== me.id
       out.push({
-        sessionId: s.id, kind: s.kind, title: s.title, startAt: s.startAt, endAt: s.endAt, status: s.status,
-        room: s.room, teacher: s.teacher, student: s.vipPackage?.student ?? null, reasons,
+        hidden: hidden || undefined, sessionId: s.id, kind: s.kind, title: hidden ? '已占用' : s.title, startAt: s.startAt, endAt: s.endAt, status: s.status,
+        room: s.room, teacher: hidden ? null : s.teacher, student: hidden ? null : s.vipPackage?.student ?? null, reasons,
       })
     }
     return out
@@ -212,11 +215,12 @@ export async function confirmSession(tx: Tx, sessionId: number, by: 'STUDENT' | 
  * 取消课次：SCHEDULED 的 VIP 退回 pending，CONFIRMED 的退回 used。
  * expectStatus 用于并发保护：只有当前状态仍是读取时的状态才会取消。
  */
-export async function cancelSession(tx: Tx, sessionId: number, expectStatus: 'SCHEDULED' | 'CONFIRMED', reason?: string | null): Promise<boolean> {
-  const cur = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: { kind: true, vipPackageId: true, hours: true, note: true } })
+export async function cancelSession(tx: Tx, sessionId: number, expectStatus: 'SCHEDULED' | 'CONFIRMED', reason?: string | null, by?: ChangeBy): Promise<boolean> {
+  const cur = await tx.session.findUniqueOrThrow({ where: { id: sessionId } })
   const note = reason ? [cur.note, `【取消】${reason}`].filter(Boolean).join('\n') : cur.note
-  const r = await tx.session.updateMany({ where: { id: sessionId, status: expectStatus }, data: { status: 'CANCELLED', note } })
+  const r = await tx.session.updateMany({ where: { id: sessionId, status: expectStatus, updatedAt: cur.updatedAt }, data: { status: 'CANCELLED', note } })
   if (r.count === 0) return false
+  await recordChanges(tx, [{ id: sessionId, before: cur }], by)
   if (cur.kind === 'VIP' && cur.vipPackageId) await releaseHours(tx, cur.vipPackageId, cur.hours, expectStatus === 'CONFIRMED' ? 'used' : 'pending')
   return true
 }

@@ -14,6 +14,7 @@ import BatchImport from '@/components/BatchImport.vue'
 import { useDict } from '@/stores/dict'
 import { useIsMobile } from '@/utils/format'
 import OrderForm from '@/modules/orders/components/OrderForm.vue'
+import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
 import { ordersApi, type Quote } from '@/modules/orders/api'
 import StudentForm from '../components/StudentForm.vue'
 import { emptyStudentForm, studentPayload, studentsApi, type StudentFormModel } from '../api'
@@ -38,7 +39,8 @@ const saving = ref(false)
 const customer = ref<{ id: number; name: string } | null>(null)
 /** 已创建的学员（第二步订单失败后重试时复用） */
 const created = ref<{ id: number; studentNo: string; initialPassword: string } | null>(null)
-const result = ref<{ orderNo: string; packageName: string } | null>(null)
+const result = ref<{ id: number; orderNo: string; packageName: string } | null>(null)
+const payOpen = ref(false)
 
 interface CustomerLite {
   id: number; name: string; gender: string | null; phone: string | null; wechat: string | null; qq: string | null; email: string | null
@@ -121,7 +123,7 @@ async function submit() {
     }
     const packageName = orderRef.value.packageName
     const o = await ordersApi.create(orderRef.value.payload(created.value.id))
-    result.value = { orderNo: o.orderNo, packageName }
+    result.value = { id: o.id, orderNo: o.orderNo, packageName }
     step.value = 2
     window.scrollTo({ top: 0 })
   } catch {
@@ -183,9 +185,7 @@ async function copyAccount() {
       <h3 class="page-title">
         {{ t('students.messages.coursePayment') }}
         <span class="muted" style="font-weight: 400">
-          {{ form.name }}
-          ·
-          {{ form.languageSchool }}
+          {{ [form.name, form.languageSchool].filter(Boolean).join(' · ') }}
         </span>
       </h3>
       <OrderForm :key="resetKey+':'+quoteId" :initial="selected" ref="orderRef" :campus-id="form.campusId" />
@@ -209,10 +209,13 @@ async function copyAccount() {
         </template>
         <template #extra>
           <el-button icon="CopyDocument" @click="copyAccount">{{ t('students.messages.copyAccountDetails') }}</el-button>
-          <el-button type="primary" @click="router.push(`/students/${created.id}`)">{{ t('students.messages.viewStudentRecord') }}</el-button>
+          <el-button v-if="result && auth.can('order.pay')" type="primary" @click="payOpen = true">{{ t('orders.messages.recordPayment') }}</el-button>
+          <el-button v-if="auth.can(['schedule.edit', 'class.manage'])" @click="router.push(`/students/${created.id}?tab=classes`)">{{ t('students.messages.arrangeClasses') }}</el-button>
+          <el-button @click="router.push(`/students/${created.id}`)">{{ t('students.messages.viewStudentRecord') }}</el-button>
           <el-button @click="resetAll">{{ t('students.messages.enrollAnotherStudent') }}</el-button>
         </template>
       </el-result>
+      <OrderDrawer v-if="result" v-model="payOpen" :order-id="result.id" />
     </div>
   </div>
 </template>

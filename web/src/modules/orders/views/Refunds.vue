@@ -8,7 +8,7 @@ import { useDict } from '@/stores/dict'
 import { money, useIsMobile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import OrderDrawer from '../components/OrderDrawer.vue'
-import { ordersApi, type Refund, type Sums } from '../api'
+import { itemNames, ordersApi, type Refund, type Sums } from '../api'
 import { useUrlFilters } from '../useUrlFilters'
 
 const { t } = useI18n()
@@ -116,9 +116,9 @@ function open(r: Refund) {
         <el-table-column :label="t('orders.messages.student')" min-width="120">
           <template #default="{ row }">{{ row.order?.student.name }}<div class="muted">{{ row.order?.student.studentNo }}</div></template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.tuitionPackage')" min-width="160" show-overflow-tooltip>
+        <el-table-column :label="t('orders.messages.orderItems')" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.order?.package?.name }}
+            {{ itemNames(row.order) }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.amount')" width="120" align="right">

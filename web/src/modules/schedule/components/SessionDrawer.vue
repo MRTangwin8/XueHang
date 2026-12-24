@@ -80,17 +80,19 @@ async function confirm() {
 
 // ---------------- 取消 / 删除 ----------------
 const cancelVisible = ref(false)
-const cancelForm = reactive({ scope: 'one' as EditScope, reason: '' })
+const cancelForm = reactive({ scope: 'one' as EditScope, reason: '', notify: true })
+const canNotify = computed(() => useDict().rules?.scheduleNotice !== false && !!s.value
+  && (cancelForm.scope !== 'one' || new Date(s.value.endAt) > new Date()) && (s.value.kind !== 'OTHER' || !!s.value.teacher))
 const isConfirmed = computed(() => s.value?.status === 'CONFIRMED')
 function openCancel() {
-  Object.assign(cancelForm, { scope: 'one', reason: '' })
+  Object.assign(cancelForm, { scope: 'one', reason: '', notify: true })
   cancelVisible.value = true
 }
 async function doCancel() {
   if (!s.value) return
   busy.value = true
   try {
-    const r = await scheduleApi.cancel(s.value.id, { scope: isConfirmed.value ? 'one' : cancelForm.scope, reason: cancelForm.reason.trim() || undefined })
+    const r = await scheduleApi.cancel(s.value.id, { scope: isConfirmed.value ? 'one' : cancelForm.scope, reason: cancelForm.reason.trim() || undefined, notify: cancelForm.notify })
     ElMessage.success(t('schedule.cancelResult', { p0: isConfirmed.value ? t('common.deleted') : t('schedule.cancelled'), p1: r.cancelled,
       p2: r.releasedHours ? t('schedule.hReturned', { p0: r.releasedHours }) : '', p3: r.skipped ? t('schedule.sessionsSkipped', { p0: r.skipped }) : '' }))
     cancelVisible.value = false
@@ -196,7 +198,7 @@ async function saveRecord() {
             t('schedule.confirmSession')
           }}</el-button>
           <el-button icon="Edit" @click="editVisible = true">{{ isConfirmed ? t('common.remark') : t('schedule.modify') }}</el-button>
-          <el-button v-if="s.status === 'SCHEDULED'" icon="CloseBold" @click="openCancel">{{ t('common.cancel') }}</el-button>
+          <el-button v-if="s.status === 'SCHEDULED'" icon="CloseBold" @click="openCancel">{{ t('schedule.cancelSession') }}</el-button>
           <el-button v-else-if="isConfirmed && s.canCancelConfirmed" type="danger" plain icon="Delete" @click="openCancel">{{
             t('schedule.deleteConfirmed')
           }}</el-button>
@@ -228,7 +230,7 @@ async function saveRecord() {
             s.vipPackage.name
           }}</el-descriptions-item>
           <el-descriptions-item v-if="s.kind === 'VIP' || s.hours" :label="t('schedule.lessonHours')">{{ s.hours }}h</el-descriptions-item>
-          <el-descriptions-item v-if="s.series" :label="t('schedule.series')">
+          <el-descriptions-item v-if="s.series" :label="t('schedule.repeat')">
             {{ t('schedule.sessionsInTotal', { p0: s.series.startDate, p1: s.series.endDate, p2: weekdaysText, p3: s.seriesCount }) }}
           </el-descriptions-item>
           <el-descriptions-item v-if="s.confirmedAt" :label="t('common.confirmTitle')">{{
@@ -346,6 +348,7 @@ async function saveRecord() {
           maxlength="500"
           :placeholder="t('schedule.eGStudentAbsencePublicHoliday')"
         /></el-form-item>
+        <el-checkbox v-if="canNotify" v-model="cancelForm.notify">{{ t(s?.kind === 'OTHER' ? 'schedule.notifyTeacher' : 'schedule.notifyPeople') }}</el-checkbox>
       </el-form>
       <template #footer>
         <el-button @click="cancelVisible = false">{{ t('common.back') }}</el-button>

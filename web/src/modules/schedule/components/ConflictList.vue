@@ -1,18 +1,21 @@
 <script setup lang="ts">
 /** 冲突明细列表 */
-import { fmtMonthDay } from '@/utils/time'
+import { useI18n } from 'vue-i18n'
+import { dayjs, TZ } from '@/utils/time'
 import type { ConflictInfo } from '../api'
-import { KIND_LABEL, REASON_LABEL, kindStyle, timeRange } from '../utils'
+import { KIND_LABEL, REASON_LABEL, kindStyle } from '../utils'
 
-defineProps<{ items: ConflictInfo[]; compact?: boolean }>()
+const { t } = useI18n()
+const props = defineProps<{ items: ConflictInfo[]; compact?: boolean; timezone?: string }>()
+const local = (iso: string, format: string) => dayjs(iso).tz(props.timezone ?? TZ).format(format)
 </script>
 
 <template>
   <ul class="conflicts" :class="{ compact }">
     <li v-for="c in items" :key="c.sessionId" :style="kindStyle(c.kind)">
-      <span class="when">{{ fmtMonthDay(c.startAt) }} {{ timeRange(c) }}</span>
+      <span class="when">{{ local(c.startAt, 'MM/DD HH:mm') }}–{{ local(c.endAt, 'HH:mm') }}</span>
       <span class="kind">{{ KIND_LABEL[c.kind] }}</span>
-      <span class="title">{{ c.title }}</span>
+      <span class="title">{{ c.hidden ? t('schedule.occupied') : c.title }}</span>
       <span class="meta">
         <template v-if="c.room">{{ c.room.name }}</template>
         <template v-if="c.teacher"> · {{ c.teacher.name }}</template>

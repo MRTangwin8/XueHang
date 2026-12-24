@@ -211,6 +211,9 @@ export default {
       noIpLimit: "Sin restricciones",
       alertEnabledHint: "Se comprueba cada hora y justo después de pasar lista, registrar asistencia o entregar una tarea. El docente asignado recibe avisos por ausencias consecutivas, tareas vencidas o baja asistencia, como máximo una vez al día por estudiante. Marque la alerta como vista en Centro del docente → Alertas de estudiantes para silenciarla durante 7 días. Al desactivar esta opción se cierran todas las alertas.",
       alertLowRateHint: "Introduzca 0 para desactivar los avisos de baja asistencia. Solo se incluyen las clases en las que se pasó lista. Los permisos cuentan como ausencias.",
+      scheduleNoticeHint: "Avisa a los alumnos y docentes afectados cuando se añade, mueve o cancela una clase, o cambia el aula o el docente. Se envía unos dos minutos después del último cambio, en un solo mensaje por persona. Si el cambio se deshace antes, no se envía nada. También por correo si está configurado.",
+      lessonRemindHoursHint: "Recuerda cada clase una vez a alumnos y docentes, y de nuevo si cambia de hora. 0 = sin recordatorio.",
+      calendarFeedEnabledHint: "Docentes (Mi horario) y alumnos (portal) pueden crear un enlace privado para Google, Outlook o Apple Calendar. Al desactivarlo, todos los enlaces dejan de funcionar de inmediato.",
       numberingHint: "Los prefijos solo afectan a estudiantes y pedidos creados posteriormente.",
       groups: { academic: "Gestión académica", learning: "Registro de asistencia y alertas", portal: "Portal del estudiante", timetable: "Exportar horario", vip: "Clases VIP", interview: "Entrevistas", document: "Revisión de documentos", print: "Impresión", student: "Expedientes", board: "Panel de horarios", customer: "Fondo de clientes", numbering: "Numeración y archivos", login: "Seguridad de acceso", dicts: "Listas desplegables", money: "Moneda / unidad", demo: "Demostración" },
       fields: {
@@ -232,6 +235,7 @@ export default {
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Precio blanco y negro (por hoja)",
         printPriceColor: "Precio color (por hoja)", printCurrency: "Moneda / unidad de impresión", wageCurrency: "Moneda / unidad de salarios", readOnlyCanSchedule: "Las cuentas de solo lectura (demo) pueden programar", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
         maxAdmissions: "Maximum admissions",
+        scheduleNotice: "Avisos de cambios de horario", lessonRemindHours: "Recordatorio de clase (horas antes)", calendarFeedEnabled: "Suscripción al calendario",
         boardStartHour: "Hora de inicio del panel", boardEndHour: "Hora de fin del panel", customerRecycleEnabled: "Reciclar automáticamente clientes inactivos",
         customerRecycleDays: "Días sin seguimiento", studentNoPrefix: "Prefijo del número de estudiante", orderNoPrefix: "Prefijo del número de pedido",
         uploadMaxMB: "Tamaño máximo por archivo (MB)", loginMaxFailures: "Límite de fallos de la cuenta",

@@ -124,7 +124,8 @@ function logout() {
 .tag { font-size: 12px; color: var(--xh-primary); background: var(--xh-primary-soft); padding: 2px 8px; border-radius: 10px; }
 .top-nav { display: flex; gap: 4px; margin-left: 16px; flex: 1; min-width: 0; position: relative; }
 .nav-item { display: flex; align-items: center; gap: 6px; padding: 8px 12px; color: #475569; text-decoration: none; white-space: nowrap; border-radius: 8px; cursor: pointer; outline: none; }
-.measure { position: absolute; left: 0; top: 0; display: flex; gap: 4px; visibility: hidden; pointer-events: none; }
+.measure > * { flex-shrink: 0; }
+.measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; display: flex; gap: 4px; visibility: hidden; pointer-events: none; }
 .bar > :not(.top-nav) { flex-shrink: 0; }
 :global(.more-active) { color: var(--xh-primary) !important; font-weight: 600; }
 .nav-item:hover { background: #f5f6fb; }

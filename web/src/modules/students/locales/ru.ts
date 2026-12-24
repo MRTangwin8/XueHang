@@ -133,6 +133,7 @@ export default {
       copyAccountDetails: "Скопировать данные аккаунта",
       viewStudentRecord: "Открыть карточку студента",
       enrollAnotherStudent: "Зарегистрировать ещё студента",
+      arrangeClasses: "Назначить занятия",
       mySales: "Мои продажи",
       myAssignedStudents2: "Мои подопечные",
       recordSaved: "Карточка сохранена",

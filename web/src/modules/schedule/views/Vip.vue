@@ -15,7 +15,6 @@ import { scheduleApi, type SessionPreset, type VipDetail, type VipListItem } fro
 import { timeRange } from '../utils'
 import HoursBar from '../components/HoursBar.vue'
 import SessionDialog from '../components/SessionDialog.vue'
-import BatchDialog from '../components/BatchDialog.vue'
 import SessionDrawer from '../components/SessionDrawer.vue'
 
 const { t } = useI18n()
@@ -138,7 +137,7 @@ async function openDetail(id: number) {
 const detailSessions = computed(() => (detail.value?.sessions ?? []).filter((s) => showCancelled.value || s.status !== 'CANCELLED'))
 const refreshAll = () => {
   load()
-  if (detail.value) openDetail(detail.value.id)
+  if (detailVisible.value && detail.value) openDetail(detail.value.id)
 }
 
 async function confirmSession(id: number) {
@@ -154,16 +153,11 @@ async function confirmSession(id: number) {
 
 // ---------------- 约课 ----------------
 const bookVisible = ref(false)
-const batchVisible = ref(false)
 const preset = ref<SessionPreset | null>(null)
-function book(batch = false) {
-  if (!detail.value) return
-  const t = detail.value.teachers
-  const own = !auth.can('schedule.edit')
-  preset.value = { kind: 'VIP', vipPackageId: detail.value.id, campusId: detail.value.student.campusId, teacherId: own ? auth.me?.id : t.length === 1 ?
-    t[0].id : null }
-  if (batch) batchVisible.value = true
-  else bookVisible.value = true
+function book(p: VipListItem | VipDetail) {
+  preset.value = { kind: 'VIP', repeat: true, vipPackageId: p.id, campusId: p.student.campusId,
+    teacherId: !auth.can('schedule.edit') ? auth.me?.id : p.teachers.length === 1 ? p.teachers[0].id : null }
+  bookVisible.value = true
 }
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
@@ -201,6 +195,7 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
             dict="vipStatuses"
             :value="p.status"
           /></div>
+          <el-button v-if="canBook && p.status === 'ACTIVE'" link type="primary" @click.stop="book(p)">{{ t('schedule.bookLesson') }}</el-button>
           <HoursBar :total="p.totalHours" :used="p.usedHours" :pending="p.pendingHours" />
           <div class="muted" style="margin-top: 6px">{{
             p.teachers.map((t) => t.name).join(t('schedule.listSeparator'))
@@ -245,14 +240,20 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
         <DictTag dict="vipStatuses" :value="row.status" />
         </template>
         </el-table-column>
-        <el-table-column v-if="canManage" :label="t('common.operation')" width="170" fixed="right">
+        <el-table-column v-if="canManage || canBook" :label="t('common.operation')" width="185" fixed="right">
           <template #default="{ row }: any">
             <div @click.stop>
-              <el-button link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
-              <el-button link type="primary" @click="toggleFinish(row)">{{
-                row.status === 'ACTIVE' ? t('schedule.completed') : t('common.restore')
-              }}</el-button>
-              <el-button link type="danger" @click="remove(row)">{{ t('common.delete') }}</el-button>
+              <el-button v-if="canBook && row.status === 'ACTIVE'" link type="primary" @click="book(row)">{{ t('schedule.bookLesson') }}</el-button>
+              <el-button v-if="canManage" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
+              <el-dropdown v-if="canManage" trigger="click" class="more">
+                <el-button link type="primary">{{ t('common.more') }}</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="toggleFinish(row)">{{ row.status === 'ACTIVE' ? t('schedule.completed') : t('common.restore') }}</el-dropdown-item>
+                    <el-dropdown-item @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </template>
         </el-table-column>
@@ -308,8 +309,7 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
 
           <div class="d-actions">
             <template v-if="canBook && detail.status === 'ACTIVE'">
-              <el-button type="primary" icon="Plus" @click="book(false)">{{ t('schedule.bookLesson') }}</el-button>
-              <el-button icon="Files" @click="book(true)">{{ t('schedule.bookMultipleLessons') }}</el-button>
+              <el-button type="primary" icon="Plus" @click="book(detail)">{{ t('schedule.bookLesson') }}</el-button>
             </template>
             <el-button v-if="canManage" icon="Edit" @click="openEdit(detail)">{{ t('common.edit') }}</el-button>
             <el-button v-if="canManage" @click="toggleFinish(detail)">{{
@@ -384,12 +384,12 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
     </el-dialog>
 
     <SessionDialog v-model="bookVisible" :preset="preset" @saved="refreshAll" />
-    <BatchDialog v-model="batchVisible" :preset="preset" @saved="refreshAll" />
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="refreshAll" />
   </div>
 </template>
 
 <style scoped>
+.more { margin-left: 12px; vertical-align: middle; }
 .cards { display: flex; flex-direction: column; gap: 10px; }
 .vcard { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; cursor: pointer; }
 .vc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }

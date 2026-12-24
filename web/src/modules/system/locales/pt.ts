@@ -213,6 +213,9 @@ export default {
       noIpLimit: "Sem restrição",
       alertEnabledHint: "A verificação ocorre a cada hora e logo após a chamada, o registro pelo aluno ou a entrega de uma tarefa. O professor responsável recebe avisos de faltas consecutivas, tarefas em atraso ou baixa frequência no máximo uma vez por dia por aluno. Em Central do professor → Alertas de alunos, registre ciência para suspender os avisos por 7 dias. Desativar a função encerra todos os alertas.",
       alertLowRateHint: "Digite 0 para desativar os alertas de baixa frequência. Só entram no cálculo aulas com chamada. Faltas justificadas também contam como faltas.",
+      scheduleNoticeHint: "Avisa os alunos e professores envolvidos quando uma aula é adicionada, movida ou cancelada, ou muda de sala ou professor. Enviado cerca de dois minutos após a última alteração, em uma única mensagem por pessoa. Se a alteração for desfeita antes disso, nada é enviado. Também por e-mail, se configurado.",
+      lessonRemindHoursHint: "Lembra alunos e professores uma vez antes de cada aula e novamente se ela mudar de horário. 0 = sem lembrete.",
+      calendarFeedEnabledHint: "Professores (Meu horário) e alunos (portal) podem criar um link privado para Google, Outlook ou Apple Calendar. Ao desativar, todos os links param de funcionar na hora.",
       numberingHint: "Os prefixos afetam apenas alunos e pedidos criados posteriormente.",
       groups: { academic: "Gestão acadêmica", learning: "Registro de presença e alertas", portal: "Portal do aluno", timetable: "Exportar horário", vip: "Aulas VIP", interview: "Entrevistas", document: "Revisão de documentos", print: "Impressão", student: "Cadastros de alunos", board: "Quadro de horários", customer: "Pool de clientes", numbering: "Numeração e uploads", login: "Segurança de acesso", dicts: "Listas", money: "Moeda / unidade", demo: "Demonstração" },
       fields: {
@@ -234,6 +237,7 @@ export default {
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Preço P&B (por folha)",
         printPriceColor: "Preço colorido (por folha)", printCurrency: "Moeda / unidade da impressão", wageCurrency: "Moeda / unidade dos salários", readOnlyCanSchedule: "Contas somente leitura (demo) podem agendar", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
         maxAdmissions: "Maximum admissions",
+        scheduleNotice: "Avisos de alteração de horário", lessonRemindHours: "Lembrete de aula (horas antes)", calendarFeedEnabled: "Assinatura de calendário",
         boardStartHour: "Hora inicial do quadro", boardEndHour: "Hora final do quadro", customerRecycleEnabled: "Reciclar automaticamente clientes inativos",
         customerRecycleDays: "Dias sem acompanhamento", studentNoPrefix: "Prefixo da matrícula", orderNoPrefix: "Prefixo do pedido",
         uploadMaxMB: "Tamanho máximo por arquivo (MB)", loginMaxFailures: "Limite de falhas da conta",

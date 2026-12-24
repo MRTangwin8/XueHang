@@ -215,6 +215,9 @@ export default {
       noIpLimit: "Keine Einschränkung",
       alertEnabledHint: "Die Prüfung erfolgt stündlich sowie direkt nach Anwesenheitskontrolle, Check-in oder Hausaufgabenabgabe. Bei Fehlzeiten in Folge, überfälligen Hausaufgaben oder niedriger Anwesenheitsquote erhält die betreuende Lehrkraft höchstens eine Meldung pro Schüler und Tag. Unter Lehrerbereich → Schülerwarnungen können Sie die Warnung zur Kenntnis nehmen und Erinnerungen für 7 Tage pausieren. Beim Deaktivieren entfallen alle Warnungen.",
       alertLowRateHint: "Mit 0 deaktivieren Sie Warnungen bei niedriger Anwesenheitsquote. Nur Stunden mit erfasster Anwesenheit zählen. Beurlaubungen gelten als Abwesenheit.",
+      scheduleNoticeHint: "Benachrichtigt Lernende und betroffene Lehrkräfte, wenn eine Stunde hinzukommt, verschoben oder abgesagt wird oder Raum oder Lehrkraft wechseln. Versand etwa zwei Minuten nach der letzten Änderung, zusammengefasst pro Person. Wird die Änderung vorher zurückgenommen, wird nichts gesendet. Bei eingerichteter E-Mail auch per E-Mail.",
+      lessonRemindHoursHint: "Erinnert Lernende und Lehrkräfte einmal vor jeder Stunde und erneut, wenn sie verschoben wird. 0 = keine Erinnerung.",
+      calendarFeedEnabledHint: "Lehrkräfte (Mein Stundenplan) und Lernende (Portal) können einen privaten Link für Google, Outlook oder Apple Kalender erstellen. Beim Ausschalten werden alle Links sofort ungültig.",
       numberingHint: "Nummernpräfixe gelten nur für danach neu angelegte Schüler und Aufträge.",
       groups: { academic: "Studienverwaltung", learning: "Check-in und Warnungen", portal: "Schülerportal", timetable: "Stundenplan-Export", vip: "VIP-Unterricht", interview: "Gespräche", document: "Dokumentkorrektur", print: "Druck", student: "Schülerdaten", board: "Stundenplan", customer: "Kundenpool", numbering: "Nummern und Uploads", login: "Anmeldesicherheit", dicts: "Auswahllisten", money: "Währung / Einheit", demo: "Demo" },
       fields: {
@@ -236,6 +239,7 @@ export default {
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Preis Schwarzweiß (pro Blatt)",
         printPriceColor: "Preis Farbe (pro Blatt)", printCurrency: "Druck-Währung / Einheit", wageCurrency: "Lohn-Währung / Einheit", readOnlyCanSchedule: "Nur-Lesen-Konten (Demo) dürfen Unterricht planen", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
         maxAdmissions: "Maximum admissions",
+        scheduleNotice: "Benachrichtigung bei Planänderungen", lessonRemindHours: "Erinnerung vor der Stunde (Stunden)", calendarFeedEnabled: "Kalender-Abo",
         boardStartHour: "Startstunde des Plans", boardEndHour: "Endstunde des Plans", customerRecycleEnabled: "Inaktive Kunden automatisch zurückgeben",
         customerRecycleDays: "Tage ohne Kontakt", studentNoPrefix: "Präfix der Schülernummer", orderNoPrefix: "Präfix der Auftragsnummer",
         uploadMaxMB: "Maximale Dateigröße (MB)", loginMaxFailures: "Fehlversuche bis zur Kontosperre",

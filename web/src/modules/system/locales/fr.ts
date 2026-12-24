@@ -215,6 +215,9 @@ export default {
       noIpLimit: "Sans restriction",
       alertEnabledHint: "Vérification toutes les heures et dès qu’un appel, une présence ou un devoir rendu est enregistré. L’enseignant référent est averti des absences consécutives, devoirs en retard et faibles taux de présence, au plus une fois par élève et par jour. Dans Espace enseignant → Alertes élèves, marquez une alerte comme prise en compte pour suspendre les rappels pendant 7 jours. La désactivation efface toutes les alertes.",
       alertLowRateHint: "Saisissez 0 pour désactiver les alertes de faible présence. Seules les séances avec appel comptent. Les absences autorisées comptent comme absences.",
+      scheduleNoticeHint: "Prévient les élèves et les enseignants concernés lorsqu’un cours est ajouté, déplacé ou annulé, ou change de salle ou d’enseignant. Envoi environ deux minutes après la dernière modification, en un seul message par personne. Rien n’est envoyé si la modification est annulée entre-temps. Aussi par e-mail si l’envoi est configuré.",
+      lessonRemindHoursHint: "Rappelle chaque cours une fois aux élèves et aux enseignants, puis de nouveau s’il est déplacé. 0 = aucun rappel.",
+      calendarFeedEnabledHint: "Les enseignants (Mon planning) et les élèves (portail) peuvent créer un lien privé pour Google, Outlook ou Apple Calendar. La désactivation invalide aussitôt tous les liens.",
       numberingHint: "Les préfixes ne concernent que les élèves et commandes créés ultérieurement.",
       groups: { academic: "Scolarité par période", learning: "Présences et alertes", portal: "Espace élève", timetable: "Export de l’emploi du temps", vip: "Cours VIP", interview: "Entretiens", document: "Correction de documents", print: "Impression", student: "Dossiers des élèves", board: "Planning", customer: "Pool de clients", numbering: "Numérotation et fichiers", login: "Sécurité de connexion", dicts: "Listes déroulantes", money: "Devise / unité", demo: "Démo" },
       fields: {
@@ -236,6 +239,7 @@ export default {
         documentMaxEdits: "Maximum edits", documentReturnDays: "Return deadline (days)", documentRulesText: "Document rules text", printPriceBW: "Prix noir et blanc (par feuille)",
         printPriceColor: "Prix couleur (par feuille)", printCurrency: "Devise / unité d'impression", wageCurrency: "Devise / unité des salaires", readOnlyCanSchedule: "Les comptes en lecture seule (démo) peuvent planifier", printCutoff: "Daily cutoff", printReadyTime: "Collection time", printGuideText: "Printing guide",
         maxAdmissions: "Maximum admissions",
+        scheduleNotice: "Notifications de changement de planning", lessonRemindHours: "Rappel avant le cours (heures)", calendarFeedEnabled: "Abonnement au calendrier",
         boardStartHour: "Heure de début du planning", boardEndHour: "Heure de fin du planning", customerRecycleEnabled: "Recycler automatiquement les clients inactifs",
         customerRecycleDays: "Jours sans suivi", studentNoPrefix: "Préfixe du numéro d’élève", orderNoPrefix: "Préfixe du numéro de commande",
         uploadMaxMB: "Taille maximale par fichier (Mo)", loginMaxFailures: "Limite d’échecs du compte",

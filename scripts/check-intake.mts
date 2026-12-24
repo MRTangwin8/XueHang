@@ -423,6 +423,11 @@ try {
   assert.equal(moved.version, 3)
   assert.equal(moved.events[0].reason, '延期')
   const standalone = await request(m, 'POST', list, { termId, name: 'No CRM' })
+  const spare = (await request(m, 'POST', 'intake/terms', { ...term, name: 'Typo' })).id
+  await request(reader, 'DELETE', 'intake/terms/' + spare, undefined, 403)
+  await request(m, 'DELETE', 'intake/terms/' + termId, undefined, 409)
+  await request(m, 'DELETE', 'intake/terms/' + spare)
+  assert.ok(!(await request(m, 'GET', 'intake/terms')).some((t: any) => t.id === spare))
   const standalonePath = list + '/' + standalone.id
   await request(m, 'POST', standalonePath + '/status', { version: 0, status: 'WITHDRAWN', reason: 'cancel' })
   await request(m, 'POST', standalonePath + '/reapply', { version: 1, termId: next })

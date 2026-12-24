@@ -123,7 +123,7 @@ export interface StudentDetail {
     id: number; orderNo: string; classMode: string; vipHours: number | null; vipContent: string | null; currency: string; listAmount: number;
       discountAmount: number
     payableAmount: number; paidAmount: number; refundedAmount: number; status: string; signedAt: string; expireAt: string | null
-    package: { id: number; name: string } | null; sales: UserLite | null
+    items: { name: string }[]; package: { id: number; name: string } | null; sales: UserLite | null
   }[]
   access: { canView: boolean; bySales: boolean; byTeacher: boolean; byAll: boolean; canEdit: boolean; canViewOrders: boolean; canManage: boolean;
     canDelete: boolean }

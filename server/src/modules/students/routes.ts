@@ -9,6 +9,7 @@ import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zId } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, inCampus, invalidatePrincipal, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
+import { orderTitle } from '../orders/lines'
 import { canEditCustomer, canViewCustomer } from '../crm/util'
 import { lockCustomer } from '../crm/customerLock'
 import { audit } from '../../lib/audit'
@@ -78,6 +79,7 @@ const listSelect = {
       paidAmount: true,
       refundedAmount: true,
       status: true,
+      items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] },
       package: { select: { id: true, name: true } },
     },
   },
@@ -180,7 +182,7 @@ export default async function (app: FastifyInstance) {
     }
     const items = rows.map(({ orders, ...s }) => {
       const o = orders[0]
-      const base = { ...s, packageName: o?.package?.name ?? null, packageId: o?.package?.id ?? null, classMode: o?.classMode ?? null, alerts: alertMap.get(s.id) ?? [] }
+      const base = { ...s, packageName: orderTitle(o) || null, packageId: o?.package?.id ?? null, classMode: o?.classMode ?? null, alerts: alertMap.get(s.id) ?? [] }
       if (!showMoney || !o) return base
       return {
         ...base,
@@ -232,7 +234,7 @@ export default async function (app: FastifyInstance) {
           where: { deletedAt: null, status: { not: 'CANCELLED' } },
           orderBy: { id: 'desc' },
           take: 1,
-          select: { id: true, classMode: true, vipHours: true, package: { select: { id: true, name: true } } },
+          select: { id: true, classMode: true, vipHours: true, items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { id: true, name: true } } },
         },
       },
     })
@@ -251,7 +253,7 @@ export default async function (app: FastifyInstance) {
         select: {
           id: true, orderNo: true, classMode: true, vipHours: true, vipContent: true, currency: true, listAmount: true, discountAmount: true,
           payableAmount: true, paidAmount: true, refundedAmount: true, status: true, signedAt: true, expireAt: true,
-          package: { select: { id: true, name: true } }, sales: userLite,
+          items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { id: true, name: true } }, sales: userLite,
         },
       })
     }
@@ -268,7 +270,7 @@ export default async function (app: FastifyInstance) {
       exams: rest.exams.map((e) => ({ ...e, scores: parseScores(e.scores) })),
       customFields: parseCustomFields(rest.customFields),
       hasPortalPassword: !!_pw,
-      packageName: latest[0]?.package?.name ?? null,
+      packageName: orderTitle(latest[0]) || null,
       classMode: latest[0]?.classMode ?? null,
       classGroups: classLinks.filter((l) => !l.classGroup.deletedAt).map((l) => ({ ...l.classGroup, joinedAt: l.joinedAt })),
       vipSummary: { ...vip, remaining: vip.total - vip.used - vip.pending },

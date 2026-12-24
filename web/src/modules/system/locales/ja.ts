@@ -211,6 +211,9 @@ export default {
       noIpLimit: "制限なし",
       alertEnabledHint: "有効にすると、1時間ごとに加え、出欠確認・チェックイン・課題提出の直後にも再集計します。連続欠席、課題の締切超過、出席率の低下を担当講師に通知します（生徒1人につき1日1回まで）。「講師センター → 生徒アラート」で確認済みにすると、7日間は通知を停止します。無効にするとすべてのアラートが解除されます。",
       alertLowRateHint: "0にすると出席率低下の通知を停止します。出欠確認済みの授業のみを集計し、届出欠席も欠席として扱います。",
+      scheduleNoticeHint: "授業の追加、日時・教室・講師の変更、休講を学生と担当講師に通知します。最後の変更から約2分後に、1人1通にまとめて送信します。その間に元に戻した場合は送信しません。メール設定済みの場合はメールでも送信します。",
+      lessonRemindHoursHint: "授業の指定時間前に学生と講師へ1回お知らせします。日時が変わった場合は再度お知らせします。0にすると送信しません。",
+      calendarFeedEnabledHint: "講師は「マイ時間割」、学生は学生ポータルの時間割で個人用リンクを作成し、Google・Outlook・Appleカレンダーに登録できます。オフにすると全リンクが直ちに無効になります。",
       numberingHint: "番号の接頭辞は、以降に新規登録する学生 / 申込にのみ適用されます。",
       groups: { academic: "学期制教務", learning: "チェックインとアラート", portal: "学生ポータル", timetable: "時間割の書き出し", vip: "VIP授業", interview: "面談・面接", document: "書類添削", print: "資料印刷", student: "学生情報", board: "時間割ボード", customer: "顧客共有プール", numbering: "番号とアップロード", login: "ログインセキュリティ", dicts: "選択肢", money: "通貨 / 単位", demo: "デモ" },
       fields: {
@@ -232,6 +235,7 @@ export default {
         documentMaxEdits: "変更可能回数", documentReturnDays: "返却期限（日）", documentRulesText: "書類添削ルール", printPriceBW: "白黒片面料金（1枚）",
         printPriceColor: "カラー片面料金（1枚）", printCurrency: "印刷料金の通貨 / 単位", wageCurrency: "給与の通貨 / 単位", readOnlyCanSchedule: "閲覧専用（デモ）アカウントの授業登録を許可", printCutoff: "当日受付締切", printReadyTime: "受取可能時刻", printGuideText: "印刷利用案内",
         maxAdmissions: "合格情報の上限",
+        scheduleNotice: "授業変更の通知", lessonRemindHours: "授業前のお知らせ（時間前）", calendarFeedEnabled: "カレンダー購読",
         boardStartHour: "ボード開始時刻", boardEndHour: "ボード終了時刻", customerRecycleEnabled: "長期未対応の顧客を自動的にプールへ戻す",
         customerRecycleDays: "未対応日数", studentNoPrefix: "学生番号の接頭辞", orderNoPrefix: "申込番号の接頭辞",
         uploadMaxMB: "1ファイルの上限（MB）", loginMaxFailures: "アカウント連続失敗回数",

@@ -22,6 +22,9 @@ export function readJson<T>(s: string | null, schema: z.ZodType<T[]>) {
   try { return schema.safeParse(JSON.parse(s ?? '[]')).data ?? [] } catch { return [] }
 }
 export const teachers = (i: Pick<OrderItem,'teacherIds'>) => readJson(i.teacherIds, z.array(zId)).sort((a,b) => a-b)
+/** 订单内容：收费明细的名称；没有明细的旧订单用套餐名 */
+export const orderTitle = (o?: { items: { name: string }[]; package: { name: string } | null }) =>
+  o?.items.map((i) => i.name).join('、') || o?.package?.name || ''
 export const subtotal = (i: OrderItem) => i.amount ?? i.price * i.quantity
 export function totals(sum: number, discount: number, reason?: string | null, rows?: z.infer<typeof plan>) {
   if (sum > MAX) throw badRequest('合计金额超出范围')
