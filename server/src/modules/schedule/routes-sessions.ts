@@ -1,3 +1,4 @@
+import { countedMember } from '../../lib/membership'
 /** 课次：查询 / 冲突检测 / 新建 / 批量排课 / 修改 / 取消 / 确认 / 课堂记录 */
 import { stale, zVersion } from '../../lib/version-guard'
 import { withLock } from '../../lib/lock'
@@ -7,7 +8,7 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
-import { hasPerm, perm, staff, trialSession, type StaffPrincipal } from '../../plugins/auth'
+import { hasPerm, perm, scopeWhere, staff, trialSession, type StaffPrincipal } from '../../plugins/auth'
 import { audit } from '../../lib/audit'
 import { syncWageLater } from '../service/wage-rules'
 import { zScope, zPlan, zCreate, zUpdate, plan, createSession, updateSession, seriesTargets } from './recur'
@@ -81,7 +82,7 @@ export default async function (app: FastifyInstance) {
       include: {
         ...sessionInclude,
         campus: { select: { id: true, name: true, timezone: true } },
-        classGroup: { select: { id: true, name: true, _count: { select: { students: true } } } },
+        classGroup: { select: { id: true, name: true, memberships: { select: { studentId: true, startAt: true, endAt: true, source: true } } } },
         vipPackage: {
           select: {
             id: true, name: true, status: true, totalHours: true, usedHours: true, pendingHours: true,
@@ -97,6 +98,7 @@ export default async function (app: FastifyInstance) {
     const { lessonRecord, vipPackage, ...rest } = s
     return {
       ...rest,
+      classGroup: s.classGroup && { id: s.classGroup.id, name: s.classGroup.name, _count: { students: new Set(s.classGroup.memberships.filter(p => countedMember(p, s)).map(p => p.studentId)).size } },
       vipPackage: vipPackage ? { ...vipPackage, remaining: remainingOf(vipPackage) } : null,
       record: lessonRecord,
       hasRecord: !!lessonRecord,
@@ -115,6 +117,7 @@ export default async function (app: FastifyInstance) {
             z.object({
               roomId: zId.optional().nullable(),
               teacherId: zId.optional().nullable(),
+              classGroupId: zId.optional().nullable(),
               vipPackageId: zId.optional().nullable(),
               startAt: z.coerce.date(),
               endAt: z.coerce.date(),
@@ -130,6 +133,9 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     // 只能管理自己课次的老师：不能拿别人的老师、课时包来探查日程
     const mine = isOwnOnly(me) ? new Set((await prisma.vipPackage.findMany({ where: { teachers: { some: { teacherId: me.id } } }, select: { id: true } })).map(p => p.id)) : null
+    const classes = [...new Set(b.items.flatMap(i => i.classGroupId ? [i.classGroupId] : []))]
+    if (classes.length && await prisma.classGroup.count({ where: { id: { in: classes }, deletedAt: null, ...scopeWhere(me),
+      ...(mine && { OR: [{ teacherId: me.id }, { sessions: { some: { teacherId: me.id, status: { not: 'CANCELLED' } } } }] }) } }) !== classes.length) throw forbidden()
     return findConflicts(prisma, mine ? b.items.map(i => ({ ...i, teacherId: i.teacherId === me.id ? me.id : null,
       vipPackageId: i.vipPackageId && mine.has(i.vipPackageId) ? i.vipPackageId : null })) : b.items, me)
   })

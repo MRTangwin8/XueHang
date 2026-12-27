@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "月次確認",
+    notYet: "未確定",
+    how: "出席率の計算方法",
+    other: "他校舎",
+    excluded: "{n}名は{campus}で確認済みのため、今回の試算には含まれません。",
+    reopened: "再開・対応待ち。出欠の追加入力で基準を満たしたため自動終了した日時",
+    contact: "授業を行った校舎に出欠の入力を依頼してください。",
+    filled: "入力済み",
+    unfilled: "未入力",
+    pendingHelp: "担当講師または時間割の担当者に授業実施の確認を依頼してください。",
+    missingLine: "出欠未入力の授業が {n} 件あります（延べ {m} 人）",
+    goMark: "出欠を入力",
+    added: "追加",
+    removed: "対象外",
+    archiveOnly: "履歴のみ",
+    markCount: "未入力",
+    pendingLesson: "授業実施未確認",
+    doneLesson: "授業実施確認済み",
+    mixed: "確定済み（校舎ごとに版が異なります）",
+    reason: "理由",
+    timeoutCheck: "再読み込みして最新版を確認してから、もう一度お試しください。",
+    confirmed: "確定済み v{v}",
+    trial: "現在の試算",
+    correct: "この月を訂正",
+    confirmMonth: "この月を確定",
+    nextVersion: "訂正版 v{v} を作成",
+    changed: "変更のある学生のみ（{n}人）",
+    compare: "確定時 {a}、現在 {b}",
+    monthReason: "訂正理由または未点呼のまま確定する理由を入力してください",
+    ended: "終了した月のみ確定できます。",
+    internal: "校内確認用です。入管への正式な提出書類ではありません。",
+    livePeriods: "直近3か月と累計の出席率は現在のデータで計算します。",
+    check: { total: "集計対象者数", low: "基準未満の学生数", missing: "未点呼の延べ人数", unmarked: "未点呼がある授業数", pending: "授業実施が未確定の件数" },
     verifyRecord: "出席確認・指導記録",
     saveCase: "保存して対応済みにする",
     statMonth: "集計月",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "先月の出席が未確定",
       "residence": "在留指導"
     }
   }

@@ -55,6 +55,7 @@ model ClassGroup {
   /// 学期制教务：开讲科目信息（为空 = 普通班课）
   section     AcademicSection?
   notices     Notice[]
+  memberships ClassMembership[]
 
   @@index([campusId])
   @@index([teacherId])
@@ -69,6 +70,37 @@ model ClassGroupStudent {
 
   @@id([classGroupId, studentId])
   @@index([studentId])
+}
+
+/// 在班期间：谁在什么时候属于哪个班，可多次进出。ClassGroupStudent 只表示「现在在班」，两者只能通过 lib/membership.ts 一起改
+model ClassMembership {
+  id           Int        @id @default(autoincrement())
+  classGroupId Int
+  studentId    Int
+  startAt      DateTime
+  /// 不含当刻；为空 = 仍在班
+  endAt        DateTime?
+  /// UPGRADE 升级时按当时名单生成 / MANUAL / IMPORT / INTAKE / REGISTRATION / TRANSFER
+  source       String     @default("MANUAL")
+  reason       String?
+  createdById  Int?
+  endedById    Int?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  classGroup   ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  student      Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([classGroupId, startAt])
+  @@index([studentId, startAt])
+}
+
+/// 漏点名提醒：每节课一行，再次提醒只更新时间
+model RollCallReminder {
+  sessionId    Int      @id
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  count        Int      @default(1)
+  remindedById Int?
+  remindedAt   DateTime @default(now())
 }
 
 /// VIP 班级（课时包）
@@ -128,6 +160,7 @@ model SessionSeries {
 
 /// 统一课次：班课 / VIP / 其他占用（会议、活动）
 model Session {
+  rollCallReminder RollCallReminder?
   detached     Boolean        @default(false)
   trials       TrialBooking[]
   id           Int            @id @default(autoincrement())

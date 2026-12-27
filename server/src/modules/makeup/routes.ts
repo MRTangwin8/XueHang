@@ -1,3 +1,4 @@
+import { inPeriod } from '../../lib/membership'
 /**
  * 缺席补课包路由：/api/makeup
  *   教职工：GET/PUT /sessions/:sessionId
@@ -49,7 +50,7 @@ export default async function (app: FastifyInstance) {
     if (s.classGroupId && isEligibleSession(s)) {
       const [atts, progs] = await Promise.all([
         prisma.attendance.findMany({
-          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null, classLinks: { some: { classGroupId: s.classGroupId } }, ...(RULES.academicEnabled && { status: 'ENROLLED' }) } },
+          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null, memberships: { some: { classGroupId: s.classGroupId, startAt: { lt: s.endAt }, OR: [{ endAt: null }, { endAt: { gt: s.startAt } }] } }, ...(RULES.academicEnabled && { status: 'ENROLLED' }) } },
           orderBy: { studentId: 'asc' },
           select: { studentId: true, status: true, student: { select: { name: true, studentNo: true } } },
         }),
@@ -133,8 +134,7 @@ export default async function (app: FastifyInstance) {
             kind: 'CLASS',
             status: { not: 'CANCELLED' },
             startAt: { lte: now },
-            // 只列当前仍在班的班课（与详情接口的资格判断一致）
-            classGroup: { deletedAt: null, students: { some: { studentId: me.id } } },
+            classGroup: { deletedAt: null, memberships: { some: { studentId: me.id } } },
             ...(showAll ? {} : { endAt: { gte: cutoff } }),
           },
         },
@@ -152,7 +152,7 @@ export default async function (app: FastifyInstance) {
               startAt: true,
               endAt: true,
               classGroupId: true,
-              classGroup: { select: { id: true, name: true, deletedAt: true } },
+              classGroup: { select: { id: true, name: true, deletedAt: true, memberships: { where: { studentId: me.id }, select: { startAt: true, endAt: true } } } },
               lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
               makeupPack: { select: { note: true, links: true } },
             },
@@ -160,7 +160,7 @@ export default async function (app: FastifyInstance) {
         },
       })
 
-      const eligible = atts.filter((a) => isEligibleSession(a.session))
+      const eligible = atts.filter(a => isEligibleSession(a.session) && a.session.classGroup?.memberships.some(p => inPeriod(p, a.session)))
       const next = atts.at(-1)?.id
       if (!eligible.length) return { next, items: [] }
 

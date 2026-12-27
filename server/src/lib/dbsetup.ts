@@ -25,6 +25,9 @@ const SCHEMA_DIR = path.join(SERVER_ROOT, 'prisma/schema')
  */
 export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   Campus: ['address'],
+  ClassMembership: ['reason'],
+  AttendanceMonth: ['rules', 'summary', 'reason'],
+  AttendanceMonthRow: ['detail'],
   User: ['note'],
   Role: ['description'],
   OperationLog: ['detail'],
@@ -60,7 +63,7 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
   StudentAlert: ['itemIds', 'detail', 'ackNote', 'ackIds', 'notifiedIds'],
   ResidenceInfo: ['note'],
   ResidenceLog: ['before', 'after'],
-  ResidenceCase: ['record'],
+  ResidenceCase: ['record', 'releaseReason'],
   BillingDocument: ['snapshot', 'voidReason'],
   PartTimeJob: ['note'],
   PartTimeAlert: ['record'],
@@ -115,6 +118,7 @@ export const LONG_TEXT_FIELDS: Record<string, string[]> = {
 
 // 长期累计的成绩单、报告与批量记录可能超过 MySQL TEXT 的 64 KiB 上限。
 const largeSnapshots = new Set([
+  'AttendanceMonth.summary', 'AttendanceMonthRow.detail',
   'IntakeChecklist.countries', 'IntakeChecklist.items', 'Applicant.exams',
   'LearningReport.data', 'LearningReport.comments', 'LearningReport.include', 'TranscriptIssue.snapshot',
   'AcademicSection.syllabus', 'AcademicSection.lotteryLog', 'RegistrationLog.detail',

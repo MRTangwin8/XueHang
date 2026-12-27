@@ -112,6 +112,7 @@ export interface StudentDetail {
   admissions: Admission[]
   packageName: string | null
   classMode: string | null
+  periods: { periodId?: number; classGroupId?: number; name?: string; updatedAt?: string; reason?: string | null; locked: boolean; start: string; end: string | null }[]
   classGroups: { id: number; name: string; subject: string | null; status: string; startDate: string | null; endDate: string | null; teacher:
     UserLite | null; joinedAt: string }[]
   vipPackages: {

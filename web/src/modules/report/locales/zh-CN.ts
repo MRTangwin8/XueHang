@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: '当前 {n} 人', periodCount: '报告期间可生成 {n} 人的报告',
     reviewChanges: "统计或面谈内容已变化，草稿已保存。请核对预览后再发布。",
     menu: {
       list: '学习报告',

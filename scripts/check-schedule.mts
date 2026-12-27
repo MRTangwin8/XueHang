@@ -73,6 +73,7 @@ try {
   const create = async (body: object) => send(token, 'POST', '', { ...body, expected: dates(await plan(body)) })
   const row = (id: number) => db.session.findUniqueOrThrow({ where: { id } })
   const list = (seriesId: number) => db.session.findMany({ where: { seriesId, status: 'SCHEDULED' }, orderBy: { startAt: 'asc' } })
+  await db.setting.update({ where: { key: 'lock.schedule' }, data: { value: 'idle' } })
   assert.deepEqual(dates(await preview()), ['2026-12-24', '2026-12-31', '2027-01-07'])
   assert.deepEqual(dates(await preview({ interval: 2 })), ['2026-12-24', '2027-01-07', '2027-01-21'])
   // 隔周从第一个符合星期的日子算起：周五开始、选周一，下周一就是第一节
@@ -88,7 +89,7 @@ try {
   assert.equal(dates(await preview({ includeDates: ['2026-12-31'] }))[1], '2026-12-31')
   const stale = dates(await preview())
   const lock = () => db.setting.findUnique({ where: { key: 'lock.schedule' } })
-  assert.equal(await lock(), null, '预览不应获取排课锁')
+  assert.equal((await lock())?.value, 'idle', '预览不应获取排课锁')
   const attempts = await Promise.all(Array.from({ length: 6 }, () => app.inject({
     method: 'POST', url: '/api/schedule/sessions', headers: { authorization: 'Bearer ' + token },
     payload: { ...base, date: '2099-06-15', title: 'Concurrent' },
@@ -96,7 +97,7 @@ try {
   assert.deepEqual(attempts.map(r => r.statusCode).sort(), [200, 409, 409, 409, 409, 409])
   assert.equal(await db.session.count({ where: { title: 'Concurrent' } }), 1)
   // SQLite 单连接也可能串行执行未加锁的事务，因此还要验证写入确实使用了共享锁。
-  assert.ok(await lock())
+  assert.notEqual((await lock())?.value, 'idle')
   async function expectLock<T>(write: () => Promise<T>) {
     await db.setting.update({ where: { key: 'lock.schedule' }, data: { value: 'idle' } })
     const result = await write()
@@ -494,6 +495,7 @@ try {
   const startAt = new Date(), endAt = new Date(+startAt + 60000)
   const check = await db.session.create({ data: { campusId, teacherId, kind: 'CLASS', title: 'Checkin', classGroupId: roster.id, startAt, endAt } })
   await db.classGroupStudent.create({ data: { classGroupId: roster.id, studentId, joinedAt: new Date(+endAt + 1) } })
+  await db.classMembership.create({ data: { classGroupId: roster.id, studentId, startAt: new Date(+endAt + 1) } })
   const state = () => request(token, 'GET', `learning/checkin/sessions/${check.id}`)
   const opened = await request(token, 'POST', `learning/checkin/sessions/${check.id}`, { action: 'open' })
   assert.equal(opened.total, 0)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ClassPeriods from '../components/ClassPeriods.vue'
 import History from '@/modules/registrar/History.vue'
 import { ruleOn } from '@/utils/portal'
 import { useI18n } from 'vue-i18n'
@@ -479,6 +480,7 @@ function onMore(cmd: string) {
               </el-table-column>
               <template #empty><el-empty :description="t('students.messages.notEnrolledInGroupClasses')" :image-size="60" /></template>
             </el-table>
+            <ClassPeriods :key="s.id" :student="s" @changed="load" />
             <h3 class="page-title sec">{{ t('students.messages.vipHours') }}</h3>
             <div class="stat-grid">
               <div class="stat">

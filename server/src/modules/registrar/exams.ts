@@ -15,14 +15,14 @@ import { date, day, invalid, person, plus, studentScope } from './status'
 
 /** 只统计入班后的实际课次；无点名时不推定为缺席。 */
 export async function attendance(tx: Tx, studentId: number, tz: string, until: string, sectionId?: number, from?: Date) {
-  const links = await tx.classGroupStudent.findMany({where:{studentId,classGroup:{deletedAt:null,section:{is:{id:sectionId}}}},select:{joinedAt:true,classGroupId:true,classGroup:{select:{section:{select:{id:true}}}}}})
+  const links = await tx.classMembership.findMany({where:{studentId,classGroup:{deletedAt:null,section:{is:{id:sectionId}}}},select:{startAt:true,endAt:true,classGroupId:true,classGroup:{select:{section:{select:{id:true}}}}}})
   const groups = new Map(links.map(l => [l.classGroupId,l]))
   const excuses = await tx.excusedAbsence.findMany({where:{studentId,status:'CONFIRMED',startOn:{lte:until}}})
-  const rows = await tx.session.findMany({where:{kind:'CLASS',classGroupId:{in:[...groups.keys()]},status:{not:'CANCELLED'},startAt:{gte:from,lt:zonedDateTime(plus(until,1),'00:00',tz),lte:new Date()}},select:{classGroupId:true,startAt:true,attendances:{where:{studentId},select:{status:true}}}})
+  const rows = await tx.session.findMany({where:{kind:'CLASS',classGroupId:{in:[...groups.keys()]},status:{not:'CANCELLED'},startAt:{gte:from,lt:zonedDateTime(plus(until,1),'00:00',tz),lte:new Date()}},select:{classGroupId:true,startAt:true,endAt:true,attendances:{where:{studentId},select:{status:true}}}})
   let total=0, attended=0, late=0, missing=0, excused=0
   for (const row of rows) {
     const link=groups.get(row.classGroupId!)!, on=day(row.startAt,tz)
-    if (row.startAt < link.joinedAt) continue
+    if (!links.some(l => l.classGroupId === row.classGroupId && l.startAt <= row.startAt && (!l.endAt || row.startAt < l.endAt))) continue
     if (excuses.some(e => (!e.sectionId || e.sectionId === link.classGroup.section?.id) && e.startOn! <= on && e.endOn! >= on)) { excused++; continue }
     const status=row.attendances[0]?.status
     if (!status) { missing++; continue }

@@ -9,9 +9,10 @@ import RoomSelect from '@/components/RoomSelect.vue'
 import StudentSelect from '@/components/StudentSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
-import { today, fmtDate, fmtDay, fmtMonthDay, fmtTime } from '@/utils/time'
+import { today, fmtDay, fmtMonthDay, fmtTime } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
 import { scheduleApi, type ClassPresetSource, type ClassDetail, type ClassGroup, type SessionPreset } from '../api'
+import ClassRoster from '../components/ClassRoster.vue'
 import SessionDialog from '../components/SessionDialog.vue'
 
 const { t } = useI18n()
@@ -132,32 +133,11 @@ async function remove(c: ClassGroup) {
 // ---------------- 学生名单 ----------------
 const stuVisible = ref(false)
 const detail = ref<ClassDetail | null>(null)
-const addIds = ref<number[]>([])
 async function openStudents(c: ClassGroup) {
   stuVisible.value = true
-  addIds.value = []
+  detail.value = null
   detail.value = await scheduleApi.classDetail(c.id)
 }
-async function addStudents() {
-  if (!detail.value || !addIds.value.length) return
-  const r = await scheduleApi.addClassStudents(detail.value.id, addIds.value)
-  ElMessage.success(t('schedule.addedStudents', { p0: r.added }))
-  addIds.value = []
-  detail.value = await scheduleApi.classDetail(detail.value.id)
-  load()
-}
-async function removeStudent(sid: number, name: string) {
-  if (!detail.value) return
-  try {
-    await ElMessageBox.confirm(t('schedule.removeFromThisClass', { p0: name }), t('schedule.notice'), { type: 'warning' })
-  } catch {
-    return
-  }
-  await scheduleApi.removeClassStudent(detail.value.id, sid)
-  detail.value = await scheduleApi.classDetail(detail.value.id)
-  load()
-}
-
 // ---------------- 排课 ----------------
 const scheduleVisible = ref(false)
 const preset = ref<SessionPreset | null>(null)
@@ -344,22 +324,7 @@ function viewTimetable(c: ClassGroup) {
             t('schedule.next', { p0: fmtMonthDay(detail.nextSession.startAt), p1: fmtTime(detail.nextSession.startAt), p2: detail.nextSession.room?.name })
           }}</template>
         </div>
-        <el-alert v-if="detail.rosterLocked" :title="t('service.text.rosterLocked')" type="info" :closable="false" />
-        <div v-else class="add-row">
-          <StudentSelect v-model="addIds" multiple status="ENROLLED" :placeholder="t('schedule.searchAndAddStudents')" style="flex: 1" />
-          <el-button type="primary" :disabled="!addIds.length" @click="addStudents">{{ t('schedule.add') }}</el-button>
-        </div>
-        <el-table :data="detail.students" size="small">
-          <el-table-column :label="t('profile.name')" prop="name" />
-          <el-table-column :label="t('auth.studentNo')" prop="studentNo" />
-          <el-table-column :label="t('schedule.joined')" width="100"><template #default="{ row }: any">{{ fmtDate(row.joinedAt) }}</template></el-table-column>
-          <el-table-column v-if="!detail.rosterLocked" width="70">
-          <template #default="{ row }: any">
-          <el-button link type="danger" @click="removeStudent(row.id, row.name)">{{ t('schedule.remove') }}</el-button>
-          </template>
-          </el-table-column>
-          <template #empty><el-empty :description="t('schedule.noStudents')" :image-size="60" /></template>
-        </el-table>
+        <ClassRoster v-if="stuVisible" :key="detail.id" :group="detail.id" @changed="load" />
       </template>
     </el-drawer>
 

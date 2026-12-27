@@ -1,3 +1,4 @@
+import { inPeriod } from '../../lib/membership'
 /**
  * 课次变动通知与课前提醒。
  *
@@ -67,7 +68,7 @@ const include = {
   room: { select: { name: true } },
   teacher: { select: { id: true, name: true } },
   vipPackage: { select: { studentId: true } },
-  classGroup: { select: { section: { select: { id: true } }, students: { select: { studentId: true } } } },
+  classGroup: { select: { section: { select: { id: true } }, memberships: { select: { studentId: true, startAt: true, endAt: true } } } },
 } satisfies Prisma.SessionInclude
 type Row = Prisma.SessionGetPayload<{ include: typeof include }>
 
@@ -108,7 +109,7 @@ class Outbox {
   }
 }
 
-const studentsOf = (s: Row) => s.vipPackage ? [s.vipPackage.studentId] : s.classGroup?.students.map(x => x.studentId) ?? []
+const studentsOf = (s: Row, slot: Pick<Row, 'startAt' | 'endAt'> = s) => s.vipPackage ? [s.vipPackage.studentId] : [...new Set(s.classGroup?.memberships.filter(p => inPeriod(p, slot)).map(x => x.studentId))]
 /** 学期制的开讲科目：时间、教室、取消由「讲义通知」告诉学员（academic/jobs.ts），这里只补它不管的换老师 */
 const lecture = (s: Row) => RULES.academicEnabled && !!s.classGroup?.section
 
@@ -162,7 +163,7 @@ export async function sendChanges(now = new Date()): Promise<number> {
         // 只看还没结束的课：补录、修正过去的课次不打扰
         if (!(was && was.endAt > now) && !(is && is.endAt > now)) return false
         const moved = was && is && (+was.startAt !== +is.startAt || +was.endAt !== +is.endAt)
-        const kind: Kind | null = !was ? 'NEW' : !is ? (s.status !== 'CANCELLED' ? 'TAKEN' : 'CANCEL') : moved || was.roomId !== is.roomId || (student && swapped) ? 'CHANGE' : null
+        const kind: Kind | null = !was ? 'NEW' : !is ? (!student && s.status !== 'CANCELLED' ? 'TAKEN' : 'CANCEL') : moved || was.roomId !== is.roomId || (student && swapped) ? 'CHANGE' : null
         if (!kind) return false
         const who = student && swapped
         // 改动里清空了教室或老师：用「—」占位，免得看不出来
@@ -177,7 +178,10 @@ export async function sendChanges(now = new Date()): Promise<number> {
       }
       const sameSlot = was && is && +was.startAt === +is.startAt && +was.endAt === +is.endAt && was.roomId === is.roomId
       let all = !lecture(s) || !!sameSlot
-      if (all) for (const id of studentsOf(s)) all = notify('s' + id, was, is, true) && all
+      if (all) {
+        const previous = new Set(was ? studentsOf(s, was) : []), current = new Set(is ? studentsOf(s) : [])
+        for (const id of new Set([...previous, ...current])) all = notify('s' + id, previous.has(id) ? was : null, current.has(id) ? is : null, true) && all
+      }
       for (const id of new Set([was?.teacherId, is?.teacherId])) {
         if (id && id !== d.actorId) all = notify('u' + id, was?.teacherId === id ? was : null, is?.teacherId === id ? is : null, false) && all
       }

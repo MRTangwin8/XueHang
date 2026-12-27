@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "Validation mensuelle",
+    notYet: "En attente de validation",
+    how: "Calcul du taux de présence",
+    other: "Autre campus",
+    excluded: "Présences déjà validées pour {n} élèves ({campus}). Ces élèves sont exclus du calcul.",
+    reopened: "Dossier rouvert, en attente de traitement. Clôture automatique après mise à jour des présences le",
+    contact: "Demandez au campus où a eu lieu le cours de compléter l’appel.",
+    filled: "Appel complété",
+    unfilled: "Toujours en attente",
+    pendingHelp: "Demandez à l’enseignant ou au responsable du planning de confirmer la tenue du cours.",
+    missingLine: "Appel incomplet pour {n} cours ({m} présences à renseigner)",
+    goMark: "Faire l’appel",
+    added: "Ajout",
+    removed: "Retrait",
+    archiveOnly: "Archives uniquement",
+    markCount: "À renseigner",
+    pendingLesson: "Cours non confirmé",
+    doneLesson: "Cours confirmé",
+    mixed: "Validé (versions différentes selon le campus)",
+    reason: "Motif",
+    timeoutCheck: "Actualisez la page et vérifiez la dernière version avant de réessayer.",
+    confirmed: "Validé v{v}",
+    trial: "Estimation actuelle",
+    correct: "Rectifier ce mois",
+    confirmMonth: "Valider ce mois",
+    nextVersion: "Créer la version corrigée v{v}",
+    changed: "Élèves concernés par une modification uniquement ({n})",
+    compare: "Taux validé : {a}, actuel : {b}",
+    monthReason: "Précisez le motif de la rectification ou de la validation malgré les présences non renseignées",
+    ended: "Seuls les mois terminés peuvent être validés.",
+    internal: "Réservé à la vérification interne de l’établissement. Ce document ne constitue pas une déclaration officielle aux services de l’immigration.",
+    livePeriods: "Les taux sur trois mois et cumulés utilisent les données actuelles.",
+    check: { total: "Élèves pris en compte", low: "Élèves sous le seuil", missing: "Présences non renseignées", unmarked: "Séances avec appel incomplet", pending: "Séances non confirmées" },
     verifyRecord: "Vérifier les présences et consigner le suivi",
     saveCase: "Enregistrer et marquer comme traité",
     statMonth: "Mois du relevé",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "Présences du mois dernier à valider",
       "residence": "Suivi du statut de séjour"
     }
   }

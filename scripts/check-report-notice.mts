@@ -70,6 +70,7 @@ try {
   const classEast = await db.classGroup.create({
     data: {
       name: 'EastClass', campusId: east.id, teacherId: t1.id,
+      memberships: { create: [s1,s2,s3].map(s => ({ studentId: s.id, startAt: zonedDateTime('2026-01-01', '00:00', tz) })) },
       students: {
         create: [
           { studentId: s1.id, joinedAt: zonedDateTime('2026-01-01', '00:00', tz) },

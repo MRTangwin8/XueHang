@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "看以前的名单",
+      since: "从{date}起",
+      moveReason: "转班原因（可选）",
+      moveHint: "{date} 起在 {to} 上课，截至 {last} 的记录留在 {from}。",
+      bulkMove: "批量转班",
+      bulkRemove: "批量移出",
+      total: '共 {n} 人', today: '回到今天', add: '添加学生', search: '搜索姓名或学号',
+      otherCampus: '其他校区的班级', force: '已核对时间冲突，仍要转班',
+      effective: '生效日', asOf: '查看当天名单', incoming: '{date} 转入', outgoing: '{date} 离班', undo: '撤销预约',
+      move: '转班', target: '选择目标班级', reason: '转班原因', left: '已离班', history: '在班期间', leave: '离班日（当天起不在班）',
+      impact: '可能影响以下 {n} 节已开始的课。已确认的月份请在月度出席中更正。',
+    },
     loadFailed: "加载失败，请刷新重试",
     afterClass: "课后待办（近14天）",
     live: "上课中",
@@ -222,7 +235,7 @@ export default {
     next: "· 下次 {p0} {p1} {p2}",
     searchAndAddStudents: "搜索并添加学员",
     add: "添加",
-    joined: "加入",
+    joined: "入班日",
     remove: "移出",
     noStudents: "暂无学生",
     pleaseEnterTheClassName: "请填写班级名称",

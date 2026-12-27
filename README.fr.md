@@ -2,13 +2,13 @@
 
 # XueHang · Plateforme de gestion pédagogique
 
-Le matin, dans le « Centre d’information », les conseillers voient qui rappeler, la comptabilité repère les impayés et le service de la scolarité vérifie pour quelles classes les notes restent à valider. Les tâches affichées dépendent des droits de chacun.
+Importez la liste Excel de votre école en conservant les matricules. Les enseignants font l’appel sur leur téléphone. En fin de mois, le secrétariat ne vérifie que les oublis et les cas particuliers. Si un élève passe en classe B en juin, le relevé validé de mai indique toujours ses présences et absences en classe A, cours par cours.
 
-XueHang v1.7.0 associe un CRM pour les admissions à des outils de gestion pédagogique. Il s’adresse aux écoles de japonais, aux établissements qui préparent à l’entrée dans le supérieur, aux universités et aux écoles professionnelles. Du premier renseignement au règlement des frais, en passant par l’inscription et les cours, conseillers, personnel de scolarité et enseignants travaillent sur le même dossier.
+XueHang v1.8.0 associe un CRM pour les admissions à des outils de gestion pédagogique. Il s’adresse aux écoles de japonais, aux établissements qui préparent à l’entrée dans le supérieur, aux universités et aux écoles professionnelles. Du premier renseignement au règlement des frais, en passant par l’inscription et les cours, conseillers, personnel de scolarité et enseignants travaillent sur le même dossier.
 
 **Logiciel libre hébergé par l’établissement** · **Interface en 8 langues** · **Sur téléphone et ordinateur**
 
-L’établissement ne paie pas de licence pour son propre usage. Il prend en charge le serveur et la maintenance courante. Les données restent dans l’environnement qu’il a mis en place. Avec les données de démonstration, vous pouvez consulter l’emploi du temps et les pièces comptables dès la première connexion. Pour passer en production, importez par lots vos [listes d’élèves existantes](docs/快速上手.en.md#administrators) au format Excel. Dans les captures d’écran, les noms des personnes et des classes proviennent des données de démonstration en chinois.
+L’établissement ne paie pas de licence pour son propre usage. Il prend en charge le serveur et la maintenance courante. Les données restent dans l’environnement qu’il a mis en place. Avec les données de démonstration, vous pouvez consulter l’emploi du temps et les pièces comptables dès la première connexion. Pour passer en production, importez par lots vos [listes d’élèves existantes](docs/快速上手.en.md#existing-student-rosters) au format Excel. Dans les captures d’écran, les noms des personnes et des classes proviennent des données de démonstration en chinois.
 
 [Essayer XueHang](#essayer-xuehang) · [Guide de prise en main par métier (en anglais)](docs/快速上手.en.md)
 
@@ -110,6 +110,17 @@ Dans l’exemple, un élève a déclaré 30 heures sur 7 jours consécutifs. Vou
 </details>
 
 <details>
+<summary>Scolarité｜L’assiduité du mois est-elle prête pour la direction ?</summary>
+
+Le bandeau indique le nombre de cours où il manque des présences. Complétez-les d’abord.<br>
+Les étudiants les moins assidus apparaissent en premier ; ouvrez une ligne pour voir chaque cours.<br>
+Une fois le mois confirmé, les saisies tardives et les changements de classe ne modifient plus les chiffres. Pour corriger, indiquez un motif et créez une nouvelle version.
+
+![Confirmation mensuelle avec 122 étudiants, 4 cours incomplets et les taux les plus bas en premier (interface en anglais)](docs/screenshots/en/attendance-month.png)
+
+</details>
+
+<details>
 <summary>Élève · Dans quelle salle aller et que rendre après le cours ?</summary>
 
 Sur la page d’accueil de votre téléphone, vérifiez la salle, le nom de l’enseignant et l’heure du prochain cours.<br>
@@ -137,7 +148,7 @@ L’écran ci-dessous montre les réglages côté élève. Désactiver le partag
 
 | Établissement | Modèle à choisir | Pour commencer |
 |---|---|---|
-| École de japonais | École de japonais | Candidatures, séjour, heures de travail à temps partiel, documents de scolarité |
+| École de japonais | École de japonais | Candidatures, séjour, heures de travail à temps partiel, documents de scolarité, vérification des oublis d’appel, validation et correction des relevés mensuels de présence |
 | Préparation à l’entrée dans le supérieur | École préparatoire pour le Japon | Examens blancs de l’EJU, vœux, écrits de candidature, entretiens, heures de cours VIP |
 | Université ou école professionnelle | Université / école professionnelle | Scolarité par semestre, séjour, documents de scolarité |
 
@@ -206,6 +217,7 @@ XueHang permet de suivre les démarches **sans connexion au système de dépôt 
 | Base de données | SQLite (par défaut), MySQL / MariaDB, PostgreSQL |
 | Interface `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
 | Export | ExcelJS |
+| Droits et vérifications | 70 autorisations, 41 scripts de vérification (`scripts/check-*.mts`) |
 
 À la racine du dépôt, exécutez `npm install`, puis lancez `npm run dev:server` et `npm run dev:web` dans deux terminaux distincts. Si la base de données n’est pas encore configurée, ouvrez `http://localhost:5173` et suivez l’assistant d’installation. Le portail des élèves se trouve à l’adresse `/portal`.
 

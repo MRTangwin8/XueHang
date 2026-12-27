@@ -215,15 +215,28 @@ export async function nextStudentNo(tx: Tx | typeof prisma = prisma): Promise<st
   return (await studentNumberSequence(tx))()
 }
 
+export const cleanStudentNo = (s: string) => s.trim().replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+export const studentNoKey = (s: string) => cleanStudentNo(s).normalize('NFKC').toLowerCase()
+
 export async function studentNumberSequence(tx: Tx | typeof prisma) {
   const prefix = `${RULES.studentNoPrefix}${dayjs().tz(DEFAULT_TZ).format('YYYY')}`
-  const rows = await tx.student.findMany({ where: { studentNo: { startsWith: prefix } }, select: { studentNo: true } })
+  const rows = await tx.student.findMany({ select: { studentNo: true } })
+  const used = new Set(rows.map(r => studentNoKey(r.studentNo)))
+  const key = studentNoKey(prefix)
   let max = 0
-  for (const r of rows) {
-    const n = Number(r.studentNo.slice(prefix.length))
-    if (Number.isInteger(n) && n > max) max = n
+  for (const no of used) {
+    if (!no.startsWith(key)) continue
+    const suffix = no.slice(key.length)
+    // 正常年度序号最多六位，更长的旧号只占号，不抬高起点。
+    if (!/^\d{3,6}$/.test(suffix)) continue
+    const n = Number(suffix)
+    if (n > max) max = n
   }
-  return () => `${prefix}${String(++max).padStart(3, '0')}`
+  return () => {
+    let next: string
+    do { next = `${prefix}${String(++max).padStart(3, '0')}` } while (used.has(studentNoKey(next)))
+    return next
+  }
 }
 
 /** 学生端初始密码统一由 lib/password.generatePassword 生成（10 位随机） */

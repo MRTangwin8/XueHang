@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "Frühere Listen ansehen",
+      since: "Ab {date}",
+      moveReason: "Grund für den Wechsel (optional)",
+      moveHint: "Ab {date} findet der Unterricht in {to} statt. Einträge bis einschließlich {last} bleiben in {from}.",
+      bulkMove: "Auswahl versetzen",
+      bulkRemove: "Auswahl entfernen",
+      total: 'Insgesamt: {n}', today: 'Zurück zu heute', add: 'Lernende hinzufügen', search: 'Nach Name oder Schülernummer suchen',
+      otherCampus: 'Klasse an einem anderen Standort', force: 'Trotz Terminüberschneidungen wechseln',
+      effective: 'Gültig ab', asOf: 'Klassenliste am', incoming: 'Eintritt am {date}', outgoing: 'Austritt am {date}', undo: 'Geplante Änderung aufheben',
+      move: 'Klasse wechseln', target: 'Neue Klasse wählen', reason: 'Grund für den Wechsel', left: 'Ausgetreten', history: 'Klassenzugehörigkeit', leave: 'Erster Tag außerhalb der Klasse',
+      impact: 'Diese {n} bereits begonnenen Stunden können betroffen sein. Bestätigte Monate bitte in der monatlichen Anwesenheitsübersicht korrigieren.',
+    },
     loadFailed: "Laden fehlgeschlagen. Bitte aktualisieren.",
     afterClass: "Nachbereitung der letzten 14 Tage",
     live: "Läuft gerade",
@@ -222,7 +235,7 @@ export default {
     next: "· Nächster Termin {p0} {p1} {p2}",
     searchAndAddStudents: "Schüler suchen und hinzufügen",
     add: "Hinzufügen",
-    joined: "Beitritt",
+    joined: "Eintrittsdatum",
     remove: "Entfernen",
     noStudents: "Keine Schüler",
     pleaseEnterTheClassName: "Bitte Klassennamen eingeben",

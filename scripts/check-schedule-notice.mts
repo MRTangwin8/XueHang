@@ -79,7 +79,7 @@ try {
   const boss = await staff('Boss'), t1 = await staff('T1'), t2 = await staff('T2')
   const a = await student('A'), b = await student('B'), left = await student('Left', { status: 'LEFT' }), other = await student('Other')
   const room = await db.room.create({ data: { campusId, name: 'R1' } }), room2 = await db.room.create({ data: { campusId, name: 'R2' } })
-  const cls = await db.classGroup.create({ data: { campusId, name: 'Class; X', teacherId: t1.id, students: { create: [a, b, left].map(s => ({ studentId: s.id })) } } })
+  const cls = await db.classGroup.create({ data: { campusId, name: 'Class; X', memberships: { create: [a, b, left].map(s => ({ studentId: s.id, startAt: new Date(0) })) }, teacherId: t1.id, students: { create: [a, b, left].map(s => ({ studentId: s.id })) } } })
   const base = { kind: 'CLASS', campusId, classGroupId: cls.id, roomId: room.id, teacherId: t1.id, startTime: '10:00', endTime: '11:00' }
 
   // 新排课：静默期内不发；学生、老师各一条，退学的学员和操作人不收

@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: 'Aktuelle Anzahl: {n}', periodCount: 'Mögliche Berichte für diesen Zeitraum: {n}',
     reviewChanges: "Statistiken oder Gesprächsinhalte haben sich geändert. Entwurf gespeichert. Bitte vor der Veröffentlichung die Vorschau prüfen.",
     menu: {
       list: "Lernberichte",

@@ -1,4 +1,7 @@
 import type { FastifyInstance } from 'fastify'
+import { review, reviewPath } from '../rollcall/service'
+import { attendanceMonthTodos } from '../residence/month'
+import { inPeriod, periods } from '../../lib/membership'
 import { RULES } from '../../dict'
 import { alertTodoCount } from '../learning/service'
 import { visibleTo } from '../application/access'
@@ -56,7 +59,7 @@ export default async function (app: FastifyInstance) {
           status: true,
           classGroupId: true,
           room: { select: { name: true } },
-          classGroup: { select: { name: true, _count: { select: { students: true } } } },
+          classGroup: { select: { name: true } },
           vipPackage: { select: { student: { select: { name: true } } } },
           _count: { select: { attendances: true } },
         },
@@ -68,7 +71,13 @@ export default async function (app: FastifyInstance) {
       }),
     ])
 
+    const classGroupIds = [...new Set(todaySessions.flatMap(s => s.classGroupId ? [s.classGroupId] : []))]
+    const links = classGroupIds.length ? await periods(prisma, { classGroupIds, from: today.start, excludeDeleted: true }) : []
     const todos: Todo[] = []
+    if (hasPerm(me, 'attendance.manage')) {
+      const count = (await review(me, {})).filter(r => r.missing).length
+      if (count) todos.push({ key: 'rollcall', label: '漏点课次', count, link: reviewPath, tone: 'warning', icon: 'Checked' })
+    }
     if (hasPerm(me, 'order.view') || hasPerm(me, 'order.all')) {
       const { due, overdue } = await financeCounts(me)
       if (due) todos.push({ key: 'renewDue', label: '续费待跟进', count: due, link: '/orders/renewals?due=1', tone: 'warning', icon: 'Phone' })
@@ -108,6 +117,7 @@ export default async function (app: FastifyInstance) {
       const count = await prisma.residenceCase.count({ where: { status: 'OPEN', student: { deletedAt: null, ...scopeWhere(me) } } })
       todos.push({ key: 'residence', label: '在留指导', count, link: '/students/residence-cases', tone: 'danger', icon: 'Bell' })
     }
+    todos.push(...await attendanceMonthTodos(me))
     if ((hasPerm(me, 'teacher.students') || hasPerm(me, 'student.all')) && RULES.alertEnabled) {
       const n = await alertTodoCount(me)
       todos.push({ key: 'studentAlerts', label: '学员预警', count: n, link: '/teacher/alerts', tone: 'danger', icon: 'Bell' })
@@ -123,7 +133,7 @@ export default async function (app: FastifyInstance) {
       todaySessions: todaySessions.map(({ classGroup, vipPackage, _count, ...s }) => ({
         ...s,
         classGroupName: classGroup?.name ?? null,
-        studentCount: classGroup?._count.students ?? (vipPackage ? 1 : 0),
+        studentCount: classGroup ? new Set(links.filter(p => p.classGroupId === s.classGroupId && inPeriod(p, s)).map(p => p.studentId)).size : (vipPackage ? 1 : 0),
         studentName: vipPackage?.student.name ?? null,
         attendanceRecorded: _count.attendances,
       })),

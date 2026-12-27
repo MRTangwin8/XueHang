@@ -1,7 +1,7 @@
 import { prisma } from '../../lib/prisma'
 import { badRequest } from '../../lib/errors'
 import { dayjs, zonedDateTime, startOfZonedDay, fmtZoned } from '../../lib/time'
-import { isExpected, ATTENDED_STATUSES } from '../../lib/attslots'
+import { groupPeriods, isExpected, ATTENDED_STATUSES } from '../../lib/attslots'
 import { campusTz } from '../service/util'
 import { remainingOf } from '../schedule/service'
 import { assessmentFullMark, readSubjects } from '../grades/service'
@@ -266,9 +266,9 @@ export async function buildReportSnapshot(
   const { tz, fromStr, toStr, fromDate, toDate, rangeStart, rangeEndExcl } = period
 
   // ---------------- 出勤（口径与 learning/service.ts + lib/attslots.ts 一致） ----------------
-  const links = await prisma.classGroupStudent.findMany({
+  const links = await prisma.classMembership.findMany({
     where: { studentId, classGroup: { deletedAt: null } },
-    select: { classGroupId: true, joinedAt: true },
+    select: { classGroupId: true, startAt: true, endAt: true },
   })
   const atts = await prisma.attendance.findMany({
     where: { studentId, session: { kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: rangeStart, lt: rangeEndExcl } } },
@@ -292,7 +292,7 @@ export async function buildReportSnapshot(
     : []
 
   const attMap = new Map(atts.map((a) => [a.sessionId, a.status]))
-  const linkMap = new Map(links.map((l) => [l.classGroupId, l]))
+  const linkMap = groupPeriods(links, l => l.classGroupId)
   const counts = { PRESENT: 0, LATE: 0, EARLY_LEAVE: 0, ABSENT: 0, LEAVE: 0 }
   let expectedCount = 0
   let unrecorded = 0
@@ -301,7 +301,7 @@ export async function buildReportSnapshot(
     const status = attMap.get(s.id)
     // 尚未开始的课次且没有点名记录时不计入应出席
     if (!status && s.startAt > now) continue
-    if (!isExpected(!!status, s.classGroupId ? linkMap.get(s.classGroupId) : null, s.endAt)) continue
+    if (!isExpected(!!status, s.classGroupId ? linkMap.get(s.classGroupId) : null, s)) continue
     expectedCount++
     if (!status) {
       unrecorded++

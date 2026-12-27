@@ -8,8 +8,9 @@
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
-import { isExpected } from '../../lib/attslots'
+import { prisma, type Tx } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { attendanceEligibility, isExpected } from '../../lib/attslots'
 import { pageArgs, pageQuery, parse, zIdParam } from '../../lib/http'
 import { dayjs, DEFAULT_TZ, startOfZonedDay } from '../../lib/time'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
@@ -145,24 +146,25 @@ export default async function (app: FastifyInstance) {
 
   // ---------------- 学生自助签到：学生端 ----------------
   /** 本人今天的班课及跨日仍开放签到的课次 */
-  async function todaySessions(studentId: number, now: Date, onlyOpen = false) {
+  async function todaySessions(studentId: number, now: Date, onlyOpen = false, db: Tx = prisma) {
     const from = startOfZonedDay(now)
     const to = dayjs(now).tz(DEFAULT_TZ).add(1, 'day').startOf('day').toDate()
-    const rows = await prisma.session.findMany({
+    const rows = await db.session.findMany({
       where: {
         kind: 'CLASS', status: { not: 'CANCELLED' },
-        classGroup: { deletedAt: null, students: { some: { studentId } } },
+        classGroup: { deletedAt: null, memberships: { some: { studentId } } },
         OR: [{ checkin: { closedAt: null, expiresAt: { gt: now } } }, ...(onlyOpen ? [] : [{ startAt: { gte: from, lt: to } }])],
       },
       orderBy: { startAt: 'asc' },
       select: {
         id: true, title: true, startAt: true, endAt: true, room: { select: { name: true } },
-        classGroup: { select: { name: true, students: { where: { studentId }, select: { joinedAt: true } } } },
+        classGroup: { select: { name: true, memberships: { where: { studentId }, select: { startAt: true, endAt: true } } } },
         checkin: { select: { secret: true, expiresAt: true, closedAt: true } },
         attendances: { where: { studentId }, select: { status: true, source: true, checkedInAt: true } },
       },
     })
-    return rows.filter((s) => isExpected(!!s.attendances.length, s.classGroup?.students[0], s.endAt))
+    const eligible = await attendanceEligibility(db, [studentId])
+    return rows.filter(s => eligible(studentId, s, !!s.attendances.length) && isExpected(!!s.attendances.length, s.classGroup?.memberships, s))
   }
 
   app.get('/portal/checkin', { preHandler: studentOnly }, async (req) => {
@@ -210,8 +212,13 @@ export default async function (app: FastifyInstance) {
     const late = now.getTime() > hit.startAt.getTime() + RULES.studentCheckInLateMinutes * 60_000
     const status = late ? 'LATE' : 'PRESENT'
     try {
-      await prisma.attendance.create({
-        data: { sessionId: hit.id, studentId: me.id, status, source: 'SELF', checkedInAt: now, checkinIp: req.ip, checkinDevice: b.device?.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || null, recordedAt: now },
+      await withLock('schedule', async tx => {
+        const fresh = new Date()
+        const current = (await todaySessions(me.id, fresh, true, tx)).find(s => s.id === hit.id)
+        if (!current?.checkin || !codeMatches(current.checkin.secret, b.code, +fresh) || +current.startAt !== +hit.startAt) throw badRequest('签到失败，请重试')
+        await tx.attendance.create({
+          data: { sessionId: hit.id, studentId: me.id, status, source: 'SELF', checkedInAt: now, checkinIp: req.ip, checkinDevice: b.device?.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || null, recordedAt: now },
+        })
       })
     } catch {
       // 并发：老师同时点了名，或重复提交

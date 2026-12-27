@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pct } from './rate'
 import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
@@ -19,7 +20,6 @@ async function read() {
     const view = await res.json(); await setLocale(view.language); data.value = view
   } catch { failed.value = 'network' }
 }
-const pct = (n: number | null) => n == null ? '—' : n.toFixed(1) + '%'
 void read()
 </script>
 <template>
@@ -32,10 +32,12 @@ void read()
     <template v-else>
       <section><h2>{{data.name}}</h2>{{data.classes.join(' · ')}}<p v-if="data.expiresAt">{{t('res.expiresAt')}} · {{data.expiresAt}}</p></section>
       <section v-if="data.attendance"><h3>{{t('res.monthlyRate')}}</h3>
-        <article v-for="m in data.attendance" :key="m.month"><strong>{{m.month}} · {{pct(m.rate)}}</strong>
+
+        <article v-for="m in data.attendance" :key="m.month"><strong>{{m.month}} · {{pct(m.rate)}} · {{m.version?t('res.confirmed',{v:m.version}):t('res.trial')}}</strong>
           <p>{{t('learning.profile.breakdown',{...m,leave:m.excused})}}</p>
           <el-tag v-if="m.missing" type="warning">{{t('learning.profile.unrecorded',{n:m.missing})}}</el-tag>
         </article>
+        <small style="color:var(--xh-text-2)">{{t('res.internal')}}</small>
       </section>
       <section v-if="data.grades"><h3>{{t('report.preview.exams')}}</h3><p v-if="!data.grades.length">{{t('common.noData')}}</p>
         <article v-for="(g,i) in data.grades" :key="i"><strong>{{g.date}} · {{g.name}} · {{g.absent?t('res.absent'):g.total??'—'}}</strong><p v-for="s in g.subjects" :key="s.name">{{s.name}}: {{s.score??'—'}} / {{s.max}}</p></article>

@@ -12,6 +12,8 @@
  *   学生端  S2026001 ~ S2026020 / 123456
  */
 import '../src/env'
+import { joinClass } from '../src/lib/membership'
+import { withLock } from '../src/lib/lock'
 import { prisma } from '../src/lib/prisma'
 import { pathToFileURL } from 'node:url'
 import { randomBytes } from 'node:crypto'
@@ -341,8 +343,9 @@ async function main() {
         defaultRoomId: course.roomId, productId: singles[classIndex].id, startDate: at(-14, '00:00', campus.timezone),
         endDate: at(CLASS_FUTURE_DAYS, '23:59', campus.timezone), note: '虚构演示班课，按校区当地时间排课',
         createdAt: at(-15, '09:00', campus.timezone),
-        students: { create: members.map((student) => ({ studentId: student.id, joinedAt: at(-15, '10:00', campus.timezone) })) } },
+      },
     })
+    await withLock('schedule', tx => joinClass(tx, { classGroupId: group.id, studentIds: members.map(s => s.id), at: at(-15, '10:00', campus.timezone), source: 'MANUAL' }))
     classes.push({ ...course, group, members })
     const series = await prisma.sessionSeries.create({
       data: { startDate: now.tz(campus.timezone).subtract(14, 'day').format('YYYY-MM-DD'),

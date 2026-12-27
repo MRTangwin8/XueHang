@@ -1,3 +1,5 @@
+import { fmtZoned } from '../../lib/time'
+import { pendingMembership } from '../../lib/membership'
 import { cleanCustomFields, parseCustomFields, parseScores } from '../../lib/educonfig'
 import { RULES } from '../../dict'
 import { alertStudentWhere } from '../learning/service'
@@ -228,10 +230,14 @@ export default async function (app: FastifyInstance) {
         customer: { select: { id: true, name: true } },
         exams: { orderBy: [{ examType: 'asc' }, { attempt: 'asc' }, { id: 'asc' }] },
         admissions: { orderBy: [{ sort: 'asc' }, { id: 'asc' }] },
+        memberships: { orderBy: { startAt: 'desc' }, select: {
+          id: true, startAt: true, endAt: true, updatedAt: true, classGroupId: true, reason: true,
+          classGroup: { select: { name: true, campusId: true, deletedAt: true, section: { select: { id: true } }, campus: { select: { timezone: true } } } },
+        } },
         classLinks: {
           include: {
             classGroup: {
-              select: { id: true, name: true, subject: true, status: true, startDate: true, endDate: true, deletedAt: true, teacher: userLite },
+              select: { id: true, campusId: true, name: true, subject: true, status: true, startDate: true, endDate: true, deletedAt: true, teacher: userLite },
             },
           },
         },
@@ -273,7 +279,7 @@ export default async function (app: FastifyInstance) {
       (acc, p) => ({ total: acc.total + p.totalHours, used: acc.used + p.usedHours, pending: acc.pending + p.pendingHours }),
       { total: 0, used: 0, pending: 0 },
     )
-    const { portalPasswordHash: _pw, orders: latest, classLinks, ...rest } = s
+    const { portalPasswordHash: _pw, orders: latest, classLinks, memberships, ...rest } = s
     const canReadVisa = !s.deletedAt && inCampus(me, s.campusId) && (hasPerm(me, 'residence.view') || hasPerm(me, 'residence.manage'))
     return {
       ...rest,
@@ -283,7 +289,11 @@ export default async function (app: FastifyInstance) {
       hasPortalPassword: !!_pw,
       packageName: orderTitle(latest[0]) || null,
       classMode: latest[0]?.classMode ?? null,
-      classGroups: classLinks.filter((l) => !l.classGroup.deletedAt).map((l) => ({ ...l.classGroup, joinedAt: l.joinedAt })),
+      periods: memberships.map(({ classGroup: g, id, classGroupId, startAt, endAt, updatedAt, reason }) => ({
+        ...(inCampus(me, g.campusId) ? { periodId: id, classGroupId, name: g.name, updatedAt, reason, locked: !!g.section || !!g.deletedAt } : { locked: true }),
+        start: fmtZoned(startAt, 'YYYY-MM-DD', g.campus.timezone), end: endAt && fmtZoned(endAt, 'YYYY-MM-DD', g.campus.timezone),
+      })),
+      classGroups: classLinks.filter((l) => !l.classGroup.deletedAt && inCampus(me, l.classGroup.campusId)).map((l) => ({ ...l.classGroup, joinedAt: l.joinedAt })),
       vipSummary: { ...vip, remaining: vip.total - vip.used - vip.pending },
       ...(canViewOrders ? { orders } : {}),
       access: {
@@ -415,7 +425,7 @@ export default async function (app: FastifyInstance) {
     if (body.updatedAt && Date.parse(body.updatedAt) !== +s.updatedAt) throw stale()
     const updatedAt = new Date(Math.max(Date.now(), +s.updatedAt + 1))
     const leaving = body.status === 'LEFT' || body.status === 'GRADUATED'
-    await prisma.$transaction(async tx => {
+    await withLock('schedule', async tx => {
       const changed = await tx.student.updateMany({
         where: { id, deletedAt: null, updatedAt: s.updatedAt },
         data: { updatedAt, status: body.status, leftAt: leaving ? (body.leftAt ?? new Date()) : null },
@@ -438,6 +448,13 @@ export default async function (app: FastifyInstance) {
       const removed = await tx.student.updateMany({ where: { id, deletedAt: null, updatedAt: s.updatedAt }, data: { deletedAt: new Date() } })
       if (!removed.count) throw stale()
       await checkAcademicLinks(tx, id)
+      const pending = await pendingMembership(tx, id)
+      if (pending) {
+        const { group, at } = pending
+        const date = fmtZoned(at, 'YYYY-MM-DD', group.campus.timezone)
+        if (!inCampus(me, group.campusId)) throw badRequest(`请先联系其他校区撤销该学员于 ${date} 生效的班级预约`)
+        throw badRequest(`请先在「${group.name}」撤销该学员于 ${date} 生效的班级预约`)
+      }
       await tx.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } })
     })
     invalidatePrincipal('student', id)

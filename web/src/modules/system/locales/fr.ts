@@ -328,7 +328,7 @@ export default {
       survey: { own: "Questionnaires : consulter les évaluations de ses propres cours", manage: "Questionnaires : créer et publier des questionnaires et des évaluations de cours, consulter les résultats dans son périmètre" },
       wage: { claim: "Déclarer une rémunération", review: "Valider les demandes de rémunération", rules: "Règles de paie (calcul automatique après les cours)" }, teacher: { students: "Mes élèves attitrés" },
       student: {
-        enroll: "Inscrire un nouvel élève", view: "Mes élèves actifs",
+        enroll: "Inscrire un nouvel élève", import: "Importer les élèves inscrits", view: "Mes élèves actifs",
         all: "Tous les élèves actifs", edit: "Modifier les dossiers élèves",
       },
       order: { view: "Commandes / paiements (personnels)", all: "Commandes / paiements (tous)", pay: "Enregistrer un paiement", refund: "Rembourser" },

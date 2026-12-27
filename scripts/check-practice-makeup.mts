@@ -88,6 +88,7 @@ try {
       name: 'Class 1',
       campusId: east.id,
       teacherId: mainTeacher.id,
+      memberships: { create: [stuA, stuB].map(s => ({ studentId: s.id, startAt: new Date(0) })) },
       students: { create: [{ studentId: stuA.id }, { studentId: stuB.id }] },
     },
   })

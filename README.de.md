@@ -2,13 +2,13 @@
 
 # XueHang · Plattform für die Unterrichtsverwaltung
 
-Morgens im „Informationszentrum“: Die Beratung sieht, wen sie heute zurückrufen soll, die Buchhaltung prüft überfällige Aufträge und das Schulbüro sieht, für welche Klassen die Noten noch freigegeben werden müssen. Welche Aufgaben auf der Startseite stehen, hängt von den jeweiligen Berechtigungen ab.
+Beim Import der Excel-Liste bleiben die Schülernummern erhalten. Die Lehrkräfte erfassen die Anwesenheit auf dem Smartphone, sodass das Sekretariat am Monatsende nur fehlende Einträge und Sonderfälle prüfen muss. Wechselt eine Schülerin im Juni in Klasse B, lässt sich im bestätigten Maibericht weiterhin für jede Stunde in Klasse A nachsehen, ob sie da war.
 
-XueHang v1.7.0 verbindet ein CRM für die Schülergewinnung mit der Unterrichtsverwaltung. Es richtet sich an Japanisch-Sprachschulen, Vorbereitungsschulen für den Hochschulzugang, Universitäten und Fachschulen. Vom ersten Gespräch über die Anmeldung und den Unterricht bis zur Abrechnung arbeiten Beratung, Schulbüro und Lehrkräfte mit derselben Schülerakte.
+XueHang v1.8.0 verbindet ein CRM für die Schülergewinnung mit der Unterrichtsverwaltung. Es richtet sich an Japanisch-Sprachschulen, Vorbereitungsschulen für den Hochschulzugang, Universitäten und Fachschulen. Vom ersten Gespräch über die Anmeldung und den Unterricht bis zur Abrechnung arbeiten Beratung, Schulbüro und Lehrkräfte mit derselben Schülerakte.
 
 **Open Source, von der Schule selbst betrieben** · **8 Oberflächensprachen** · **Auf dem Smartphone und am Computer**
 
-Für die Nutzung an der eigenen Schule fallen keine Lizenzgebühren an. Die Schule stellt den Server bereit, übernimmt die Wartung und speichert die Daten in ihrer eigenen Umgebung. Wer bei der Installation Demodaten auswählt, kann gleich nach der ersten Anmeldung Stundenpläne und Belege einsehen. Für den regulären Betrieb lassen sich [bestehende Schülerlisten (Englisch)](docs/快速上手.en.md#administrators) in mehreren Durchgängen aus Excel importieren.
+Für die Nutzung an der eigenen Schule fallen keine Lizenzgebühren an. Die Schule stellt den Server bereit, übernimmt die Wartung und speichert die Daten in ihrer eigenen Umgebung. Wer bei der Installation Demodaten auswählt, kann gleich nach der ersten Anmeldung Stundenpläne und Belege einsehen. Für den regulären Betrieb lassen sich [bestehende Schülerlisten (Englisch)](docs/快速上手.en.md#existing-student-rosters) in mehreren Durchgängen aus Excel importieren.
 
 [Ausprobieren](#ausprobieren) · [Einstieg nach Aufgabenbereich (Englisch)](docs/快速上手.en.md)
 
@@ -112,6 +112,17 @@ Im Beispiel hat ein Student für 7 aufeinanderfolgende Tage 30 Arbeitsstunden ge
 </details>
 
 <details>
+<summary>Studierendenverwaltung｜Kann die Anwesenheitsquote dieses Monats an die Schulleitung gehen?</summary>
+
+Oben steht, für wie viele Unterrichtstermine noch Anwesenheiten fehlen. Tragen Sie diese zuerst nach.<br>
+Lernende mit niedriger Quote stehen ganz oben; eine Zeile öffnet jeden einzelnen Termin.<br>
+Nach der Bestätigung ändern spätere Nachträge und Kurswechsel die Zahlen nicht mehr. Für eine Korrektur geben Sie einen Grund an und erstellen eine neue Version.
+
+![Monatsbestätigung mit 122 Lernenden, 4 Terminen ohne vollständige Anwesenheit und den niedrigsten Quoten zuerst (englische Oberfläche)](docs/screenshots/en/attendance-month.png)
+
+</details>
+
+<details>
 <summary>Schüler · Wo habe ich Unterricht und was muss ich danach abgeben?</summary>
 
 Auf der Startseite sehen Sie auf dem Smartphone Raum, Lehrkraft und Uhrzeit der nächsten Stunde.<br>
@@ -139,7 +150,7 @@ Wählen Sie bei der Installation eine von 10 Branchenvorlagen aus und prüfen Si
 
 | Einrichtung | Vorlage | Für den Einstieg |
 |---|---|---|
-| Japanisch-Sprachschule | Japanisch-Sprachschule | Bewerbungen, Aufenthaltsverwaltung, Nebenjobzeiten, Schulgeldbelege |
+| Japanisch-Sprachschule | Japanisch-Sprachschule | Bewerbungen, Aufenthaltsverwaltung, Nebenjobzeiten, Schulgeldbelege, Prüfung fehlender Anwesenheitseinträge, Bestätigung und Korrektur der Monatsberichte |
 | Vorbereitung auf den Hochschulzugang | Vorbereitungsschule für Japan | EJU-Probeprüfungen, Studienwünsche, Bewerbungstexte, Bewerbungsgespräche, VIP-Stunden |
 | Universität oder Fachschule | Universität / Fachschule | Semesterbetrieb, Aufenthaltsverwaltung, Schulgeldbelege |
 
@@ -208,6 +219,7 @@ XueHang dokumentiert den Stand der Aufenthaltsverfahren. **Es besteht keine Anbi
 | Datenbank | SQLite (Standard), MySQL / MariaDB, PostgreSQL |
 | Frontend `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
 | Export | ExcelJS |
+| Berechtigungen und Prüfungen | 70 Berechtigungen, 41 Prüfskripte (`scripts/check-*.mts`) |
 
 Führen Sie im Stammverzeichnis des Repositorys `npm install` aus. Starten Sie dann in zwei getrennten Terminals `npm run dev:server` und `npm run dev:web`. Ist noch keine Datenbank eingerichtet, öffnen Sie `http://localhost:5173` und folgen Sie dem Installationsassistenten. Das Schülerportal erreichen Sie unter `/portal`.
 

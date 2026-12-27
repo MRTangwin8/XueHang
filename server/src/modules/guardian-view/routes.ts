@@ -8,7 +8,9 @@ import { reservePublicLink } from '../../lib/rateLimit'
 import { fmtZoned } from '../../lib/time'
 import { parseScores } from '../../lib/educonfig'
 import { readSubjects } from '../grades/service'
-import { attendance, dateOnly } from '../learning/residence'
+import { dateOnly } from '../learning/residence'
+import { confirmedMonths } from '../residence/month'
+import { periods } from '../../lib/membership'
 import { parseJsonObj, parseLangs, sanitizeComments, type ReportSnapshot } from '../report/service'
 import { active, digest, visibility } from '../guardian/service'
 
@@ -34,8 +36,7 @@ export default async function(app: FastifyInstance) {
             select: {
               language: true, student: {
                 select: {
-                  id: true, name: true, enrolledAt: true, birthday: true, privacy: true, campus: { select: { timezone: true } },
-                  classLinks: { where: { classGroup: { deletedAt: null, status: 'ACTIVE' } }, select: { classGroup: { select: { name: true } } } }
+                  id: true, name: true, enrolledAt: true, birthday: true, privacy: true, campus: { select: { timezone: true } }
                 }
               }
             }
@@ -43,7 +44,9 @@ export default async function(app: FastifyInstance) {
         }
       })
       const s = c.student, studentId = s.id, tz = s.campus.timezone, v = visibility(s, now)
-      const months = v.attendance ? (await attendance([s], tz, fmtZoned(now, 'YYYY-MM', tz), 3, now, tx)).get(s.id) : undefined
+      const links = await periods(tx, { studentIds: [studentId], from: now, to: new Date(+now + 1) })
+      const classes = await tx.classGroup.findMany({ where: { id: { in: links.map(p => p.classGroupId) }, deletedAt: null, status: 'ACTIVE' }, select: { name: true } })
+      const months = v.attendance ? (await confirmedMonths(s, tz, fmtZoned(now, 'YYYY-MM', tz), 3, now, tx)).months : undefined
       const grades = v.grades ? (await tx.assessmentScore.findMany({ where: { studentId, assessment: { published: true, deletedAt: null } }, select: { total: true, absent: true, scores: true, assessment: { select: { name: true, examDate: true, subjects: true } } }, orderBy: { assessment: { examDate: 'desc' } } })).map(g => {
         const scores = parseScores(g.scores)
         return {
@@ -64,7 +67,7 @@ export default async function(app: FastifyInstance) {
       const expiresAt = v.residence ? dateOnly((await tx.residenceInfo.findUnique({ where: { studentId }, select: { expiresAt: true } }))?.expiresAt) : undefined
       if (!RULES.guardianEnabled) throw forbidden()
       await tx.operationLog.create({ data: { action: 'view', entity: 'GuardianLink', entityId: String(linkId), ip: req.ip } })
-      return { name: safe(s.name), classes: s.classLinks.map(l => safe(l.classGroup.name)), language: c.language, attendance: months, grades, reports, expiresAt }
+      return { name: safe(s.name), classes: classes.map(g => safe(g.name)), language: c.language, attendance: months, grades, reports, expiresAt }
     })
     release()
     return data

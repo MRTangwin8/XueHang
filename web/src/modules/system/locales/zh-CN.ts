@@ -309,7 +309,7 @@ export default {
       survey: { own: "问卷：查看本人的授课评价结果", manage: "问卷：创建、发布问卷和授课评价，查看数据范围内的结果" },
       wage: { claim: "工资申报", review: "薪资申请审核", rules: "工资规则（上课自动生成工资的计算方式）" },
       teacher: { students: "我担当的学生" },
-      student: { enroll: "新学员报名", view: "我的在籍学员", all: "全部在籍学员", edit: "编辑学员档案" },
+      student: { enroll: "新学员报名", import: "迁入在读学生", view: "我的在籍学员", all: "全部在籍学员", edit: "编辑学员档案" },
       order: {
         view: "订单记录 / 缴费明细（本人）",
         all: "订单记录 / 缴费明细（全部）",

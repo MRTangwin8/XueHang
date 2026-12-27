@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: 'Current enrollment: {n}', periodCount: 'Eligible for reports in this period: {n}',
     reviewChanges: "The figures or interview details changed. Draft saved. Review the preview before publishing.",
     menu: {
       list: "Progress reports",

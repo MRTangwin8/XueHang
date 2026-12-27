@@ -16,7 +16,7 @@ import { useScheduleClock } from '@/modules/schedule/utils-check'
 
 const { t: tr } = useI18n()
 
-const props = defineProps<{ sessionId: number | null }>()
+const props = defineProps<{ sessionId: number | null; missingFirst?: boolean; focusStudent?: number }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const dict = useDict()
 const isMobile = useIsMobile()
@@ -74,6 +74,10 @@ async function loadSheet(id: number, preserve = false, retry?: number[], showEar
       orig.set(s.id, base)
       return row
     })
+    if (!preserve && (props.missingFirst || props.focusStudent)) {
+      const rank = (r: SheetRow) => r.id === props.focusStudent ? 0 : r.status ? 2 : 1
+      rows.value.sort((a, b) => rank(a) - rank(b))
+    }
   } finally {
     if (seq === request) loading.value = false
   }
@@ -169,7 +173,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <el-dialog :model-value="!!sessionId" :title="title" :width="dlgWidth" :fullscreen="isMobile" :close-on-click-modal="false" @close="emit('close')">
+  <el-dialog :model-value="!!sessionId" :append-to-body="!!focusStudent" :title="title" :width="dlgWidth" :fullscreen="isMobile" :close-on-click-modal="false" @close="emit('close')">
     <div v-loading="loading || saving">
       <template v-if="sheet">
         <div class="info">
@@ -196,7 +200,7 @@ const title = computed(() => {
         <el-empty v-if="!rows.length" :description="tr('service.text.thisClassHasNoStudentsAddStudentsToThe')" />
         <div v-for="r in rows" :key="r.id" class="stu" :class="{ unset: !r.status }">
           <div class="who">
-            <div class="name">{{ r.name }}<span v-if="!r.status" class="unset-tag">{{ tr('service.text.unmarked') }}</span></div>
+            <div class="name">{{ r.name }}<el-tag v-if="r.leftClass" size="small" type="info">{{ tr('schedule.member.left') }}</el-tag><span v-if="!r.status" class="unset-tag">{{ tr('service.text.unmarked') }}</span></div>
             <div class="muted">{{ r.studentNo }}</div>
             <div v-if="conflicts.includes(r.id)" class="text-danger">{{ tr('service.text.currentRoll', { status: statusLabel(orig.get(r.id)?.status || ''), note: orig.get(r.id)?.note || '—' }) }}</div>
             <div v-if="r.source === 'SELF' || r.checkedInAt" class="tags">

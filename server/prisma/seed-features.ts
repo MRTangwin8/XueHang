@@ -1,3 +1,5 @@
+import { joinClass } from '../src/lib/membership'
+import { withLock } from '../src/lib/lock'
 ﻿import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -238,7 +240,7 @@ async function school({ students, teachers, at, day, post }: Context) {
     const joinedAt = at(i ? -66 : -116, '10:00')
     await db.academicSection.update({ where: { id: section.id }, data: { seatsTaken: roster.length,
       registrations: { create: roster.map(s => ({ termId: term.id, studentId: s.id, createdAt: joinedAt, decidedAt: joinedAt, status: 'CONFIRMED' })) } } })
-    await db.classGroupStudent.createMany({ data: roster.map(s => ({ classGroupId: section.classGroupId, studentId: s.id, joinedAt })) })
+    await withLock('schedule', tx => joinClass(tx, { classGroupId: section.classGroupId, studentIds: roster.map(s => s.id), at: joinedAt, source: 'REGISTRATION' }))
     await post(`academic/sections/${section.id}/generate`, {})
     const lessons = await db.session.findMany({ where: { classGroupId: section.classGroupId }, orderBy: { startAt: 'asc' } })
     for (const [j, l] of lessons.entries()) {

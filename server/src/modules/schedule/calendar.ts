@@ -1,3 +1,4 @@
+import { studentClasses } from '../../lib/membership'
 /**
  * 日历订阅：老师和学员各有一条私人链接，Outlook / Google / 苹果日历按它自动同步课表（iCalendar，RFC 5545）。
  *
@@ -71,7 +72,7 @@ async function subject(owner: string): Promise<{ name: string; student: boolean;
   if (!timetableOn()) return null
   const s = await prisma.student.findFirst({ where: { id, deletedAt: null, portalEnabled: true }, select: { name: true, status: true } })
   return s && portalAllowed(s.status) ? { name: s.name, student: true, where: { OR: [
-    { kind: 'CLASS', classGroup: { deletedAt: null, students: { some: { studentId: id } } } },
+    ...await studentClasses(prisma, id),
     { kind: 'VIP', vipPackage: { studentId: id, deletedAt: null } },
   ] } } : null
 }

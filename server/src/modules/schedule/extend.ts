@@ -13,6 +13,7 @@
  */
 import { RULES } from '../../dict'
 import { withLock } from '../../lib/lock'
+import { inPeriod, periods } from '../../lib/membership'
 import { holidays } from '../../lib/holidays'
 import { prisma } from '../../lib/prisma'
 import { DEFAULT_TZ, dayjs } from '../../lib/time'
@@ -126,9 +127,10 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
       })
       const taken = new Set(existing.map((s) => s.startAt.getTime()))
       const todo = planned.filter((x) => !taken.has(x.startAt.getTime()))
-      const conflicts = await findConflicts(tx, todo.map((x) => ({ roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, startAt: x.startAt, endAt: x.endAt })))
+      const conflicts = await findConflicts(tx, todo.map((x) => ({ classGroupId: g.id, roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, startAt: x.startAt, endAt: x.endAt })))
       // 同一批之间也可能互相冲突（两个规律落在同一教室同一时段）：按时间顺序逐个占用
-      const busy: { roomId: number | null; teacherId: number | null; start: number; end: number }[] = []
+      const members = await periods(tx, { classGroupIds: [g.id], excludeDeleted: true })
+      const busy: { roomId: number | null; teacherId: number | null; start: number; end: number; ids: Set<number> }[] = []
       const order = todo.map((x, i) => ({ x, c: conflicts[i] })).sort((a, b) => a.x.startAt.getTime() - b.x.startAt.getTime())
       for (const { x, c } of order) {
         if (x.startAt <= new Date() || (x.pattern.seriesId && !activeSeries.has(x.pattern.seriesId))) continue
@@ -137,12 +139,13 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
           continue
         }
         const s = x.startAt.getTime(), e = x.endAt.getTime()
-        const clash = busy.some((o) => o.start < e && s < o.end && ((x.pattern.roomId && o.roomId === x.pattern.roomId) || (x.pattern.teacherId && o.teacherId === x.pattern.teacherId)))
+        const ids = members.filter(p => inPeriod(p, x)).map(p => p.studentId)
+        const clash = busy.some((o) => o.start < e && s < o.end && ((x.pattern.roomId && o.roomId === x.pattern.roomId) || (x.pattern.teacherId && o.teacherId === x.pattern.teacherId) || ids.some(id => o.ids.has(id))))
         if (c.length || clash) {
           result.skippedConflicts++
           continue
         }
-        busy.push({ roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, start: s, end: e })
+        busy.push({ roomId: x.pattern.roomId, teacherId: x.pattern.teacherId, start: s, end: e, ids: new Set(ids) })
         await tx.session.create({
           data: {
             campusId: g.campusId, kind: 'CLASS', title: x.pattern.title, roomId: x.pattern.roomId, teacherId: x.pattern.teacherId,

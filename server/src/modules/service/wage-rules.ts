@@ -1,3 +1,4 @@
+import { countedMember } from '../../lib/membership'
 /**
  * 工资规则与「上课自动生成工资」。
  *
@@ -137,7 +138,7 @@ export async function saveWageConfig(body: unknown) {
 const sessionInclude = {
   campus: { select: { timezone: true } },
   teacher: { select: { id: true, name: true, hourlyWage: true, transportFee: true } },
-  classGroup: { select: { id: true, name: true, _count: { select: { students: true } } } },
+  classGroup: { select: { id: true, name: true, memberships: { select: { studentId: true, startAt: true, endAt: true, createdAt: true, source: true } } } },
   attendances: { select: { studentId: true, status: true, recordedAt: true } },
 } satisfies Prisma.SessionInclude
 type SessionForWage = Prisma.SessionGetPayload<{ include: typeof sessionInclude }>
@@ -200,7 +201,7 @@ function studentCount(s: SessionForWage, basis: WageConfig['studentBasis']) {
   if (s.kind === 'VIP') return 1
   if (s.kind !== 'CLASS') return 0
   if (basis === 'present' && s.attendances.length) return s.attendances.filter((a) => ATTENDED_STATUSES.has(a.status)).length
-  return s.classGroup?._count.students ?? 0
+  return new Set(s.classGroup?.memberships.filter(p => countedMember(p, s)).map(p => p.studentId)).size
 }
 
 function ctxOf(c: WageConfig, s: SessionForWage, tz: string): Ctx {
@@ -330,7 +331,7 @@ async function countAtReview(tx: Tx, s: SessionForWage, at: Date, basis: WageCon
     }
   }
   // 审核时整节未点名，按当时的名单回退，不能把补点人数再加一遍。
-  return s.classGroupId ? tx.classGroupStudent.count({ where: { classGroupId: s.classGroupId, joinedAt: { lte: at } } }) : 0
+  return new Set(s.classGroup?.memberships.filter(p => countedMember(p, s) && (p.source === 'UPGRADE' ? p.startAt <= at : p.createdAt <= at)).map(p => p.studentId)).size
 }
 
 /** 只扣已通过净额，待审核差额始终只保留最新目标。 */

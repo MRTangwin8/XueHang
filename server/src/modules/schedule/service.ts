@@ -1,7 +1,8 @@
+import { inPeriod } from '../../lib/membership'
 /**
  * 教务排课 · 业务核心
  *
- * 1. 冲突检测 findConflicts：班课 / VIP / 其他占用共用 Session 表，同教室 / 同老师 / 同一 VIP 学生 三类冲突一处判定。
+ * 1. 冲突检测 findConflicts：班课 / VIP / 其他占用共用 Session 表，同教室 / 同老师 / 同一学生三类冲突一处判定。
  * 2. VIP 课时账本 reserve / confirm / release / adjust：只能在事务 tx 内调用。
  *      remaining = totalHours - usedHours - pendingHours
  *      先用原子 increment 改数，再回读校验 remaining ≥ 0，不足则抛错使整个事务回滚 —— 并发下也不会超扣。
@@ -43,6 +44,7 @@ export function isOwnOnly(user: StaffPrincipal): boolean {
 // ============================================================
 
 export interface ConflictQuery {
+  classGroupId?: number | null
   roomId?: number | null
   teacherId?: number | null
   vipPackageId?: number | null
@@ -73,7 +75,7 @@ export const REASON_LABEL: Record<ConflictReason, string> = { ROOM: '教室占�
 
 /**
  * 对每个查询项返回与之冲突的已有课次（非取消、时间重叠 a.start < b.end && b.start < a.end）。
- * 所有项合并成一次数据库查询，批量 200 条也只查一次。
+ * 合并各课次的查询，人数多时按学生分批，避免单条查询参数过多。
  */
 export async function findConflicts(tx: Tx, items: ConflictQuery[], me?: StaffPrincipal): Promise<ConflictInfo[][]> {
   if (!items.length) return []
@@ -86,29 +88,45 @@ export async function findConflicts(tx: Tx, items: ConflictQuery[], me?: StaffPr
   }
   const roomIds = [...new Set(items.map((i) => i.roomId).filter((v): v is number => !!v))]
   const teacherIds = [...new Set(items.map((i) => i.teacherId).filter((v): v is number => !!v))]
-  const studentIds = [...new Set([...pkgStudent.values()])]
+  const classes = [...new Set(items.flatMap(i => i.classGroupId ? [i.classGroupId] : []))]
+  const links = classes.length ? await tx.classMembership.findMany({ where: { classGroupId: { in: classes }, student: { deletedAt: null } } }) : []
+  const studentIds = [...new Set([...pkgStudent.values(), ...links.map(p => p.studentId)])]
   const or: Prisma.SessionWhereInput[] = []
   if (roomIds.length) or.push({ roomId: { in: roomIds } })
   if (teacherIds.length) or.push({ teacherId: { in: teacherIds } })
-  if (studentIds.length) or.push({ vipPackage: { studentId: { in: studentIds } } })
-  if (!or.length) return items.map(() => [])
+  if (!or.length && !studentIds.length) return items.map(() => [])
 
   const minStart = new Date(Math.min(...items.map((i) => i.startAt.getTime())))
   const maxEnd = new Date(Math.max(...items.map((i) => i.endAt.getTime())))
-  const existing = await tx.session.findMany({
-    where: { status: { not: 'CANCELLED' }, startAt: { lt: maxEnd }, endAt: { gt: minStart }, OR: or },
+  const fetch = (ids: number[], filters: Prisma.SessionWhereInput[]) => tx.session.findMany({
+    where: { status: { not: 'CANCELLED' }, startAt: { lt: maxEnd }, endAt: { gt: minStart }, OR: filters },
     select: {
-      id: true, kind: true, title: true, startAt: true, endAt: true, status: true, roomId: true, teacherId: true,
+      id: true, kind: true, title: true, startAt: true, endAt: true, status: true, roomId: true, teacherId: true, campusId: true,
       room: { select: { id: true, name: true } },
       teacher: { select: { id: true, name: true } },
+      classGroup: { select: { memberships: { where: { studentId: { in: ids } }, select: { studentId: true, startAt: true, endAt: true } } } },
       vipPackage: { select: { studentId: true, student: { select: { id: true, name: true } } } },
     },
     orderBy: { startAt: 'asc' },
   })
 
+  const found = new Map<number, Awaited<ReturnType<typeof fetch>>[number]>()
+  for (let i = 0; i < Math.max(1, studentIds.length); i += 150) {
+    const ids = studentIds.slice(i, i + 150), filters = i ? [] : [...or]
+    if (ids.length) filters.push({ vipPackage: { studentId: { in: ids } } },
+      { classGroup: { deletedAt: null, memberships: { some: { studentId: { in: ids } } } } })
+    for (const s of await fetch(ids, filters)) {
+      const prev = found.get(s.id)
+      if (prev?.classGroup && s.classGroup) prev.classGroup.memberships.push(...s.classGroup.memberships)
+      else found.set(s.id, s)
+    }
+  }
+  const existing = [...found.values()].sort((a, b) => +a.startAt - +b.startAt)
   return items.map((it) => {
     const exclude = new Set<number>([...(it.excludeIds ?? []), ...(it.excludeId ? [it.excludeId] : [])])
     const sid = it.vipPackageId ? pkgStudent.get(it.vipPackageId) : undefined
+    const ids = new Set(links.filter(p => p.classGroupId === it.classGroupId && inPeriod(p, it)).map(p => p.studentId))
+    if (sid) ids.add(sid)
     const out: ConflictInfo[] = []
     for (const s of existing) {
       if (exclude.has(s.id)) continue
@@ -116,9 +134,9 @@ export async function findConflicts(tx: Tx, items: ConflictQuery[], me?: StaffPr
       const reasons: ConflictReason[] = []
       if (it.roomId && s.roomId === it.roomId) reasons.push('ROOM')
       if (it.teacherId && s.teacherId === it.teacherId) reasons.push('TEACHER')
-      if (sid && s.vipPackage?.studentId === sid) reasons.push('STUDENT')
+      if (s.vipPackage && ids.has(s.vipPackage.studentId) || s.classGroup?.memberships.some(p => ids.has(p.studentId) && inPeriod(p, s))) reasons.push('STUDENT')
       if (!reasons.length) continue
-      const hidden = me && isOwnOnly(me) && s.teacherId !== me.id
+      const hidden = me && (isOwnOnly(me) && s.teacherId !== me.id || !inCampus(me, s.campusId))
       out.push({
         hidden: hidden || undefined, sessionId: s.id, kind: s.kind, title: hidden ? '已占用' : s.title, startAt: s.startAt, endAt: s.endAt, status: s.status,
         room: s.room, teacher: hidden ? null : s.teacher, student: hidden ? null : s.vipPackage?.student ?? null, reasons,

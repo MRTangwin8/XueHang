@@ -9,7 +9,7 @@ import { campusLimit, hasPerm, type StaffPrincipal } from '../../plugins/auth'
 import { studentAccess } from '../students/service'
 import { remainingOf } from '../schedule/service'
 import { visibleUnitWhere } from '../course/service'
-import { isExpected } from '../../lib/attslots'
+import { groupPeriods, isExpected } from '../../lib/attslots'
 import { alertsLastRun } from './alerts'
 
 const DAY = 86_400_000
@@ -63,7 +63,7 @@ export async function learningProfile(studentId: number, days: number, now = new
   const since = new Date(now.getTime() - days * DAY)
 
   // ---------------- 出勤 ----------------
-  const links = await prisma.classGroupStudent.findMany({ where: { studentId, classGroup: { deletedAt: null } }, select: { classGroupId: true, joinedAt: true } })
+  const links = await prisma.classMembership.findMany({ where: { studentId, classGroup: { deletedAt: null } }, select: { classGroupId: true, startAt: true, endAt: true } })
   const atts = await prisma.attendance.findMany({
     where: { studentId, session: { kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: since, lte: now } } },
     select: { sessionId: true, status: true, source: true },
@@ -77,11 +77,11 @@ export async function learningProfile(studentId: number, days: number, now = new
     orderBy: { startAt: 'desc' },
   })
   const attMap = new Map(atts.map((a) => [a.sessionId, a]))
-  const linkMap = new Map(links.map((l) => [l.classGroupId, l]))
+  const linkMap = groupPeriods(links, l => l.classGroupId)
   const att = { sessions: 0, present: 0, late: 0, early: 0, absent: 0, leave: 0, unrecorded: 0, self: 0, rate: null as number | null, recentAbsences: [] as { date: Date; className: string }[], vipDone: 0 }
   for (const s of sessions) {
     const a = attMap.get(s.id)
-    if (!isExpected(!!a, s.classGroupId ? linkMap.get(s.classGroupId) : null, s.endAt)) continue
+    if (!isExpected(!!a, s.classGroupId ? linkMap.get(s.classGroupId) : null, s)) continue
     att.sessions++
     if (!a) att.unrecorded++
     else {
@@ -105,7 +105,7 @@ export async function learningProfile(studentId: number, days: number, now = new
     prisma.session.count({ where: { kind: 'VIP', status: 'CONFIRMED', startAt: { gte: since, lte: now }, vipPackage: { studentId } } }),
     homeworkBlock(studentId, since, now),
     quizBlock(studentId, now),
-    courseBlock(studentId, links.map((l) => l.classGroupId), since, now),
+    courseBlock(studentId, links.filter(l => l.startAt <= now && (!l.endAt || l.endAt > now)).map(l => l.classGroupId), since, now),
     vipBlock(studentId, now),
     interviewBlock(studentId, now),
     prisma.studentAlert.findMany({ where: { studentId, resolvedAt: null }, orderBy: { firstAt: 'asc' } }),

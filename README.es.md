@@ -2,13 +2,13 @@
 
 # XueHang · Plataforma de gestión educativa
 
-Al abrir el «Centro de información» por la mañana, los asesores ven a quién deben llamar, el equipo de finanzas consulta los pagos vencidos y el de gestión académica comprueba qué grupos tienen notas pendientes de validación. Las tareas que ve cada persona dependen de sus permisos.
+Importe la lista de Excel sin cambiar los números de estudiante. Los docentes pasan lista desde el móvil y, a fin de mes, la secretaría solo revisa los registros pendientes y los casos especiales. Si un estudiante pasa al grupo B en junio, el informe de mayo ya confirmado sigue mostrando su asistencia a cada clase del grupo A.
 
-XueHang v1.7.0 combina un CRM de admisiones con un sistema de gestión académica para escuelas de japonés, academias de preparación para el acceso a estudios superiores, universidades y centros de formación profesional. Desde la primera consulta hasta el pago, pasando por la matrícula y las clases, asesores, personal académico y docentes trabajan con la misma ficha del estudiante.
+XueHang v1.8.0 combina un CRM de admisiones con un sistema de gestión académica para escuelas de japonés, academias de preparación para el acceso a estudios superiores, universidades y centros de formación profesional. Desde la primera consulta hasta el pago, pasando por la matrícula y las clases, asesores, personal académico y docentes trabajan con la misma ficha del estudiante.
 
 **Código abierto, alojado por el centro** · **Interfaz en 8 idiomas** · **Para móvil y ordenador**
 
-El centro no paga licencias por el uso interno del programa. Se encarga del servidor y del mantenimiento habitual. Los datos se guardan en el entorno que el centro haya configurado. Si instala los datos de demostración, puede consultar horarios y documentos de cobro desde el primer acceso. Para empezar a trabajar con sus propios datos, puede importar por lotes las [listas de estudiantes que ya tiene](docs/快速上手.en.md#administrators) desde Excel. Los nombres de personas y grupos que aparecen en las capturas proceden de los datos de demostración en chino.
+El centro no paga licencias por el uso interno del programa. Se encarga del servidor y del mantenimiento habitual. Los datos se guardan en el entorno que el centro haya configurado. Si instala los datos de demostración, puede consultar horarios y documentos de cobro desde el primer acceso. Para empezar a trabajar con sus propios datos, puede importar por lotes las [listas de estudiantes que ya tiene](docs/快速上手.en.md#existing-student-rosters) desde Excel. Los nombres de personas y grupos que aparecen en las capturas proceden de los datos de demostración en chino.
 
 [Probar XueHang](#probar-xuehang) · [Guía de inicio por perfil (en inglés)](docs/快速上手.en.md)
 
@@ -110,6 +110,17 @@ En la imagen, un estudiante ha declarado 30 horas en 7 días consecutivos. Puede
 </details>
 
 <details>
+<summary>Secretaría｜¿Ya se puede entregar a dirección la asistencia de este mes?</summary>
+
+Arriba se indica en cuántas clases falta registrar la asistencia. Complétalas primero.<br>
+Los estudiantes con menor asistencia aparecen al principio; al abrir una fila se ve cada clase.<br>
+Una vez confirmado el mes, los registros posteriores y los cambios de grupo ya no alteran las cifras. Para corregirlas, indica el motivo y crea una nueva versión.
+
+![Confirmación mensual con 122 estudiantes, 4 clases sin asistencia completa y los porcentajes más bajos primero (interfaz en inglés)](docs/screenshots/en/attendance-month.png)
+
+</details>
+
+<details>
 <summary>Estudiante · ¿A qué aula voy y qué tengo que entregar después de clase?</summary>
 
 En la pantalla de inicio del móvil, consulte el aula, el docente y la hora de la próxima clase.<br>
@@ -137,7 +148,7 @@ Durante la instalación, elija una de las 10 plantillas y revise las «Funciones
 
 | Centro | Plantilla | Por dónde empezar |
 |---|---|---|
-| Escuela de japonés | Escuela de japonés | Solicitudes de admisión, residencia, horas de trabajo a tiempo parcial y documentos de cobro |
+| Escuela de japonés | Escuela de japonés | Solicitudes de admisión, residencia, horas de trabajo a tiempo parcial y documentos de cobro, revisión de registros de asistencia pendientes, confirmación y corrección de informes mensuales |
 | Academia de preparación para el acceso a estudios superiores | Academia de preparación para Japón | Simulacros del EJU, preferencias de centro, textos de candidatura, entrevistas y horas VIP |
 | Universidad o centro de formación profesional | Universidad / escuela de formación profesional | Gestión por semestres, residencia y documentos de cobro |
 
@@ -206,6 +217,7 @@ XueHang registra el avance de los trámites de inmigración, pero **no se conect
 | Base de datos | SQLite (por defecto), MySQL / MariaDB, PostgreSQL |
 | Interfaz `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
 | Exportación | ExcelJS |
+| Permisos y comprobaciones | 70 permisos, 41 scripts de comprobación (`scripts/check-*.mts`) |
 
 Desde la raíz del repositorio, ejecute `npm install`. Abra dos terminales y ejecute `npm run dev:server` en una y `npm run dev:web` en la otra. Si aún no ha configurado la base de datos, abra `http://localhost:5173` y siga el asistente de instalación. El portal del estudiante está en `/portal`.
 

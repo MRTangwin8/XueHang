@@ -1,3 +1,5 @@
+import { runUpgrades } from './lib/upgrades'
+import { ensureMembers, syncMembers } from './lib/membership'
 import { RULES } from './dict'
 import Fastify, { type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
@@ -180,6 +182,14 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
   // 安装向导在切换到正式应用后据此确认安装完成
   app.get('/api/install/status', async () => ({ installed: true }))
   // 业务规则与下拉选项（后台可配置）在注册模块、启动定时任务之前载入
+  await runUpgrades()
+  await syncMembers()
+  app.addHook('preHandler', async () => ensureMembers())
+  if (opts.jobs ?? true) {
+    const timer = setInterval(() => void ensureMembers().catch(err => app.log.error(err)), 10_000)
+    timer.unref()
+    app.addHook('onClose', async () => { clearInterval(timer) })
+  }
   await loadSettings()
   await registerModules(app, opts.jobs ?? true)
   // 有前端构建产物（web/dist）时由后端直接提供页面

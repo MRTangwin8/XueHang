@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "Ver listas anteriores",
+      since: "A partir de {date}",
+      moveReason: "Motivo da transferência (opcional)",
+      moveHint: "As aulas em {to} começam em {date}. Os registros até {last} inclusive ficam em {from}.",
+      bulkMove: "Transferir seleção",
+      bulkRemove: "Remover seleção",
+      total: 'Total: {n}', today: 'Voltar para hoje', add: 'Adicionar alunos', search: 'Buscar por nome ou matrícula',
+      otherCampus: 'Turma de outra unidade', force: 'Transferir mesmo com conflitos de horário',
+      effective: 'Válido a partir de', asOf: 'Lista na data', incoming: 'Entrada em {date}', outgoing: 'Saída em {date}', undo: 'Cancelar alteração agendada',
+      move: 'Transferir', target: 'Selecione a turma de destino', reason: 'Motivo da transferência', left: 'Saiu da turma', history: 'Histórico de turmas', leave: 'Primeiro dia fora da turma',
+      impact: 'A alteração pode afetar estas {n} aulas já iniciadas. Corrija os meses confirmados na frequência mensal.',
+    },
     loadFailed: "Falha ao carregar. Atualize para tentar novamente.",
     afterClass: "Pendências dos últimos 14 dias",
     live: "Em andamento",
@@ -222,7 +235,7 @@ export default {
     next: "· Próxima {p0} {p1} {p2}",
     searchAndAddStudents: "Buscar e adicionar alunos",
     add: "Adicionar",
-    joined: "Ingresso",
+    joined: "Data de entrada na turma",
     remove: "Remover",
     noStudents: "Nenhum aluno",
     pleaseEnterTheClassName: "Informe o nome da turma",

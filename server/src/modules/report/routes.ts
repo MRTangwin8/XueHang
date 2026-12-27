@@ -163,7 +163,7 @@ export default async function (app: FastifyInstance) {
         ...(q && { AND: [{ OR: [{ name: { contains: q } }, { campus: { name: { contains: q } } }] }] }),
         OR: [
           { teacherId: me.id },
-          { students: { some: { student: stWhere } } },
+          { memberships: { some: { student: stWhere } } },
         ],
       },
       orderBy: { id: 'desc' },
@@ -233,10 +233,7 @@ export default async function (app: FastifyInstance) {
     return paged(rows.map(summary), total, q)
   })
 
-  app.post('/batch', { preHandler: STAFF_GUARD }, async (req) => {
-    const me = staff(req)
-    const b = parse(batchBody, req.body)
-    const langs = normalizeLangs(b.langs)
+  async function batchMembers(me: StaffPrincipal, b: z.infer<typeof batchBody>) {
     const g = await prisma.classGroup.findFirst({
       where: { id: b.classGroupId, deletedAt: null },
       select: {
@@ -244,19 +241,30 @@ export default async function (app: FastifyInstance) {
         name: true,
         campusId: true,
         teacherId: true,
-        students: { select: { student: { select: studentAccessSelect } } },
+        memberships: { select: { startAt: true, endAt: true, student: { select: studentAccessSelect } } },
       },
     })
     if (!g) throw notFound('班课不存在')
-    const activeStudents = g.students.map((l) => l.student).filter((s) => !s.deletedAt)
+    const { rangeStart, rangeEndExcl } = await resolveReportPeriod(g.campusId, b.fromDate, b.toDate)
+    const activeStudents = [...new Map(g.memberships.filter(p => !p.student.deletedAt && p.startAt < rangeEndExcl && (!p.endAt || p.endAt > rangeStart)).map(p => [p.student.id, p.student])).values()]
     const anyAllowed = activeStudents.some((s) => canViewLearning(me, s))
     if (g.teacherId !== me.id && !inCampus(me, g.campusId) && !anyAllowed) {
       throw notFound('班课不存在或无权操作')
     }
+    return { g, activeStudents }
+  }
 
-    // 校验班课校区下的日期范围（最长 1 年）
-    await resolveReportPeriod(g.campusId, b.fromDate, b.toDate)
+  app.get('/batch/count', { preHandler: STAFF_GUARD }, async req => {
+    const me = staff(req)
+    const { activeStudents } = await batchMembers(me, parse(batchBody, req.query))
+    return { count: activeStudents.filter(s => canViewLearning(me, s)).length }
+  })
 
+  app.post('/batch', { preHandler: STAFF_GUARD }, async (req) => {
+    const me = staff(req)
+    const b = parse(batchBody, req.body)
+    const langs = normalizeLangs(b.langs)
+    const { g, activeStudents } = await batchMembers(me, b)
     const created: { id: number; studentId: number; name: string; studentNo: string }[] = []
     const skipped: { studentId: number; name?: string; studentNo?: string; reason: string }[] = []
     for (const s of activeStudents) {

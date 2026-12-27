@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "月度确认",
+    notYet: "还没确认",
+    how: "怎么算的",
+    other: "其他校区",
+    excluded: "{n} 人已在{campus}确认，本次试算不重复计入。",
+    reopened: "已恢复，待处理。此前补点达标，系统自动关闭于",
+    contact: "请联系上课校区补点名",
+    filled: "已补点",
+    unfilled: "尚未补点",
+    pendingHelp: "请任课老师或排课人员确认授课。",
+    missingLine: "还有 {n} 节课漏点名（{m} 人次）",
+    goMark: "去点名",
+    added: "新增",
+    removed: "已移除",
+    archiveOnly: "仅可查看历史",
+    markCount: "漏点",
+    pendingLesson: "授课未确认",
+    doneLesson: "授课已确认",
+    mixed: "已确认（各校区版本不同）",
+    reason: "原因",
+    timeoutCheck: "请刷新核对最新版本后再重试。",
+    confirmed: "已确认 v{v}",
+    trial: "当前试算",
+    correct: "更正本月",
+    confirmMonth: "确认本月",
+    nextVersion: "生成更正版 v{v}",
+    changed: "仅看有变化的学生（{n} 人）",
+    compare: "已确认 {a}，现在 {b}",
+    monthReason: "请填写更正或有漏点仍确认的原因",
+    ended: "只能确认已结束的月份。",
+    internal: "仅供校内确认，不是向入管提交的正式文件。",
+    livePeriods: "近三个月和累计出席率按实时数据计算。",
+    check: { total: "应统计人数", low: "低于阈值人数", missing: "漏点名人次", unmarked: "漏点名课次", pending: "未确认授课的课次" },
     verifyRecord: "核实并记录指导",
     saveCase: "保存并标记已处理",
     statMonth: "统计月份",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "上月出席未确认",
       "residence": "在留指导"
     }
   }

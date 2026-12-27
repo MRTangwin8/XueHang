@@ -44,9 +44,51 @@ model ResidenceCase {
   status String @default("OPEN")
   record String?
   interviewId Int?
+  /// 当月有漏点名时先不通知保护者；补完自动放行，或由负责人写明原因放行
+  heldAt DateTime?
+  releasedAt DateTime?
+  releasedById Int?
+  releaseReason String?
   handledById Int?
   handledAt DateTime?
   createdAt DateTime @default(now())
   @@unique([studentId, month])
   @@index([status, month])
+}
+
+/// 月度出席确认：每次确认或更正生成一个新版本，旧版本不改
+model AttendanceMonth {
+  id Int @id @default(autoincrement())
+  campusId Int
+  campus Campus @relation(fields: [campusId], references: [id])
+  /// YYYY-MM
+  month String
+  version Int
+  /// 确认时的计算规则（JSON）
+  rules String
+  /// 合计与未处理事项（JSON）
+  summary String
+  /// 更正原因，或带着漏点名确认的原因
+  reason String?
+  confirmedById Int?
+  confirmedAt DateTime @default(now())
+  rows AttendanceMonthRow[]
+  @@unique([campusId, month, version])
+}
+
+model AttendanceMonthRow {
+  id Int @id @default(autoincrement())
+  monthId Int
+  attendanceMonth AttendanceMonth @relation(fields: [monthId], references: [id], onDelete: Cascade)
+  studentId Int
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  expected Float
+  attended Float
+  /// 没有应出席时为空
+  rate Float?
+  unmarked Int
+  /// 当时的姓名、学号、班级、各类次数（JSON）
+  detail String
+  @@unique([monthId, studentId])
+  @@index([studentId])
 }

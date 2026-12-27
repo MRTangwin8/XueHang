@@ -332,7 +332,7 @@ export default {
       survey: { own: "Surveys: view your own teaching evaluations", manage: "Surveys: create and publish surveys and teaching evaluations, and view results within your data scope" },
       wage: { claim: "Submit pay claims", review: "Review pay claims", rules: "Pay rules (how pay is generated automatically after lessons)" },
       teacher: { students: "My assigned students" },
-      student: { enroll: "Enroll new students", view: "My active students", all: "All active students", edit: "Edit student records" },
+      student: { enroll: "Enroll new students", import: "Import current students", view: "My active students", all: "All active students", edit: "Edit student records" },
       order: {
         view: "Orders / payment details (own)",
         all: "Orders / payment details (all)",

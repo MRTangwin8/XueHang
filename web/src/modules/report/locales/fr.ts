@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: 'Effectif actuel : {n}', periodCount: 'Élèves pouvant faire l’objet d’un bilan sur la période : {n}',
     reviewChanges: "Les statistiques ou les entretiens ont changé. Brouillon enregistré. Vérifiez l’aperçu avant de publier.",
     menu: {
       list: "Bilans de progression",

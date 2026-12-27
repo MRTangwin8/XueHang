@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "Monthly confirmation",
+    notYet: "Not yet confirmed",
+    how: "How attendance is calculated",
+    other: "Other campus",
+    excluded: "{campus} already confirmed attendance for {n} students. They are excluded from this calculation.",
+    reopened: "Reopened, pending review. Automatically closed after attendance was updated on",
+    contact: "Contact the campus where the lesson took place to complete attendance.",
+    filled: "Recorded since confirmation",
+    unfilled: "Still unrecorded",
+    pendingHelp: "Ask the teacher or scheduler to confirm the lesson.",
+    missingLine: "Lessons with missing attendance: {n} (missing marks: {m})",
+    goMark: "Take attendance",
+    added: "Added",
+    removed: "Removed",
+    archiveOnly: "Archive only",
+    markCount: "Missing",
+    pendingLesson: "Lesson unconfirmed",
+    doneLesson: "Lesson confirmed",
+    mixed: "Confirmed (versions vary by campus)",
+    reason: "Reason",
+    timeoutCheck: "Refresh and check the latest version before retrying.",
+    confirmed: "Confirmed v{v}",
+    trial: "Live estimate",
+    correct: "Correct this month",
+    confirmMonth: "Confirm this month",
+    nextVersion: "Save correction as v{v}",
+    changed: "Show only students with changes ({n})",
+    compare: "Confirmed {a}, now {b}",
+    monthReason: "Explain the correction or why you are confirming with missing marks",
+    ended: "Only completed months can be confirmed.",
+    internal: "For internal school review only. This is not an official immigration document.",
+    livePeriods: "Three-month and cumulative rates use live data.",
+    check: { total: "Students included", low: "Below threshold", missing: "Missing attendance marks", unmarked: "Sessions with missing marks", pending: "Unconfirmed sessions" },
     verifyRecord: "Check attendance and log guidance",
     saveCase: "Save and mark as handled",
     statMonth: "Reporting month",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "Last month’s attendance pending",
       "residence": "Residence guidance"
     }
   }

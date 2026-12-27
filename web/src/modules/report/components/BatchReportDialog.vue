@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { api } from '@/api/http'
 import { LOCALES, type LocaleCode } from '@/i18n'
 import { useDialogWidth } from '@/utils/format'
 import { dayjs } from '@/utils/time'
@@ -29,6 +30,15 @@ const form = reactive({
 })
 
 const secondaryOptions = computed(() => LOCALES.filter((l) => l.code !== form.primaryLang))
+const count = ref<number>()
+watch(() => [form.classGroupId, form.range, props.modelValue], async (_, __, cleanup) => {
+  let active = true
+  cleanup(() => { active = false })
+  count.value = undefined
+  if (!props.modelValue || !form.classGroupId || !form.range) return
+  const data = await api.get<{ count: number }>('/report/batch/count', { classGroupId: form.classGroupId, fromDate: form.range[0], toDate: form.range[1] })
+  if (active) count.value = data.count
+})
 
 let searchId = 0
 async function searchClasses(q = '') {
@@ -79,7 +89,7 @@ async function submit() {
     <el-form label-width="100px">
       <el-form-item :label="t('report.selectClass')" required>
         <el-select v-model="form.classGroupId" :loading="loadingClasses" filterable remote :remote-method="searchClasses" style="width: 100%" :placeholder="t('report.selectClass')">
-          <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.name}（${c.campusName} · ${c.studentCount}）`" />
+          <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.name}（${c.campusName} · ${t('report.currentCount', { n: c.studentCount })}）`" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('report.period')" required>
@@ -93,6 +103,7 @@ async function submit() {
           style="width: 100%"
         />
         <div class="muted">{{ t('report.periodHint') }}</div>
+        <strong v-if="count != null">{{ t('report.periodCount', { n: count }) }}</strong>
       </el-form-item>
       <el-form-item :label="t('report.reportTitle')">
         <el-input v-model="form.title" maxlength="120" show-word-limit :placeholder="t('report.reportTitlePh')" />
@@ -123,7 +134,7 @@ async function submit() {
 
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">{{ t('common.close') }}</el-button>
-      <el-button type="primary" :loading="submitting" @click="submit">{{ t('report.create') }}</el-button>
+      <el-button type="primary" :loading="submitting" :disabled="!count" @click="submit">{{ t('report.create') }}</el-button>
     </template>
   </el-dialog>
 </template>

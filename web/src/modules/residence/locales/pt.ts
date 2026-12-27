@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "Confirmação mensal",
+    notYet: "Ainda não confirmado",
+    how: "Como a frequência é calculada",
+    other: "Outro campus",
+    excluded: "Frequência já confirmada para {n} estudantes em {campus}. Eles ficam fora deste cálculo.",
+    reopened: "Caso reaberto e pendente. Encerramento automático após atualização da frequência em",
+    contact: "Peça ao campus onde a aula ocorreu que complete a chamada.",
+    filled: "Frequência registrada",
+    unfilled: "Ainda sem registro",
+    pendingHelp: "Peça ao professor ou ao responsável pelos horários que confirme a realização da aula.",
+    missingLine: "Aulas com chamada incompleta: {n} ({m} registros pendentes)",
+    goMark: "Fazer chamada",
+    added: "Inclusão",
+    removed: "Remoção",
+    archiveOnly: "Somente histórico",
+    markCount: "Sem registro",
+    pendingLesson: "Aula não confirmada",
+    doneLesson: "Aula confirmada",
+    mixed: "Confirmado (as versões variam por campus)",
+    reason: "Motivo",
+    timeoutCheck: "Atualize a página e confira a versão mais recente antes de tentar novamente.",
+    confirmed: "Confirmado v{v}",
+    trial: "Cálculo atual",
+    correct: "Corrigir este mês",
+    confirmMonth: "Confirmar este mês",
+    nextVersion: "Salvar correção como v{v}",
+    changed: "Somente alunos com alterações ({n})",
+    compare: "Confirmado: {a}, atual: {b}",
+    monthReason: "Indique o motivo da correção ou da confirmação com registros de frequência pendentes",
+    ended: "Só é possível confirmar meses encerrados.",
+    internal: "Apenas para conferência interna da escola. Não é um documento oficial para apresentação às autoridades de imigração.",
+    livePeriods: "As taxas dos últimos três meses e as acumuladas usam os dados atuais.",
+    check: { total: "Alunos incluídos", low: "Alunos abaixo do limite", missing: "Registros de frequência pendentes", unmarked: "Aulas com chamada incompleta", pending: "Aulas não confirmadas" },
     verifyRecord: "Conferir frequência e registrar orientação",
     saveCase: "Salvar e marcar como atendido",
     statMonth: "Mês de referência",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "Frequência do mês anterior pendente de confirmação",
       "residence": "Orientação sobre o status de residência"
     }
   }

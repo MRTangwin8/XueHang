@@ -1,3 +1,4 @@
+import { inPeriod } from '../../lib/membership'
 /**
  * 缺席补课包定时任务（每 5 分钟）：
  * 找最近 RULES.makeupDays 天内、有资格且有补课内容、还没通知过的学员，
@@ -56,10 +57,10 @@ export async function scanMakeupNotifications(now = new Date()): Promise<number>
       orderBy: { id: 'asc' },
       select: {
         id: true,
-        kind: true,
+        kind: true, startAt: true, endAt: true,
         status: true,
         title: true,
-        classGroup: { select: { name: true, deletedAt: true, students: { select: { studentId: true } } } },
+        classGroup: { select: { name: true, deletedAt: true, memberships: { select: { studentId: true, startAt: true, endAt: true } } } },
         lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
         makeupPack: { select: { note: true, links: true } },
         attendances: {
@@ -90,7 +91,7 @@ export async function scanMakeupNotifications(now = new Date()): Promise<number>
 
     for (const s of valid) {
       // 已退班的学员不再收到这个班的补课（与学生端详情的资格判断一致）
-      const members = new Set(s.classGroup?.students.map((m) => m.studentId) ?? [])
+      const members = new Set(s.classGroup?.memberships.filter(p => inPeriod(p, s)).map((m) => m.studentId) ?? [])
       for (const att of s.attendances) {
         const key = `${s.id}:${att.studentId}`
         if (alreadyNotified.has(key) || !members.has(att.studentId)) continue

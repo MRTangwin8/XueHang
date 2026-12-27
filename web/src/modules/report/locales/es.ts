@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: 'Matrícula actual: {n}', periodCount: 'Informes que se pueden generar para este período: {n}',
     reviewChanges: "Los datos o las entrevistas han cambiado. Se guardó el borrador. Revisa la vista previa antes de publicar.",
     menu: {
       list: "Informes de progreso",

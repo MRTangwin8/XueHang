@@ -83,7 +83,7 @@ const todos = computed(() => (data.value?.todos ?? [])
 const todoGroups = computed(() => [todos.value.filter(t => t.count), todos.value.filter(t => !t.count)].filter(group => group.length))
 const TONE: Record<string, string> = { warning: '#d97706', danger: '#dc2626', success: '#059669', info: '#0891b2' }
 const toneColor = (t: string) => TONE[t] ?? site.config.primaryColor
-const todoLabel = (todo: DashTodo) => todo.key === 'residence' ? tr('res.cases') : tr(`home.todos.${todo.key}`, todo.label)
+const todoLabel = (todo: DashTodo) => todo.key === 'rollcall' ? tr('rollcall.todo') : todo.key === 'residence' ? tr('res.cases') : tr(`home.todos.${todo.key}`, todo.label)
 
 let requestId = 0
 async function load() {

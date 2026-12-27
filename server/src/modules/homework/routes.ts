@@ -10,6 +10,7 @@ import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { digest, stale, zVersion } from '../../lib/version-guard'
 import { prisma, type Tx } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { pageArgs, pageQuery, paged, parse, zIdParam } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -254,6 +255,7 @@ export default async function (app: FastifyInstance) {
       core = { campusId: g.campusId, teacherId: g.teacherId ?? me.id, createdById: me.id, classGroupId: g.id, sessionId: null, vipPackageId: null }
       if (!(await canManage(me, { ...core, createdById: null, teacherId: g.teacherId }))) throw forbidden('只能给本人任课的班级布置作业')
     } else throw badRequest('请选择课次或班课')
+    if (b.publish && core.classGroupId) await ensureMembers()
     const { a, published } = await prisma.$transaction(async (tx) => {
       const created = await tx.assignment.create({
         data: {
@@ -310,8 +312,10 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const { status } = parse(z.object({ status: z.enum(['PUBLISHED', 'CLOSED']) }), req.body)
     const a = await loadAsg(me, id)
-    if (status === 'PUBLISHED' && a.status === 'DRAFT') await notifyPublished(await prisma.$transaction((tx) => publish(tx, id)))
-    else if ((status === 'PUBLISHED' && a.status === 'CLOSED') || (status === 'CLOSED' && a.status === 'PUBLISHED')) {
+    if (status === 'PUBLISHED' && a.status === 'DRAFT') {
+      if (a.classGroupId) await ensureMembers()
+      await notifyPublished(await prisma.$transaction((tx) => publish(tx, id)))
+    } else if ((status === 'PUBLISHED' && a.status === 'CLOSED') || (status === 'CLOSED' && a.status === 'PUBLISHED')) {
       const changed = await prisma.assignment.updateMany({ where: { id, status: a.status, deletedAt: null }, data: { status } })
       if (!changed.count) throw stale()
     } else throw badRequest('当前状态不能这样操作')

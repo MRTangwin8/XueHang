@@ -7,7 +7,7 @@ export default [
   {
     path: 'students/mine',
     component: () => import('./views/MyStudents.vue'),
-    meta: { tab: 'students', title: "students.messages.myEnrolledStudents", group: 'students', perm: ['student.view', 'teacher.students'], order: 2 },
+    meta: { tab: 'students', title: "students.messages.myEnrolledStudents", group: 'students', perm: ['student.view', 'teacher.students', 'student.import'], order: 2 },
   },
   { path: 'students/all', component: () => import('./views/AllStudents.vue'), meta: { tab: 'students', title: "students.messages.allEnrolledStudents", group:
     'students', perm: 'student.all', order: 3 } },

@@ -117,7 +117,10 @@ try {
   await send(reader.token, 'POST', path + '/generate', {}, 403)
   await send(manager, 'POST', 'sections', { ...body, courseId: second.id, slots: [{ ...slot, period: 2, roomId: b }] })
   await send(other.token, 'POST', 'sections', { ...body, termId: foreign.id, courseId: shared.id, teacherId: other.id, slots: [{ ...slot, roomId: w }] })
-  await db.classGroupStudent.create({ data: { classGroupId, studentId: member.id } })
+  const { withLock } = await import('../server/src/lib/lock.ts')
+  const { joinClass, leaveClass } = await import('../server/src/lib/membership.ts')
+  const registration = { classGroupId, studentIds: [member.id], source: 'REGISTRATION' as const }
+  await withLock('schedule', tx => joinClass(tx, registration))
   const query = '?termId=' + termId
   assert.equal((await send(member.token, 'GET', 'portal/syllabus' + query + '&q=calc&period=1&weekday=' + weekday)).sections.length, 1)
   assert.equal((await send(member.token, 'GET', 'portal/syllabus' + query + '&category=必修')).sections.length, 2)
@@ -131,6 +134,12 @@ try {
       startAt: new Date('2099-03-' + date + 'T01:30Z'), endAt: new Date('2099-03-' + date + 'T02:30Z') } })
   }
   const generate = (preview = false) => send(manager, 'POST', path + '/generate', { preview })
+  const parallel = await db.classGroup.create({ data: { campusId, name: 'Parallel' } })
+  await withLock('schedule', tx => joinClass(tx, { ...registration, classGroupId: parallel.id, source: 'MANUAL' }))
+  const clash = await db.session.create({ data: { campusId, classGroupId: parallel.id, kind: 'CLASS', title: 'Parallel',
+    startAt: new Date('2099-03-02T01:00Z'), endAt: new Date('2099-03-02T02:00Z') } })
+  assert.deepEqual((await generate(true)).conflicts[0].reasons, ['STUDENT'])
+  await db.session.update({ where: { id: clash.id }, data: { status: 'CANCELLED' } })
   const preview = await generate(true)
   assert.equal(preview.generate.length, 7)
   assert.equal(preview.skipped[0].reason, 'HOLIDAY')
@@ -220,7 +229,7 @@ try {
   assert.equal((await generate(true)).obsolete.length, 6)
   await send(manager, 'POST', path + '/cancel-obsolete', { sessions: [obsolete[0]] })
   assert.equal((await generate(true)).obsolete.length, 5)
-  await db.classGroupStudent.deleteMany({ where: { classGroupId } })
+  await withLock('schedule', tx => leaveClass(tx, registration))
   await send(member.token, 'GET', notices + '/' + notice.id, undefined, 404)
   await db.notification.create({ data: { studentId: member.id, title: notice.title, link: timetable } })
   const otherLinks = await db.notification.count({ where: { link: { not: link } } })

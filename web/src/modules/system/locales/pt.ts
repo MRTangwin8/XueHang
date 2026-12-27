@@ -325,7 +325,7 @@ export default {
       course: { own: "Conteúdo do curso: editar o conteúdo das turmas pelas quais é responsável", manage: "Conteúdo do curso: ver e editar o conteúdo de todas as turmas no seu escopo de acesso" },
       survey: { own: "Pesquisas: ver as avaliações das suas aulas", manage: "Pesquisas: criar e publicar pesquisas e avaliações de aulas e ver resultados no seu escopo de acesso" },
       wage: { claim: "Enviar solicitações de pagamento", review: "Revisar solicitações de pagamento", rules: "Regras de pagamento (cálculo automático após as aulas)" }, teacher: { students: "Meus alunos atribuídos" },
-      student: { enroll: "Matricular novos alunos", view: "Meus alunos ativos", all: "Todos os alunos ativos", edit: "Editar cadastros de alunos" },
+      student: { enroll: "Matricular novos alunos", import: "Importar alunos matriculados", view: "Meus alunos ativos", all: "Todos os alunos ativos", edit: "Editar cadastros de alunos" },
       order: { view: "Pedidos / pagamentos (próprios)", all: "Pedidos / pagamentos (todos)", pay: "Registrar pagamento", refund: "Efetuar reembolsos" },
       product: { manage: "Gerenciar cursos por período / pacotes" },
       schedule: { view: "Ver horários / reservas de salas", own: "Professor: agendar suas aulas VIP, alterar / confirmar suas aulas", edit: "Secretaria: agendar / alterar todas as aulas do seu escopo", class_own: "Professor: agendar aulas em grupo das suas turmas (caso contrário, só a secretaria)" },

@@ -9,6 +9,7 @@
  */
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { RULES } from '../../dict'
 import { campusLimit, hasPerm, inCampus, type Principal, type StaffPrincipal } from '../../plugins/auth'
 
@@ -79,11 +80,13 @@ export async function visibleContent(items: PortalRef[], studentId?: number) {
 
 /** 当前在班的学员 */
 export async function memberIds(classGroupId: number): Promise<number[]> {
+  await ensureMembers()
   const rows = await prisma.classGroupStudent.findMany({ where: { classGroupId, student: { deletedAt: null } }, select: { studentId: true } })
   return rows.map((r) => r.studentId)
 }
 
 export async function isMember(studentId: number, classGroupId: number): Promise<boolean> {
+  await ensureMembers()
   const r = await prisma.classGroupStudent.findUnique({ where: { classGroupId_studentId: { classGroupId, studentId } }, select: { classGroupId: true } })
   return !!r
 }

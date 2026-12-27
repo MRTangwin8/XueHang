@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "Monatsbestätigung",
+    notYet: "Noch nicht bestätigt",
+    how: "So wird die Anwesenheit berechnet",
+    other: "Anderer Standort",
+    excluded: "Anwesenheit bereits bestätigt ({campus}). Die {n} betreffenden Personen werden hier nicht erneut gezählt.",
+    reopened: "Wieder geöffnet, Bearbeitung ausstehend. Nach dem Nachtrag automatisch geschlossen am",
+    contact: "Bitten Sie den Unterrichtsstandort, die Anwesenheit nachzutragen.",
+    filled: "Nachgetragen",
+    unfilled: "Noch nicht eingetragen",
+    pendingHelp: "Bitten Sie die Lehrkraft oder die Stundenplanung, den Unterricht zu bestätigen.",
+    missingLine: "Unterrichtstermine mit fehlenden Einträgen: {n} (insgesamt {m} Einträge)",
+    goMark: "Anwesenheit erfassen",
+    added: "Hinzugefügt",
+    removed: "Entfernt",
+    archiveOnly: "Nur Archiv",
+    markCount: "Fehlend",
+    pendingLesson: "Unterricht nicht bestätigt",
+    doneLesson: "Unterricht bestätigt",
+    mixed: "Bestätigt (je nach Standort unterschiedliche Versionen)",
+    reason: "Grund",
+    timeoutCheck: "Aktualisieren Sie die Seite und prüfen Sie vor dem nächsten Versuch die aktuelle Version.",
+    confirmed: "Bestätigt v{v}",
+    trial: "Aktuelle Berechnung",
+    correct: "Monat korrigieren",
+    confirmMonth: "Monat bestätigen",
+    nextVersion: "Korrektur als v{v} speichern",
+    changed: "Nur Lernende mit Änderungen ({n})",
+    compare: "Bestätigt: {a}, aktuell: {b}",
+    monthReason: "Begründen Sie die Korrektur oder die Bestätigung trotz fehlender Anwesenheitseinträge",
+    ended: "Nur abgeschlossene Monate können bestätigt werden.",
+    internal: "Nur zur internen Prüfung durch die Schule. Kein offizielles Dokument zur Vorlage bei der Einwanderungsbehörde.",
+    livePeriods: "Die Dreimonatsquote und die Gesamtquote beruhen auf aktuellen Daten.",
+    check: { total: "Berücksichtigte Lernende", low: "Unter dem Schwellenwert", missing: "Fehlende Anwesenheitseinträge", unmarked: "Stunden mit fehlenden Einträgen", pending: "Unbestätigte Unterrichtsstunden" },
     verifyRecord: "Anwesenheit prüfen und Beratung erfassen",
     saveCase: "Speichern und als erledigt markieren",
     statMonth: "Berichtsmonat",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "Anwesenheit des Vormonats noch nicht bestätigt",
       "residence": "Aufenthaltsberatung"
     }
   }

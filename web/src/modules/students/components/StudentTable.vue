@@ -10,6 +10,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import DictTag from '@/components/DictTag.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
+import Migration from '@/modules/batch/Migration.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
@@ -174,6 +175,7 @@ async function restore(s: StudentRow) {
       <el-button type="primary" icon="Search" @click="search">{{ t('common.search') }}</el-button>
       <el-button @click="reset">{{ t('common.reset') }}</el-button>
       <span class="spacer" />
+      <Migration v-if="!trash && auth.can('student.import') && !auth.me?.readOnly" @done="load" />
       <el-button v-if="isAll && auth.can('student.all')" :type="trash ? 'warning' : 'default'" plain icon="Delete" @click="toggleTrash">
         {{ trash ? t('students.messages.backToList') : t('common.recycleBin') }}
       </el-button>

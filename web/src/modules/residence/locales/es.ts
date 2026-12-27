@@ -1,5 +1,38 @@
 export default {
   "res": {
+    monthCheck: "Confirmación mensual",
+    notYet: "Sin confirmar",
+    how: "Cómo se calcula la asistencia",
+    other: "Otro campus",
+    excluded: "Asistencia ya confirmada para {n} estudiantes en {campus}. Se excluyen de este cálculo.",
+    reopened: "Caso reabierto y pendiente. Cierre automático tras actualizar la asistencia el",
+    contact: "Pida al campus donde se impartió la clase que complete la asistencia.",
+    filled: "Asistencia registrada",
+    unfilled: "Aún sin registrar",
+    pendingHelp: "Pida al docente o al responsable de horarios que confirme que se impartió la clase.",
+    missingLine: "Falta pasar lista en {n} clases ({m} registros pendientes)",
+    goMark: "Pasar lista",
+    added: "Alta",
+    removed: "Baja",
+    archiveOnly: "Solo historial",
+    markCount: "Sin registrar",
+    pendingLesson: "Clase sin confirmar",
+    doneLesson: "Clase confirmada",
+    mixed: "Confirmado (las versiones varían según el campus)",
+    reason: "Motivo",
+    timeoutCheck: "Actualice la página y compruebe la última versión antes de volver a intentarlo.",
+    confirmed: "Confirmado v{v}",
+    trial: "Cálculo actual",
+    correct: "Corregir este mes",
+    confirmMonth: "Confirmar este mes",
+    nextVersion: "Guardar corrección como v{v}",
+    changed: "Solo estudiantes con cambios ({n})",
+    compare: "Confirmado: {a}, actual: {b}",
+    monthReason: "Indique el motivo de la corrección o por qué confirma con registros de asistencia pendientes",
+    ended: "Solo se pueden confirmar meses finalizados.",
+    internal: "Solo para revisión interna del centro. No es un documento oficial para presentar ante las autoridades de inmigración.",
+    livePeriods: "Las tasas de los últimos tres meses y las acumuladas usan datos actuales.",
+    check: { total: "Estudiantes incluidos", low: "Estudiantes por debajo del umbral", missing: "Registros de asistencia pendientes", unmarked: "Clases con asistencia sin registrar", pending: "Clases sin confirmar" },
     verifyRecord: "Verificar asistencia y registrar orientación",
     saveCase: "Guardar y marcar como atendido",
     statMonth: "Mes de referencia",
@@ -96,6 +129,7 @@ export default {
   },
   "home": {
     "todos": {
+      attendanceMonth: "Asistencia del mes anterior pendiente de confirmación",
       "residence": "Orientación sobre el estatus de residencia"
     }
   }

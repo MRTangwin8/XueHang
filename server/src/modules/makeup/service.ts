@@ -1,3 +1,4 @@
+import { inPeriod } from '../../lib/membership'
 /**
  * 缺席补课包 · 业务核心：资格判断、内容收集、权限与链接校验。
  *
@@ -115,8 +116,7 @@ export async function checkStudentEligibility(sessionId: number, studentId: numb
     }),
   ])
   if (!session || !isEligibleSession(session) || !isEligibleAttendance(attendance?.status)) return null
-  // 已退班的学员不再看这个班的补课内容（与课程内容的可见范围一致）
-  if (!session.classGroupId || !(await prisma.classGroupStudent.findUnique({ where: { classGroupId_studentId: { classGroupId: session.classGroupId, studentId } } }))) return null
+  if (!session.classGroupId || !(await prisma.classMembership.findMany({ where: { studentId, classGroupId: session.classGroupId } })).some(p => inPeriod(p, session))) return null
   return { session, attendanceStatus: attendance!.status }
 }
 

@@ -8,7 +8,8 @@
  */
 import { createHmac, randomBytes } from 'node:crypto'
 import { prisma } from '../../lib/prisma'
-import { isExpected } from '../../lib/attslots'
+import { attendanceEligibility, isExpected } from '../../lib/attslots'
+import { periods } from '../../lib/membership'
 import { AppError } from '../../lib/errors'
 
 export const STEP_MS = 30_000
@@ -53,13 +54,13 @@ export async function checkinState(session: { id: number; startAt: Date; endAt: 
   const c = await prisma.sessionCheckin.findUnique({ where: { sessionId: session.id } })
   const open = !!c && !c.closedAt && c.expiresAt > now
   const win = openWindow(session)
-  const roster = session.classGroupId ? await prisma.classGroupStudent.findMany({
-    where: { classGroupId: session.classGroupId, student: { deletedAt: null } }, select: { studentId: true, joinedAt: true },
-  }) : []
+  const roster = session.classGroupId ? await periods(prisma, { classGroupIds: [session.classGroupId], excludeDeleted: true }) : []
   const records = await prisma.attendance.findMany({
-    where: { sessionId: session.id, studentId: { in: roster.map((r) => r.studentId) } }, select: { studentId: true, status: true, source: true },
+    where: { sessionId: session.id, studentId: { in: [...new Set(roster.map(r => r.studentId))] } }, select: { studentId: true, status: true, source: true },
   })
-  const recorded = new Set(records.map((r) => r.studentId))
+  const recorded = new Set(records.map(r => r.studentId))
+  const eligible = await attendanceEligibility(prisma, roster.map(r => r.studentId))
+  const expected = new Set(roster.filter(r => eligible(r.studentId, session, recorded.has(r.studentId)) && isExpected(recorded.has(r.studentId), r, session)).map(r => r.studentId))
   const step = stepOf(now.getTime())
   return {
     now,
@@ -71,7 +72,7 @@ export async function checkinState(session: { id: number; startAt: Date; endAt: 
     selfCount: records.filter((r) => r.source === 'SELF').length,
     presentCount: records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE' || r.status === 'EARLY_LEAVE').length,
     recordedCount: records.length,
-    total: roster.filter((r) => isExpected(recorded.has(r.studentId), r, session.endAt)).length,
+    total: expected.size,
     canOpen: now >= win.from && now <= win.to,
     windowFrom: win.from,
     windowTo: win.to,

@@ -59,14 +59,14 @@ try {
   assert.ok(!scaleSchema.safeParse([{ letter: 'X', min: 0 }, { letter: 'Y', min: 0 }]).success)
   const now = new Date(), past = new Date(+now - 3600000), future = new Date(+now + 3600000), early = new Date(+now - 7200000)
   const tries = [7, 9, 9].map((score, id) => ({ id, score, maxScore: 10, needsGrading: id === 2, submittedAt: new Date(+early + id) })).reverse()
-  const quiz = (basis: Settings['quizBasis']) => quizCell(tries, basis, early, past, false, now)
+  const quiz = (basis: Settings['quizBasis']) => quizCell(tries, basis, true, past, false, now)
   assert.deepEqual(quiz('first'), { status: 'scored', score: 7, max: 10 })
   assert.deepEqual(quiz('best'), { status: 'scored', score: 9, max: 10 })
   assert.equal(quiz('last').status, 'ungraded')
   tries.push({ id: 3, score: 80, maxScore: 100, needsGrading: false, submittedAt: now })
   tries.push({ id: 4, score: 100, maxScore: 100, needsGrading: true, submittedAt: now })
   assert.deepEqual(quiz('best'), { status: 'scored', score: 9, max: 10 })
-  assert.equal(quizCell(tries.filter(t => t.needsGrading), 'best', early, past, false, now).status, 'ungraded')
+  assert.equal(quizCell(tries.filter(t => t.needsGrading), 'best', true, past, false, now).status, 'ungraded')
   const { id: campusId } = await db.campus.create({ data: { name: 'East', code: 'E' } })
   const west = await db.campus.create({ data: { name: 'West', code: 'W' } })
   const teacher = await staff('Teacher', campusId, 'homework.own'), token = teacher.token
@@ -79,7 +79,10 @@ try {
   }
   const [a, b, c, d, outsider] = students
   const { id: classGroupId } = await db.classGroup.create({ data: { campusId, name: 'Class', teacherId: teacher.id,
-    students: { create: [a, b, c, d].map(s => ({ studentId: s.id, joinedAt: s === c ? now : early })) } } })
+    students: { create: [a, b, c, d].map(s => ({ studentId: s.id, joinedAt: s === c || s === d ? now : early })) } } })
+  await db.classMembership.createMany({ data: [a, b, c, d].map(s => ({ classGroupId, studentId: s.id, startAt: s === c || s === d ? now : early })) })
+  // 两人都重新入班，测验截止时只有 Dora 在班。
+  await db.classMembership.createMany({ data: [c, d].map(s => ({ classGroupId, studentId: s.id, startAt: early, endAt: new Date(+past + (s === c ? -1 : 1)) })) })
   const group2 = await db.classGroup.create({ data: { name: 'Other', campusId, teacherId: other.id } })
   for (const status of ['LATE', 'LEAVE', 'ABSENT']) await db.session.create({ data: { title: status, campusId, classGroupId, kind: 'CLASS',
     teacherId: sub.id, startAt: past, endAt: now, status: status === 'ABSENT' ? 'CANCELLED' : 'CONFIRMED',

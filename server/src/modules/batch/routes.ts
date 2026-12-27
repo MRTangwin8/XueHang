@@ -17,9 +17,10 @@ import { assertCampus, hasPerm, staff, staffOnly, type StaffPrincipal } from '..
 import { atomic } from '../academic/shared'
 import { change, lockedGrades, mark, roster } from '../academic-grades/service'
 import { phoneKey } from '../crm/phone'
+import { migrate, migrationTemplate } from './migration'
 import { studentNumberSequence, profileData, studentSchema, validateStudentInput } from '../students/service'
 
-const query = z.object({ kind: z.enum(['customers', 'students', 'grades']), id: zId, confirm: z.string().length(64).optional() })
+const query = z.object({ kind: z.enum(['customers', 'students', 'grades', 'migration']), id: zId, confirm: z.string().length(64).optional() })
 type Target = z.infer<typeof query>
 const people = ['name', 'phone', 'wechat', 'email', 'note']
 const marks = ['studentNo', 'name', 'score']
@@ -34,7 +35,8 @@ async function authorize(me: StaffPrincipal, { kind, id }: Target) {
     if (!data.section.canTeach) throw forbidden()
     return data
   }
-  if (!hasPerm(me, kind === 'customers' ? 'crm.customer.view' : 'student.enroll')) throw forbidden()
+  if (!hasPerm(me, kind === 'customers' ? 'crm.customer.view' : kind === 'migration' ? 'student.import' : 'student.enroll')) throw forbidden()
+  if (kind === 'migration' && me.readOnly) throw forbidden()
   assertCampus(me, id)
   if (!await prisma.campus.count({ where: { id, deletedAt: null } })) throw forbidden()
 }
@@ -173,22 +175,33 @@ export async function retryImport<T>(fn: (tx: Tx) => Promise<T>, sectionId?: num
 export default async function (app: FastifyInstance) {
   app.get('/template', { preHandler: staffOnly }, async (req, reply) => {
     const target = parse(query, req.query), data = await authorize(staff(req), target)
-    const book = new ExcelJS.Workbook(), sheet = book.addWorksheet(target.kind)
+    const book = new ExcelJS.Workbook()
+    reply.header('Cache-Control', 'no-store').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    if (target.kind === 'migration') {
+      migrationTemplate(book, staff(req), pickLang(req.headers['accept-language']))
+      return reply.send(await workbookBuffer(book))
+    }
+    const sheet = book.addWorksheet(target.kind)
     sheet.columns = (data ? marks : people).map(key => ({ header: key, key, width: 25, style: { numFmt: key === 'score' ? 'General' : '@' } }))
     sheet.getRow(1).font = { bold: true }
     sheet.views = [{ state: 'frozen', ySplit: 1 }]
     if (data) for (const { student, grade } of data.rows) if (grade?.status === 'DRAFT') sheet.addRow([student.studentNo, student.name])
-    reply.header('Cache-Control', 'no-store').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     return reply.send(await workbookBuffer(book))
   })
   app.post('/excel', { preHandler: staffOnly }, async (req, reply) => {
     const me = staff(req), target = parse(query, req.query), { kind, id, confirm } = target
     await authorize(me, target)
     reply.header('Cache-Control', 'no-store')
+    if (kind === 'migration' && confirm && !req.isMultipart()) return migrate(req, undefined, id, confirm)
     const f = await req.file({ limits: { fileSize: 2 * 1024 * 1024 } })
     if (!f) throw badRequest('没有收到文件')
     if (!/\.xlsx$/i.test(f.filename)) throw badRequest('请上传 .xlsx 格式的 Excel 文件')
-    const buf = await f.toBuffer(), lines = await read(buf, kind)
+    const buf = await f.toBuffer()
+    if (kind === 'migration') {
+      validateZip(buf)
+      return migrate(req, buf, id, confirm)
+    }
+    const lines = await read(buf, kind)
     if (!lines.length) return { lines, error: 'template' }
     const base = createHash('sha256').update(buf).update(JSON.stringify([me.id, kind, id]))
     const profiles: ReturnType<typeof profileData>[] = []

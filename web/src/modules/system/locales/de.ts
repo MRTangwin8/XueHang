@@ -327,7 +327,7 @@ export default {
       course: { own: "Kursinhalte: Inhalte der selbst geleiteten Klassen bearbeiten", manage: "Kursinhalte: Inhalte aller Klassen im eigenen Zugriffsbereich ansehen und bearbeiten" },
       survey: { own: "Umfragen: Bewertungen des eigenen Unterrichts ansehen", manage: "Umfragen: Umfragen und Unterrichtsbewertungen erstellen und veröffentlichen, Ergebnisse im eigenen Zugriffsbereich ansehen" },
       wage: { claim: "Vergütung beantragen", review: "Vergütungsanträge prüfen", rules: "Lohnregeln (automatische Berechnung nach dem Unterricht)" }, teacher: { students: "Meine zugewiesenen Schüler" },
-      student: { enroll: "Neue Schüler anmelden", view: "Meine aktiven Schüler", all: "Alle aktiven Schüler", edit: "Schülerakten bearbeiten" },
+      student: { enroll: "Neue Schüler anmelden", import: "Eingeschriebene Schüler importieren", view: "Meine aktiven Schüler", all: "Alle aktiven Schüler", edit: "Schülerakten bearbeiten" },
       order: {
         view: "Bestellungen / Zahlungen (eigene)", all: "Bestellungen / Zahlungen (alle)",
         pay: "Zahlung erfassen", refund: "Erstattungen durchführen",

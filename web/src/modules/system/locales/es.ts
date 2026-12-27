@@ -325,7 +325,7 @@ export default {
       survey: { own: "Encuestas: ver las evaluaciones de sus propias clases", manage: "Encuestas: crear y publicar encuestas y evaluaciones docentes y ver los resultados dentro de su ámbito de acceso" },
       wage: { claim: "Presentar solicitudes salariales", review: "Revisar solicitudes salariales", rules: "Reglas de pago (cálculo automático tras las clases)" }, teacher: { students: "Mis estudiantes asignados" },
       student: {
-        enroll: "Matricular nuevos estudiantes", view: "Mis estudiantes activos",
+        enroll: "Matricular nuevos estudiantes", import: "Importar alumnos matriculados", view: "Mis estudiantes activos",
         all: "Todos los estudiantes activos", edit: "Editar expedientes de estudiantes",
       },
       order: { view: "Pedidos / pagos (propios)", all: "Pedidos / pagos (todos)", pay: "Registrar pago", refund: "Reembolsar" },

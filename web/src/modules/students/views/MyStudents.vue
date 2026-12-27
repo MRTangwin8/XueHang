@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 import StudentTable from '../components/StudentTable.vue'
+import Migration from '@/modules/batch/Migration.vue'
 
 const { t } = useI18n()
 
@@ -33,7 +34,9 @@ function switchTab(name: string | number) {
       <el-tabs v-if="tabs.length > 1" :model-value="active" @tab-change="switchTab">
         <el-tab-pane v-for="t in tabs" :key="t.name" :name="t.name" :label="t.label" />
       </el-tabs>
-      <StudentTable :key="active" :scope="active" />
+      <StudentTable v-if="tabs.length" :key="active" :scope="active" />
+      <StudentTable v-else-if="auth.can('student.all')" scope="all" />
+      <Migration v-else-if="auth.can('student.import') && !auth.me?.readOnly" />
     </div>
   </div>
 </template>

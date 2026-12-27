@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: 'Alunos na turma hoje: {n}', periodCount: 'Relatórios que podem ser gerados no período: {n}',
     reviewChanges: "Os dados ou as entrevistas mudaram. Rascunho salvo. Confira a prévia antes de publicar.",
     menu: {
       list: "Relatórios de progresso",

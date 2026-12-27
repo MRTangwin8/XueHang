@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "過去の名簿を見る",
+      since: "{date}から",
+      moveReason: "変更理由（任意）",
+      moveHint: "{date} から {to} で受講します。{last} までの記録は {from} に残ります。",
+      bulkMove: "一括でクラス変更",
+      bulkRemove: "一括で外す",
+      total: '計{n}人', today: '今日に戻る', add: '学生を追加', search: '氏名・学籍番号で検索',
+      otherCampus: '他校舎のクラス', force: '時間の重複を確認した上でクラスを変更する',
+      effective: '適用日', asOf: '指定日の名簿', incoming: '{date} 編入', outgoing: '{date} 離籍', undo: '予約を取り消す',
+      move: 'クラス変更', target: '変更先のクラスを選択', reason: '変更理由', left: '在籍終了', history: 'クラス在籍履歴', leave: '在籍終了日（当日を含まない）',
+      impact: '開始済みの次の授業（{n}件）に影響する可能性があります。確定済みの月は月別出席で訂正してください。',
+    },
     loadFailed: "読み込めませんでした。更新して再試行してください。",
     afterClass: "授業後の未処理事項（過去14日間）",
     live: "授業中",
@@ -222,7 +235,7 @@ export default {
     next: "· 次回 {p0} {p1} {p2}",
     searchAndAddStudents: "学生を検索して追加",
     add: "追加",
-    joined: "参加日",
+    joined: "クラス開始日",
     remove: "除外",
     noStudents: "学生がいません",
     pleaseEnterTheClassName: "クラス名を入力してください",

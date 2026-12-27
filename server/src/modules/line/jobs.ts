@@ -1,3 +1,4 @@
+import { activeAt } from '../../lib/membership'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { LinePush, LineBinding, Notification } from '../../generated/prisma/client'
@@ -88,7 +89,7 @@ async function send(p: LinePush, now: Date) {
   const source = n.studentId && n.link?.match(/^\/portal\/(?:notices(?:\/|\?id=)|academic\/timetable\?termId=\d+&noticeId=)(\d+)(?:[&#]|$)/)
   if (source && !await prisma.notice.count({ where: {
     id: Number(source[1]), deletedAt: null, publishedAt: { lte: now },
-    classGroup: { deletedAt: null, students: { some: { studentId: n.studentId! } } },
+    classGroup: { deletedAt: null, memberships: { some: { studentId: n.studentId!, ...activeAt(new Date()) } } },
   } })) return finish('SKIPPED')
   if (blocked(s, now) || !smtp.siteUrl) return finish('PENDING', p.error, p.nextAt)
   // 首次实际发送才起算重试窗口；进程中断也保留首次时间及同一个 retryKey。

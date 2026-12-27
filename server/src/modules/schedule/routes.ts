@@ -1,3 +1,4 @@
+import rosterRoutes from './roster'
 import type { FastifyInstance } from 'fastify'
 import baseRoutes from './routes-base'
 import sessionRoutes from './routes-sessions'
@@ -15,6 +16,7 @@ import calendarRoutes from './calendar'
  */
 export default async function (app: FastifyInstance) {
   await app.register(baseRoutes)
+  await app.register(rosterRoutes)
   await app.register(sessionRoutes)
   await app.register(vipRoutes)
   await app.register(portalRoutes)

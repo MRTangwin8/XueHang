@@ -58,7 +58,7 @@ export function registerGeneration(app: FastifyInstance) {
       }
       const conflicts: (Candidate & { reasons: string[] })[] = []
       const generate: Candidate[] = []
-      const matches = await findConflicts(tx, candidates)
+      const matches = await findConflicts(tx, candidates.map(item => ({ ...item, classGroupId })))
       candidates.forEach((item, index) => {
         // 冲突只返回原因，不暴露其他校区的课次或 VIP 学员信息。
         const reasons = [...new Set(matches[index].flatMap(c => c.reasons))]

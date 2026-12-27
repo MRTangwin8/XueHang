@@ -1,8 +1,10 @@
+import { joinClass } from '../../lib/membership'
+import { withLock } from '../../lib/lock'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { RULES } from '../../dict'
 import { customerVersion, lockCustomer } from '../crm/customerLock'
-import { zonedDateTime } from '../../lib/time'
+import { startOfZonedDay, zonedDateTime } from '../../lib/time'
 import { prisma } from '../../lib/prisma'
 import { cleanCustomFields } from '../../lib/educonfig'
 import { generatePassword, hashPassword } from '../../lib/password'
@@ -63,7 +65,7 @@ export function enrollment(app: FastifyInstance) {
       try {
         const customer = a.customerId ? await customerVersion(a.customerId, a.campusId) : null
         const customerConflict = customer?.studentId != null
-        return await prisma.$transaction(async (tx) => {
+        return await withLock('schedule', async (tx) => {
           if (customer && !customerConflict) await lockCustomer(tx, customer)
           await checkChain(tx, a, root)
           await lock(tx, a, b.version, { status: 'ENROLLED' })
@@ -79,9 +81,10 @@ export function enrollment(app: FastifyInstance) {
           if (customer && !customerConflict)
             await tx.customer.update({ where: { id: customer.id }, data: { studentId: id, status: 'SIGNED' } })
           if (b.classGroupId) {
-            if (!await tx.classGroup.count({ where: { id: b.classGroupId, campusId: a.campusId, section: null, deletedAt: null, status: 'ACTIVE' } }))
-              throw notFound()
-            await tx.classGroupStudent.create({ data: { classGroupId: b.classGroupId, studentId: id } })
+            const group = await tx.classGroup.findFirst({ where: { id: b.classGroupId, campusId: a.campusId, section: null, deletedAt: null, status: 'ACTIVE' },
+              select: { campus: { select: { timezone: true } } } })
+            if (!group) throw notFound()
+            await joinClass(tx, { classGroupId: b.classGroupId, studentIds: [id], source: 'INTAKE', by: me.id, at: startOfZonedDay(new Date(), group.campus.timezone) })
           }
           await event(tx, req, a.id, 'ENROLL', ['studentId'], a.status, 'ENROLLED')
           await tx.operationLog.create({ data: { action: 'create', entity: 'Student', entityId: String(id), userId: me.id, ip: req.ip } })

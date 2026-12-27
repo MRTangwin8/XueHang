@@ -15,7 +15,7 @@
 import { prisma } from '../../lib/prisma'
 import { notifyUser } from '../../lib/notify'
 import { RULES } from '../../dict'
-import { ATTENDED_STATUSES, isExpected } from '../../lib/attslots'
+import { groupPeriods, ATTENDED_STATUSES, isExpected } from '../../lib/attslots'
 
 export const ALERT_KINDS = ['ABSENCE', 'HOMEWORK', 'LOW_RATE'] as const
 export type AlertKind = (typeof ALERT_KINDS)[number]
@@ -49,9 +49,9 @@ async function evaluate(studentIds: number[], now: Date): Promise<Map<number, Fo
   const push = (sid: number, f: Found) => (out.get(sid) ?? out.set(sid, []).get(sid)!).push(f)
 
   // ---- 出勤：现名单 + 窗口内有点名记录的课次 ----
-  const links = await prisma.classGroupStudent.findMany({
+  const links = await prisma.classMembership.findMany({
     where: { studentId: { in: studentIds }, classGroup: { deletedAt: null } },
-    select: { studentId: true, classGroupId: true, joinedAt: true },
+    select: { studentId: true, classGroupId: true, startAt: true, endAt: true },
   })
   const atts = await prisma.attendance.findMany({
     where: { studentId: { in: studentIds }, session: { kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: since, lte: now } } },
@@ -67,12 +67,12 @@ async function evaluate(studentIds: number[], now: Date): Promise<Map<number, Fo
     orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
   })
   const attMap = new Map(atts.map((a) => [`${a.sessionId}:${a.studentId}`, a.status]))
-  const linkMap = new Map(links.map((l) => [`${l.classGroupId}:${l.studentId}`, l]))
+  const linkMap = groupPeriods(links, l => `${l.classGroupId}:${l.studentId}`)
   const hasAtt = new Set(atts.map((a) => `${a.studentId}:${a.sessionId}`))
 
   for (const sid of studentIds) {
     // 这名学员应出席的课次（新 → 旧）
-    const mine = sessions.filter((s) => s.classGroupId != null && isExpected(hasAtt.has(`${sid}:${s.id}`), linkMap.get(`${s.classGroupId}:${sid}`), s.endAt))
+    const mine = sessions.filter((s) => s.classGroupId != null && isExpected(hasAtt.has(`${sid}:${s.id}`), linkMap.get(`${s.classGroupId}:${sid}`), s))
     // 连续缺席：同一班课，按上课时间从新到旧，请假 / 未点名跳过，出勤 / 迟到 / 早退打断
     const byClass = new Map<number, typeof mine>()
     for (const s of mine) (byClass.get(s.classGroupId!) ?? byClass.set(s.classGroupId!, []).get(s.classGroupId!)!).push(s)

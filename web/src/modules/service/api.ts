@@ -27,7 +27,7 @@ export interface AttSession {
 export interface SheetRow {
   id: number; name: string; studentNo: string; nameAlt: string | null; status: string | null; note: string | null; recordedAt: string | null
   /** STAFF 老师点名 | SELF 学生自助签到 */
-  source: string | null; checkedInAt: string | null; sameDevice: boolean }
+  source: string | null; checkedInAt: string | null; sameDevice: boolean; leftClass?: boolean }
 export interface AttChange { id: number; student: { name: string; studentNo: string }; fromStatus: string; toStatus: string; fromSource: string; by: string | null; at: string }
 export interface StudentStat {
   studentId: number; studentNo: string; name: string; classNames: string[]
@@ -51,7 +51,7 @@ export const attendanceApi = {
   roster: (classGroupId: number) =>
     api.get<{ classGroup: IdName & { rosterLocked: boolean }; items: (StudentLite & {
       nameAlt: string | null; status: string; phone: string | null; joinedAt: string })[] }>(`/service/attendance/classes/${classGroupId}/students`),
-  addStudents: (classGroupId: number, body: { studentIds?: number[]; importText?: string }) => api.post<ImportResult>(
+  addStudents: (classGroupId: number, body: { studentIds?: number[]; importText?: string; date?: string }) => api.post<ImportResult>(
     `/service/attendance/classes/${classGroupId}/students`, body),
   removeStudent: (classGroupId: number, studentId: number) => api.delete(`/service/attendance/classes/${classGroupId}/students/${studentId}`),
   stats: (q: object) => api.get<AttStats>('/service/attendance/stats', q),

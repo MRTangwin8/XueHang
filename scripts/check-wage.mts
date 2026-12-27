@@ -486,7 +486,7 @@ try {
     const rule = { ...config.rules[0], mode: 'studentHour' as const, rateType: 'teacher' as const, rate: multiple / 1000 }
     const test = calcWage({ ...config, studentBasis: 'enrolled', rounding, rules: [rule, { ...rule, role: 'bonus', bonusType: 'percent', rate: percent / 10 }] }, {
       ...vipSession, kind: 'CLASS', endAt: new Date(+vipSession.startAt + minutes * 60000), campus: { timezone: 'Asia/Shanghai' },
-      teacher: { ...teacher, name: 'Test', hourlyWage: rate / 100, transportFee: null }, classGroup: { ...group, _count: { students: count } }, attendances: [],
+      teacher: { ...teacher, name: 'Test', hourlyWage: rate / 100, transportFee: null }, classGroup: { ...group, memberships: Array.from({ length: count }, (_, studentId) => ({ studentId, startAt: new Date(0), endAt: null })) }, attendances: [],
     })
     assert.equal(test.amount, base + exact(BigInt(base) * BigInt(percent), 1000n))
   }
@@ -564,11 +564,13 @@ try {
     await db.session.update({ where: { id: sid }, data: { kind: 'CLASS', classGroupId: cls.id } })
     const students = await db.student.findMany({ where: { studentNo: { in: ['PRESENT', 'LATE'] } } })
     for (const st of students.slice(0, 2 - joinedLater)) await db.classGroupStudent.create({ data: { classGroupId: cls.id, studentId: st.id, joinedAt: lessonRow.startAt } })
+    for (const st of students.slice(0, 2 - joinedLater)) await db.classMembership.create({ data: { classGroupId: cls.id, studentId: st.id, createdAt: lessonRow.startAt, startAt: lessonRow.startAt } })
     if (initial) await db.attendance.create({ data: { sessionId: sid, studentId: students[0].id, status: 'PRESENT', recordedAt: lessonRow.startAt } })
     await syncSessionWage(sid)
     const original = await db.wageClaim.findFirstOrThrow({ where: { sessionId: sid, source: 'AUTO' } })
     await db.wageClaim.update({ where: { id: original.id }, data: { calcNote: '旧工资', status: 'APPROVED', reviewedAt: lessonRow.endAt } })
     if (joinedLater) await db.classGroupStudent.create({ data: { classGroupId: cls.id, studentId: students[1].id } })
+    if (joinedLater) await db.classMembership.create({ data: { classGroupId: cls.id, startAt: new Date(), studentId: students[1].id } })
     const records = [{ studentId: students[1].id, status: 'EARLY_LEAVE' }]
     if (joinedLater) records.push({ studentId: students[0].id, status: 'PRESENT' })
     await request(admin.token, 'PUT', `service/attendance/sessions/${sid}`, { beforeJoin: true, records })

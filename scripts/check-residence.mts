@@ -1,8 +1,8 @@
 /** 项目根目录：node --import tsx scripts/check-residence.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { mock } from 'node:test'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
+import { readdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -16,16 +16,36 @@ Object.assign(process.env, {
   DATA_DIR: dir, DATABASE_URL: 'file:' + file.replaceAll('\\', '/'), JWT_SECRET: randomUUID(),
   WEB_DIST: join(dir, 'no-web'), PRISMA_HIDE_UPDATE_MESSAGE: '1',
 })
-const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'diff', '--from-empty', '--to-schema', 'prisma/schema', '--script'], {
-  cwd: server, encoding: 'utf8', windowsHide: true,
-})
+// 仅从本地 schema 读取 SQLite 标量、默认值和唯一键，在空白文件建测试表，不调用 Prisma 迁移或生成命令。
 const sqlite = new (require('better-sqlite3'))(file)
-try { sqlite.exec(sql) } finally { sqlite.close() }
+const schemaDir = join(server,'prisma/schema')
+try {
+  for (const f of readdirSync(schemaDir).filter(x=>x.endsWith('.prisma'))) {
+    const src = readFileSync(join(schemaDir,f),'utf8')
+    for (const [,name,body] of src.matchAll(/model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
+      const cols:string[]=[]
+      for (const line of body.split('\n')) {
+        const field = /^\s*(\w+)\s+(String|Int|Float|DateTime|Boolean|BigInt|Bytes|Json)(\??)(?:\s|$)/.exec(line)
+        if (!field) continue
+        const [,key,type,opt] = field
+        const sqlType = type==='String'||type==='Json'?'TEXT':type==='Float'?'REAL':type==='Bytes'?'BLOB':type==='DateTime'?'DATETIME':'INTEGER'
+        const def = /@default\(("(?:\\.|[^"\\])*"|[\d.-]+|true|false|now\(\))\)/.exec(line)?.[1]
+        const value = def?.startsWith('"') ? "'"+JSON.parse(def).replaceAll("'","''")+"'" : def==='now()'?'(unixepoch()*1000)':def
+        cols.push(`"${key}" ${sqlType}` + (line.includes('@id')?' PRIMARY KEY':'') + (line.includes('@unique')?' UNIQUE':'') +
+          (opt?'':' NOT NULL') + (value?` DEFAULT ${value}`:''))
+      }
+      for (const [,keys] of body.matchAll(/@@(?:unique|id)\(\[([^\]]+)\]/g)) cols.push(`UNIQUE (${keys.split(',').map(k=>'"'+k.trim()+'"').join(',')})`)
+      sqlite.exec(`CREATE TABLE "${name}" (${cols.join(',')})`)
+    }
+  }
+} finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-01T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const { RULES } = await import('../server/src/dict.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
   const res = await app.inject({ method, url: '/api/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
@@ -88,7 +108,7 @@ try {
   RULES.residencePortal = false
   await request(portal, 'GET', 'residence/portal/me', undefined, 403)
   RULES.residencePortal = true
-  const group = await db.classGroup.create({ data: { name: 'Class', campusId, students: { create: { studentId: a.id, joinedAt: a.enrolledAt } } } })
+  const group = await db.classGroup.create({ data: { name: 'Class', campusId, memberships: { create: { studentId: a.id, startAt: a.enrolledAt } }, students: { create: { studentId: a.id, joinedAt: a.enrolledAt } } } })
   const vip = await db.vipPackage.create({ data: { studentId: a.id, name: 'VIP', totalHours: 10 } })
   async function session(day: string, mark: string | null, minutes = 45, isVip = false, cancel = false) {
     const startAt = new Date(day + 'T01:00:00Z')
@@ -145,6 +165,13 @@ try {
   const guidance = (await request(manager.token, 'GET', 'residence/cases')).items[0]
   assert.equal(guidance.currentRate, 50)
   assert.equal(guidance.missing, 1)
+  const remote = await db.classGroup.create({data:{campusId:west.id,name:'Private',memberships:{create:{studentId:a.id,startAt:a.enrolledAt}}}})
+  const lesson = await db.session.create({data:{campusId:west.id,classGroupId:remote.id,kind:'CLASS',title:'Private lesson',
+    startAt:new Date('2026-02-15T01:00Z'),endAt:new Date('2026-02-15T01:45Z')}})
+  const missing = await request(manager.token,'GET',`rollcall/students/${a.id}?month=2026-02`)
+  assert.equal(missing.length,(await request(manager.token,'GET','residence/cases')).items[0].missing)
+  assert.deepEqual(missing.at(-1),{time:'2026-02-15',other:true})
+  await db.session.update({where:{id:lesson.id},data:{status:'CANCELLED'}})
   assert.equal((await request(manager.token, 'GET', 'residence/students?month=2026-03&period=previous')).items[0].missing, 1)
   const [todo] = await db.residenceCase.findMany()
   assert.equal(await db.residenceCase.count(), 1)
@@ -166,7 +193,17 @@ try {
   await runResidence(now, mail)
   await runResidence(now, mail)
   await runResidence(now, mail)
+  assert.ok(todo.heldAt && !todo.releasedAt)
+  assert.equal(attempts, 3)
+  assert.deepEqual((await db.guardianLink.findMany({ where: { month: { not: null } } })).map(l => l.month), ['expiry:2026-04-30'])
+  // 放行接口会立即尝试发送；先关闭发送，再验证定时任务补发且不重复。
+  RULES.guardianEnabled = false
+  await request(manager.token, 'POST', `rollcall/cases/${todo.id}/release`, { reason: 'verified' })
+  RULES.guardianEnabled = true
+  await runResidence(now, mail)
+  await runResidence(now, mail)
   assert.equal(attempts, 4)
+  assert.equal(await db.guardianLink.count({ where: { month: 'low:2026-02', revokedAt: null } }), 1)
   assert.equal(await db.guardianLink.count({ where: { month: { not: null } } }), 2)
   RULES.guardianEnabled = false
   const noSessions = await lowSheet('month=2026-03')
@@ -199,6 +236,7 @@ try {
   await session('2026-01-31', 'PRESENT')
   await session('2026-02-01', null)
   assert.equal((await list()).missing, 2)
+  await db.classMembership.deleteMany({ where: { studentId: a.id } }) // 模拟升级前名单已删除，只能保留点名
   await db.classGroupStudent.deleteMany({ where: { studentId: a.id } })
   await session('2026-02-08', null)
   assert.equal((await list()).expected, 5)
@@ -241,5 +279,6 @@ try {
   assert.deepEqual(deliveries.sort(), ['legacy@example.org', 'unknown@example.org'])
   console.log('PASS residence', checks, 'HTTP checks + three workbooks')
 } finally {
+  mock.timers.reset()
   await app.close(); await db.$disconnect(); unlinkSync(file); rmdirSync(join(dir, 'uploads')); rmdirSync(dir)
 }

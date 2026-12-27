@@ -13,6 +13,7 @@ import { registerLead } from './lead'
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma, type Tx } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { AppError, badRequest, conflict } from '../../lib/errors'
 import { campusLimit, type StaffPrincipal } from '../../plugins/auth'
 
@@ -257,6 +258,7 @@ export function paperScope(me: StaffPrincipal): Prisma.PaperWhereInput {
 
 /** 学员能看到的测验（已发布 / 已结束，且指派给了本人、本人所在班课或全体学员） */
 export async function studentPaperWhere(studentId: number, campusId: number): Promise<Prisma.PaperWhereInput> {
+  await ensureMembers()
   const classIds = (await prisma.classGroupStudent.findMany({ where: { studentId }, select: { classGroupId: true } })).map((c) => c.classGroupId)
   return {
     deletedAt: null,

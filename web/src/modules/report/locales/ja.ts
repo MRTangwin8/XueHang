@@ -1,5 +1,6 @@
 export default {
   report: {
+    currentCount: '現在{n}人', periodCount: '対象期間にレポートを作成できる学生：{n}人',
     reviewChanges: "集計結果または面談内容が変わったため、下書きを保存しました。プレビューを確認してから公開してください。",
     menu: {
       list: "学習レポート",

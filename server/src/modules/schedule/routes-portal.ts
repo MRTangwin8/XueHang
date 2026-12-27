@@ -1,3 +1,4 @@
+import { studentClasses } from '../../lib/membership'
 /** 学生端：我的课表 / 我的课时 / 确认课时 */
 import { stale, zVersion } from '../../lib/version-guard'
 import { withLock } from '../../lib/lock'
@@ -22,7 +23,7 @@ async function studentTimetable(studentId: number, q: { from: Date; to: Date }, 
     where: {
       startAt: { gte: q.from, lt: q.to },
       OR: [
-        { kind: 'CLASS', classGroup: { deletedAt: null, students: { some: { studentId: studentId } } } },
+        ...await studentClasses(prisma, studentId),
         { kind: 'VIP', vipPackage: { studentId: studentId, deletedAt: null } },
       ],
     },

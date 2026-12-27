@@ -5,6 +5,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuth } from '@/stores/auth'
+import { api } from '@/api/http'
 import { fmtDate, fmtTime, toApi, tz, dayjs } from '@/utils/time'
 import { downloadFile, useIsMobile } from '@/utils/format'
 import UserSelect from '@/components/UserSelect.vue'
@@ -22,6 +23,11 @@ const isMobile = useIsMobile()
 const canAll = computed(() => auth.can('schedule.edit'))
 
 const tab = ref((route.query.tab as string) === 'stats' ? 'stats' : 'roll')
+function toReview(name: string | number) {
+  if (name !== 'review') return true
+  router.push('/service/attendance/review')
+  return false
+}
 const classGroups = ref<{ id: number; name: string; status: string }[]>([])
 const products = ref<IdName[]>([])
 const num = (v: unknown) => (v ? Number(v) : null)
@@ -48,6 +54,7 @@ const total = ref(0)
 const loading = ref(false)
 const sheetId = ref<number | null>(num(route.query.session))
 const rosterId = ref<number | null>(null)
+const allowedRosters = ref<number[]>([])
 
 const failed = ref(false)
 let request = 0
@@ -183,6 +190,7 @@ function switchTab(t: string | number) {
 
 onMounted(async () => {
   attendanceApi.classGroups().then((r) => (classGroups.value = r))
+  api.get<number[]>('/schedule/roster/allowed').then(ids => { allowedRosters.value = ids })
   attendanceApi.products().then((r) => (products.value = r))
   if (tab.value === 'stats') loadStats()
   else loadSessions()
@@ -191,9 +199,10 @@ onMounted(async () => {
 
 <template>
   <div class="page att-page">
-    <el-tabs v-model="tab" class="no-print" @tab-change="switchTab">
+    <el-tabs v-model="tab" class="no-print" @tab-change="switchTab" :before-leave="toReview">
       <el-tab-pane :label="tr('service.text.takeAttendance')" name="roll" />
       <el-tab-pane :label="tr('service.text.attendanceStatistics2')" name="stats" />
+      <el-tab-pane name="review" :label="tr('rollcall.title')" />
     </el-tabs>
     <!-- 点名 -->
     <div v-if="tab === 'roll'" class="page-card">
@@ -205,7 +214,7 @@ onMounted(async () => {
           <el-select v-model="rq.classGroupId" :placeholder="tr('service.text.allGroupClasses')" clearable filterable @change="searchRoll">
             <el-option v-for="c in classGroups" :key="c.id" :value="c.id" :label="c.name" />
           </el-select>
-          <el-button link icon="User" @click="openRoster">{{ tr('service.text.classRoster2') }}</el-button>
+          <el-button v-if="rq.classGroupId && allowedRosters.includes(rq.classGroupId)" link icon="User" @click="openRoster">{{ tr('service.text.classRoster2') }}</el-button>
         </div>
         <UserSelect v-if="canAll" v-model="rq.teacherId" identity="TEACHER" :placeholder="tr('service.text.allTeachers')" @change="searchRoll" />
         <el-date-picker

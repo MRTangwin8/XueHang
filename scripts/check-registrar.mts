@@ -67,6 +67,7 @@ try {
     const s=await db.academicSection.create({data:{termId,courseId,classGroupId,seatsTaken:1,capacity:1}})
     await db.courseRegistration.create({data:{studentId,sectionId:s.id,termId,status:'CONFIRMED'}})
     await db.classGroupStudent.create({data:{studentId,classGroupId,joinedAt:at(-40)}})
+    await db.classMembership.create({data:{studentId,classGroupId,startAt:at(-40)}})
     return s
   }
   async function lesson(classGroupId:number,n:number,status?:string){

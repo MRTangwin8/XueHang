@@ -2,13 +2,13 @@
 
 # Xuehang · School management platform
 
-Open **Home** in the morning and you’ll see what needs your attention. Admissions advisors see who’s due for a call, finance staff see overdue orders, and the academic office sees which classes still need their grades reviewed. Your permissions determine what appears on the page.
+Import your Excel roster with student IDs intact. Teachers take attendance on their phones, so office staff only need to follow up on missing marks and exceptions at month-end. If a student moves to Class B in June, May’s confirmed record still shows their attendance for each lesson in Class A.
 
-Xuehang v1.7.0 combines an admissions CRM with school management tools for Japanese language schools, exam prep schools, universities and vocational colleges. Advisors, academic staff and teachers work from the same student record, from the first inquiry through enrollment, lessons and final payment.
+Xuehang v1.8.0 combines an admissions CRM with school management tools for Japanese language schools, exam prep schools, universities and vocational colleges. Advisors, academic staff and teachers work from the same student record, from the first inquiry through enrollment, lessons and final payment.
 
 **Open source and self-hosted** · **8 interface languages** · **Works on phones and computers**
 
-Schools pay no software license fees for their own use. Your school provides the server, handles maintenance and keeps its data in its own environment. Import the demo data during setup to explore timetables and tuition documents on your first sign-in. When you’re ready to go live, you can [import existing students](docs/快速上手.en.md#administrators) from Excel in batches.
+Schools pay no software license fees for their own use. Your school provides the server, handles maintenance and keeps its data in its own environment. Import the demo data during setup to explore timetables and tuition documents on your first sign-in. When you’re ready to go live, you can [import existing students](docs/快速上手.en.md#existing-student-rosters) from Excel in batches.
 
 [Try it out](#try-it-out) · [Get started by role](docs/快速上手.en.md)
 
@@ -112,6 +112,17 @@ One student here reported 30 hours over seven consecutive days. Ask the teacher 
 </details>
 
 <details>
+<summary>Student affairs｜Is this month’s attendance ready for the principal?</summary>
+
+Check the banner for lessons with missing marks, then select “Take attendance” to fill them in.<br>
+Students with low attendance come first. Open a row to see every lesson.<br>
+After you select “Confirm this month”, later marks and class transfers no longer change the figures. To correct them, enter a reason and create a new version.
+
+![Monthly confirmation with 122 students, 4 lessons missing marks and the lowest attendance rates first](docs/screenshots/en/attendance-month.png)
+
+</details>
+
+<details>
 <summary>Students · Where’s my next class? What do I need to turn in?</summary>
 
 Check the room, teacher and time for your next lesson on your phone’s home page.<br>
@@ -139,7 +150,7 @@ During installation, choose one of 10 industry presets and review **Recommended 
 
 | School | Industry preset | Where to start |
 |---|---|---|
-| Japanese language school | Japanese language school | Applications, residence status, part-time work hours, tuition documents |
+| Japanese language school | Japanese language school | Applications, residence status, part-time work hours, tuition documents, attendance checks and corrections to confirmed monthly records |
 | University entrance exam prep school | Japan exam-prep school | EJU practice exams, target schools, application essays, interviews, one-on-one (VIP) lesson hours |
 | University or vocational college | University / vocational college | Term-based courses and registration, residence status, tuition documents |
 
@@ -208,6 +219,7 @@ Xuehang tracks immigration paperwork but **doesn’t connect to the immigration 
 | Database | SQLite (default), MySQL / MariaDB, PostgreSQL |
 | Frontend `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
 | Exports | ExcelJS |
+| Permissions and checks | 70 permissions, 41 check scripts (`scripts/check-*.mts`) |
 
 Run `npm install` at the repository root. In separate terminals, run `npm run dev:server` and `npm run dev:web`. If you haven’t configured a database, open `http://localhost:5173` and follow the installation wizard. The student portal is at `/portal`.
 

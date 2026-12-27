@@ -2,13 +2,13 @@
 
 # XueHang · Plataforma de gestão educacional
 
-De manhã, ao abrir a “Central de informações”, a equipe comercial vê com quem precisa retomar o contato, o financeiro confere os pagamentos em atraso e a secretaria acadêmica identifica as turmas com notas pendentes de aprovação. As tarefas exibidas dependem das permissões de cada pessoa.
+Importe a lista do Excel mantendo os números de matrícula. Os professores fazem a chamada pelo celular e, no fim do mês, a secretaria só precisa conferir as pendências e os casos especiais. Se um aluno mudar para a turma B em junho, o relatório de maio já confirmado continuará mostrando a frequência dele em cada aula da turma A.
 
-O XueHang v1.7.0 reúne um CRM de captação de alunos e um sistema de gestão acadêmica para escolas de japonês, cursinhos de preparação para o ensino superior, universidades e escolas profissionalizantes. Do primeiro contato ao pagamento, passando pela matrícula e pelas aulas, consultores, secretaria e professores trabalham com o mesmo cadastro do aluno.
+O XueHang v1.8.0 reúne um CRM de captação de alunos e um sistema de gestão acadêmica para escolas de japonês, cursinhos de preparação para o ensino superior, universidades e escolas profissionalizantes. Do primeiro contato ao pagamento, passando pela matrícula e pelas aulas, consultores, secretaria e professores trabalham com o mesmo cadastro do aluno.
 
 **Código aberto, com hospedagem pela instituição** · **Interface em 8 idiomas** · **No celular e no computador**
 
-A instituição não paga licença de software para uso próprio. Ela providencia o servidor e cuida da manutenção de rotina. Os dados ficam no ambiente que ela configurou. Se importar os dados de demonstração na instalação, você já pode consultar horários e documentos de cobrança no primeiro acesso. Para começar a usar o sistema com dados reais, importe as [listas de alunos da instituição](docs/快速上手.en.md#administrators) em lotes pelo Excel. Os nomes de pessoas e turmas nas capturas de tela vêm dos dados de demonstração em chinês.
+A instituição não paga licença de software para uso próprio. Ela providencia o servidor e cuida da manutenção de rotina. Os dados ficam no ambiente que ela configurou. Se importar os dados de demonstração na instalação, você já pode consultar horários e documentos de cobrança no primeiro acesso. Para começar a usar o sistema com dados reais, importe as [listas de alunos da instituição](docs/快速上手.en.md#existing-student-rosters) em lotes pelo Excel. Os nomes de pessoas e turmas nas capturas de tela vêm dos dados de demonstração em chinês.
 
 [Experimentar o XueHang](#experimentar-o-xuehang) · [Guia de primeiros passos por função (em inglês)](docs/快速上手.en.md)
 
@@ -110,6 +110,17 @@ Na imagem, um aluno declarou 30 horas em 7 dias consecutivos. Você pode pedir a
 </details>
 
 <details>
+<summary>Secretaria｜A frequência deste mês já pode ser entregue à direção?</summary>
+
+O topo mostra em quantas aulas ainda falta registrar presença. Complete-as primeiro.<br>
+Os estudantes com menor frequência aparecem no início; abra uma linha para ver cada aula.<br>
+Depois de confirmar o mês, registros posteriores e mudanças de turma não alteram mais os números. Para corrigir, informe o motivo e crie uma nova versão.
+
+![Confirmação mensal com 122 estudantes, 4 aulas com presenças pendentes e as menores taxas primeiro (interface em inglês)](docs/screenshots/en/attendance-month.png)
+
+</details>
+
+<details>
 <summary>Aluno · Em que sala é a aula e o que tenho que entregar depois?</summary>
 
 Na tela inicial do celular, veja a sala, o professor e o horário da próxima aula.<br>
@@ -137,7 +148,7 @@ Na instalação, escolha um dos 10 modelos e confira os “Recursos recomendados
 
 | Instituição | Modelo | Por onde começar |
 |---|---|---|
-| Escola de japonês | Escola de japonês | Candidaturas, residência, horas de trabalho e documentos de cobrança |
+| Escola de japonês | Escola de japonês | Candidaturas, residência, horas de trabalho e documentos de cobrança, conferência de chamadas incompletas, confirmação e correção da frequência mensal |
 | Cursinho de preparação para o ensino superior | Cursinho preparatório para o Japão | Simulados do EJU, instituições de preferência, textos de candidatura, entrevistas e horas de aula VIP |
 | Universidade ou escola profissionalizante | Universidade / escola profissionalizante | Gestão por semestre, residência e documentos de cobrança |
 
@@ -206,6 +217,7 @@ O XueHang registra o andamento dos processos de imigração, mas **não se conec
 | Banco de dados | SQLite (padrão), MySQL / MariaDB, PostgreSQL |
 | Interface `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
 | Exportação | ExcelJS |
+| Permissões e verificações | 70 permissões, 41 scripts de verificação (`scripts/check-*.mts`) |
 
 Na raiz do repositório, execute `npm install`. Abra dois terminais e execute `npm run dev:server` em um e `npm run dev:web` no outro. Se o banco de dados ainda não estiver configurado, abra `http://localhost:5173` e siga o assistente de instalação. O portal do aluno fica em `/portal`.
 

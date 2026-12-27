@@ -10,6 +10,7 @@
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { prisma, type Tx } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { badRequest } from '../../lib/errors'
 import { campusLimit, hasPerm, inCampus, type Principal, type StaffPrincipal } from '../../plugins/auth'
 
@@ -108,6 +109,7 @@ export async function scopeWhere(me: StaffPrincipal, mine = false): Promise<Pris
 /** 当前应交名单：班课的在籍名单，或 VIP 课时包的学员 */
 export async function rosterOf(a: { classGroupId: number | null; vipPackageId: number | null }, tx: Tx = prisma): Promise<number[]> {
   if (a.classGroupId) {
+    if (tx === prisma) await ensureMembers()
     const rows = await tx.classGroupStudent.findMany({
       where: { classGroupId: a.classGroupId, student: { deletedAt: null } },
       select: { studentId: true },

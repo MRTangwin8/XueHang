@@ -20,7 +20,7 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
     name: '教务',
     dataScope: 'CAMPUS',
     codes: [
-      'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.edit', 'residence.view', 'residence.manage',
+      'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.import', 'student.edit', 'residence.view', 'residence.manage',
       'schedule.view', 'schedule.edit', 'room.manage', 'class.manage', 'vip.manage', 'vip.delete_confirmed', 'attendance.manage',
       'interview.manage', 'document.manage', 'document.review', 'print.manage', 'notice.manage', 'file.manage',
       'grade.view', 'grade.manage', 'gradebook.manage', 'quiz.manage', 'quiz.view', 'homework.manage', 'course.manage', 'survey.manage',
@@ -47,7 +47,7 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
     name: '事务',
     dataScope: 'CAMPUS',
     codes: [
-      'daily.write', 'student.all', 'order.all', 'order.pay', 'order.refund', 'product.manage',
+      'daily.write', 'student.all', 'student.import', 'order.all', 'order.pay', 'order.refund', 'product.manage',
       'print.manage', 'notice.manage', 'file.manage', 'wage.review', 'schedule.view', 'grade.view',
       'application.review', 'intake.view', 'intake.manage', 'residence.view', 'residence.manage',
     ],

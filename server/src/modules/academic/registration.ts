@@ -1,3 +1,5 @@
+import { joinClass, leaveClass } from '../../lib/membership'
+import { startOfZonedDay } from '../../lib/time'
 import { createHash, randomBytes } from 'node:crypto'
 import type { AcademicTerm } from '../../generated/prisma/client'
 import { RULES } from '../../dict'
@@ -53,7 +55,7 @@ export async function sectionFor(tx: Tx, me: Actor, id: number, dropping = false
   const campus = me.type === 'staff' ? scope(me) : dropping ? {} : { campusId: me.campusId }
   const s = await tx.academicSection.findFirst({ where: { id, term: { ...campus, deletedAt: null, campus: { deletedAt: null } },
     classGroup: { ...campus, deletedAt: null }, course: { deletedAt: null } },
-    include: { term: true, course: true, classGroup: { select: { campusId: true, name: true, status: true } } } })
+    include: { term: true, course: true, classGroup: { select: { campusId: true, name: true, status: true, campus: { select: { timezone: true } } } } } })
   if (!s || s.term.campusId !== s.classGroup.campusId || (s.course.campusId && s.course.campusId !== s.term.campusId)) throw forbidden()
   return s
 }
@@ -91,7 +93,7 @@ async function takeSeat(tx: Tx, s: Section, studentId: number) {
   const taken = await tx.academicSection.updateMany({ where: { id: s.id, capacity: s.capacity,
     ...(s.capacity != null && { seatsTaken: { lt: s.capacity } }) }, data: { seatsTaken: { increment: 1 } } })
   if (!taken.count) return false
-  await tx.classGroupStudent.create({ data: { classGroupId: s.classGroupId, studentId } })
+  await joinClass(tx, { classGroupId: s.classGroupId, studentIds: [studentId], source: 'REGISTRATION', at: startOfZonedDay(new Date(), s.classGroup.campus.timezone) })
   if (s.examLockedAt) {
     const { addLockedEligibility } = await import('../registrar/exams')
     await addLockedEligibility(tx, s.id, studentId, s.examLockedAt, s.examRate, s.term.campusId)
@@ -178,7 +180,7 @@ export async function drop(tx: Tx, me: Actor, sectionId: number, studentId: numb
   if (row.status !== 'CONFIRMED') return null
   const released = await tx.academicSection.updateMany({ where: { id: s.id, seatsTaken: { gt: 0 } }, data: { seatsTaken: { decrement: 1 } } })
   if (!released.count) throw conflict('选课记录已变化，请刷新后重试')
-  await tx.classGroupStudent.deleteMany({ where: { classGroupId: s.classGroupId, studentId } })
+  await leaveClass(tx, { classGroupId: s.classGroupId, studentIds: [studentId], source: 'REGISTRATION', at: startOfZonedDay(new Date(), s.classGroup.campus.timezone) })
   if (stage === 'CHANGE' || (stage === 'OPEN' && s.selectionMode === 'FCFS')) return promote(tx, me, { ...s, seatsTaken: s.seatsTaken - 1 })
   return null
 }

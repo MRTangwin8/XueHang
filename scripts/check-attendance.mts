@@ -47,7 +47,7 @@ const app = await buildApp({ jobs: false })
 app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
-  const res = await app.inject({ method, url: '/api/service/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
+  const res = await app.inject({ method, url: path.startsWith('/') ? path : '/api/service/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
   assert.equal(res.statusCode, expected, `${method} ${path}: ${res.statusCode} ${res.body.slice(0, 350)}`)
   checks++
   return res.json()
@@ -60,7 +60,7 @@ try {
   const { id: campusId } = await db.campus.create({ data: { code: 'E', name: 'East', timezone: 'Asia/Tokyo' } })
   async function staff(name: string, admin: boolean) {
     const role = await db.role.create({ data: { name, dataScope: admin ? 'ALL' : 'SELF', permissions: {
-      create: (admin ? ['attendance.manage','schedule.edit','document.manage','interview.manage','print.manage'] : ['attendance.manage','document.review']).map(code => ({ code })),
+      create: (admin ? ['attendance.manage','schedule.edit','student.edit','student.all','document.manage','interview.manage','print.manage'] : ['attendance.manage','document.review']).map(code => ({ code })),
     } } })
     const u = await db.user.create({ data: { campusId, name, identity: admin ? 'STAFF' : 'TEACHER', staffNo: name, passwordHash: randomUUID(), roles: { create: { roleId: role.id } } } })
     return { id: u.id, token: signToken(app, 'staff', u.id, u.passwordHash) }
@@ -73,6 +73,7 @@ try {
   const lesson = { title: 'Class', kind: 'CLASS', campusId, teacherId: teacher.id, classGroupId, startAt: new Date(Date.now()-7200000), endAt: new Date(Date.now()-3600000) }
   const { id: sessionId } = await db.session.create({ data: lesson })
   await db.classGroupStudent.createMany({ data: [{ classGroupId, studentId: a.id, joinedAt: lesson.startAt }, { classGroupId, studentId: b.id, joinedAt: new Date() }] })
+  await db.classMembership.createMany({ data: [{ classGroupId, studentId: a.id, startAt: lesson.startAt }, { classGroupId, studentId: b.id, startAt: new Date() }] })
   const list = 'attendance/sessions', path = `${list}/${sessionId}`
   assert.equal((await request(admin,'GET',list)).items[0].expected,1)
   assert.deepEqual((await request(admin,'GET',path)).students.map(s=>s.id),[a.id])
@@ -85,6 +86,46 @@ try {
   assert.equal((await request(admin,'GET',list)).items[0].expected,2)
   const pending = `${list}?progress=pending&pageSize=1`
   assert.equal((await request(admin,'GET',pending)).total,0)
+  // 上课校区仍是 15 日，学生校区已经是 16 日。当天已有点名可更正，空白课不能补点。
+  const west = await db.campus.create({ data: { code: 'W', name: 'West', timezone: 'America/New_York' } })
+  const after = await db.session.create({ data: { ...lesson, campusId: west.id } })
+  const vip = await db.vipPackage.create({ data: { name: 'VIP', studentId: a.id, totalHours: 5 } })
+  const individual = await db.session.create({ data: { ...lesson, classGroupId: null, kind: 'VIP', vipPackageId: vip.id } })
+  const { newSecret, codeAt, stepOf } = await import('../server/src/modules/learning/checkin.ts')
+  const { attendance } = await import('../server/src/modules/learning/residence.ts')
+  const secret = newSecret(), check = '/api/learning/portal/checkin'
+  await db.sessionCheckin.create({ data: { sessionId: after.id, secret, expiresAt: new Date(Date.now()+60000) } })
+  Object.assign(RULES, { academicEnabled: false, studentCheckIn: true, residenceEnabled: true, residenceIncludeVip: true })
+  const missing = async () => (await request(admin,'GET','dashboard')).todos.find(t=>t.key==='rollcall')?.count ?? 0
+  const review = async () => (await request(admin,'GET','/api/rollcall/review')).map(g=>g.missing)
+  const monthly = async () => (await attendance([{ id: a.id, enrolledAt: null }], 'Asia/Tokyo', '2026-12', 1, new Date())).get(a.id)![0].missing
+  assert.equal(await missing(),2)
+  assert.equal(await monthly(),2)
+  const statusPath = `/api/students/${a.id}/status`
+  await request(admin,'POST',statusPath,{status:'LEFT',leftAt:'2026-12-16T19:00:00+09:00'})
+  assert.equal(await missing(),0)
+  assert.ok((await review()).every(n=>n===0))
+  assert.equal(await monthly(),0)
+  assert.equal((await request(admin,'GET',pending)).total,0)
+  for (const id of [after.id, individual.id]) {
+    assert.equal((await request(admin,'GET',`${list}/${id}`)).students.length,0)
+    await request(admin,'PUT',`${list}/${id}`,{beforeJoin:true,records:[{studentId:a.id,status:'ABSENT'}]},400)
+  }
+  assert.equal((await request(admin,'GET',`attendance/stats?studentId=${a.id}`)).students[0].total,2)
+  assert.equal((await request(admin,'GET',path)).students.length,2)
+  await request(admin,'PUT',path,{records:[{studentId:a.id,status:'LATE'}]})
+  assert.equal((await request(admin,'GET',path)).students[0].status,'LATE')
+  await request(admin,'PUT',path,{records:[{studentId:a.id,status:'PRESENT'}]})
+  assert.equal((await request(admin,'GET',`/api/learning/checkin/sessions/${after.id}`)).total,0)
+  assert.ok(!(await request(portal,'GET',check)).sessions.some(s=>s.id===after.id))
+  await request(portal,'POST',check,{sessionId:after.id,code:codeAt(secret,stepOf(Date.now()))},400)
+  await request(admin,'POST',statusPath,{status:'ENROLLED'})
+  assert.equal(await missing(),2)
+  assert.equal(await monthly(),2)
+  assert.ok((await request(portal,'GET',check)).sessions.some(s=>s.id===after.id))
+  await db.sessionCheckin.delete({where:{sessionId:after.id}})
+  await db.session.deleteMany({where:{id:{in:[after.id,individual.id]}}})
+  Object.assign(RULES, { residenceEnabled: false, residenceIncludeVip: false })
   const earlier = await db.session.create({data:{...lesson,startAt:new Date(+lesson.startAt-60000)}})
   const future = await db.session.create({data:{...lesson,startAt:new Date(Date.now()+3600000),endAt:new Date(Date.now()+7200000)}})
   const todo = await request(teacher.token,'GET',pending)
@@ -111,12 +152,13 @@ try {
   assert.deepEqual(result.conflicts,[b.id]); assert.equal(result.saved,1)
   const sheet = await request(admin,'GET',path)
   assert.deepEqual(sheet.students.map(s=>[s.status,s.note]),[['LATE',null],['LEAVE','approved']])
-  assert.equal(sheet.changes,2)
+  assert.equal(sheet.changes,4)
   const noteConflict = await request(admin,'PUT',path,{records:[{...old,status:'LEAVE',originalStatus:'LEAVE',note:'different'}]})
   assert.deepEqual(noteConflict.conflicts,[b.id])
   const retry = await request(admin,'PUT',path,{records:[{...old,status:'LEAVE',originalStatus:'LEAVE',originalNote:'approved',note:'verified'}]})
   assert.equal(retry.saved,1); assert.deepEqual(retry.conflicts,[])
   await db.classGroupStudent.deleteMany({where:{studentId:b.id}})
+  await db.classMembership.deleteMany({where:{studentId:b.id}})
   assert.equal((await request(admin,'GET',`attendance/stats?studentId=${b.id}`)).students[0].leave,1)
   Object.assign(RULES,{alertEnabled:true,alertLowRateMin:5,alertLowRate:80})
   for (const status of ['PRESENT','PRESENT','PRESENT','LEAVE']) {

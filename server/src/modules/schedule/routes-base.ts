@@ -1,3 +1,5 @@
+import { addMembers, departure, effective, protectIncoming, removeMember } from './roster'
+import { joinClass } from '../../lib/membership'
 /** 教室 / 班课 */
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
@@ -98,7 +100,9 @@ export default async function (app: FastifyInstance) {
 
   app.get('/classes', { preHandler: classView }, async (req) => {
     const q = parse(pageQuery.extend({ campusId: zId.optional(), status: z.string().optional(), q: z.string().trim().optional(), teacherId: zId.optional() }), req.query)
-    const where: Prisma.ClassGroupWhereInput = { deletedAt: null }
+    const me = staff(req)
+    const where: Prisma.ClassGroupWhereInput = { deletedAt: null, AND: [scopeWhere(me),
+      hasPerm(me, 'class.manage') || hasPerm(me, 'schedule.edit') ? {} : { teacherId: me.id }] }
     if (q.campusId) where.campusId = q.campusId
     if (q.status) where.status = q.status
     if (q.teacherId) where.teacherId = q.teacherId
@@ -145,12 +149,8 @@ export default async function (app: FastifyInstance) {
     // 访问控制：管理者限本校区（数据范围 ALL 除外）；普通教师只能看自己任课的班课；学生电话只给管理者
     const me = staff(req)
     const manager = hasPerm(me, 'class.manage') || hasPerm(me, 'schedule.edit')
-    if (manager) {
-      assertCampus(me, c.campusId)
-    } else if (c.teacherId !== me.id) {
-      const teaches = await prisma.session.count({ where: { classGroupId: id, teacherId: me.id, status: { not: 'CANCELLED' } } })
-      if (!teaches) throw forbidden('只能查看自己任课的班课')
-    }
+    assertCampus(me, c.campusId)
+    if (!manager && c.teacherId !== me.id) throw forbidden('只能查看自己任课的班课')
     if (!manager) c.students.forEach((s) => (s.student.phone = null))
     const [defaultRoom, sessionStats, next] = await Promise.all([
       c.defaultRoomId ? prisma.room.findUnique({ where: { id: c.defaultRoomId }, select: { id: true, name: true } }) : null,
@@ -193,8 +193,13 @@ export default async function (app: FastifyInstance) {
       const count = await prisma.student.count({ where: { ...scopeWhere(staff(req)), id: { in: studentIds }, deletedAt: null } })
       if (count !== new Set(studentIds).size) throw badRequest('学员不存在')
     }
-    const c = await prisma.classGroup.create({
-      data: { ...b, students: studentIds?.length ? { create: [...new Set(studentIds)].map((studentId) => ({ studentId })) } : undefined },
+    const c = await withLock('schedule', async tx => {
+      const row = await tx.classGroup.create({ data: b })
+      if (studentIds?.length) {
+        const campus = await tx.campus.findUniqueOrThrow({ where: { id: row.campusId } })
+        await joinClass(tx, { classGroupId: row.id, studentIds, at: effective(campus.timezone), source: 'MANUAL', by: staff(req).id })
+      }
+      return row
     })
     await audit(req, 'create', 'ClassGroup', c.id, { name: c.name })
     return c
@@ -207,7 +212,10 @@ export default async function (app: FastifyInstance) {
     await assertNotTermSection(id, 'class')
     if (b.campusId !== undefined) assertCampus(staff(req), b.campusId)
     await validateClassRefs({ ...b, campusId: b.campusId ?? cur.campusId })
-    const c = await withLock('schedule', tx => tx.classGroup.update({ where: { id }, data: b }))
+    const c = await withLock('schedule', async tx => {
+      if (b.campusId !== undefined) await protectIncoming(tx, staff(req), id, b.campusId)
+      return tx.classGroup.update({ where: { id }, data: b })
+    })
     await audit(req, 'update', 'ClassGroup', id, b)
     return c
   })
@@ -217,6 +225,7 @@ export default async function (app: FastifyInstance) {
     const cur = await ownClass(req, id)
     await assertNotTermSection(id, 'class')
     await withLock('schedule', async (tx) => {
+      await protectIncoming(tx, staff(req), id)
       const future = await tx.session.count({ where: { classGroupId: id, status: { not: 'CANCELLED' }, startAt: { gte: new Date() } } })
       if (future) throw badRequest(`该班还有 ${future} 节未上的课次，请先取消后再删除`)
       await tx.classGroup.update({ where: { id }, data: { deletedAt: new Date() } })
@@ -237,24 +246,19 @@ export default async function (app: FastifyInstance) {
 
   app.post('/classes/:id/students', { preHandler: perm('class.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const { studentIds } = parse(z.object({ studentIds: z.array(zId).min(1, '请选择学员') }), req.body)
+    const { studentIds, date } = parse(z.object({ date: z.iso.date().optional(), studentIds: z.array(zId).min(1, '请选择学员') }), req.body)
     await ownClass(req, id)
     await assertNotTermSection(id)
-    const exists = await prisma.classGroupStudent.findMany({ where: { classGroupId: id, studentId: { in: studentIds } }, select: { studentId: true } })
-    const have = new Set(exists.map((e) => e.studentId))
-    const add = [...new Set(studentIds)].filter((s) => !have.has(s))
-    const valid = await prisma.student.findMany({ where: { ...scopeWhere(staff(req)), id: { in: add }, deletedAt: null }, select: { id: true } })
-    if (valid.length) await prisma.classGroupStudent.createMany({ data: valid.map((s) => ({ classGroupId: id, studentId: s.id })) })
-    await audit(req, 'addStudents', 'ClassGroup', id, { studentIds: valid.map((v) => v.id) })
-    return { added: valid.length }
+    const added = await addMembers(staff(req), id, studentIds, date)
+    await audit(req, 'addStudents', 'ClassGroup', id, { studentIds: added, date })
+    return { added: added.length }
   })
 
   app.delete('/classes/:id/students/:studentId', { preHandler: perm('class.manage') }, async (req) => {
     const { id, studentId } = parse(z.object({ id: zId, studentId: zId }), req.params)
     await ownClass(req, id)
     await assertNotTermSection(id)
-    const r = await prisma.classGroupStudent.deleteMany({ where: { classGroupId: id, studentId } })
-    if (!r.count) throw notFound('该学员不在班级中')
+    await removeMember(staff(req), id, studentId, parse(departure, req.query))
     await audit(req, 'removeStudent', 'ClassGroup', id, { studentId })
     return { ok: true }
   })
@@ -262,7 +266,10 @@ export default async function (app: FastifyInstance) {
   app.post('/classes/:id/finish', { preHandler: perm('class.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     await ownClass(req, id)
-    const r = await withLock('schedule', tx => tx.classGroup.updateMany({ where: { id, deletedAt: null }, data: { status: 'FINISHED' } }))
+    const r = await withLock('schedule', async tx => {
+      await protectIncoming(tx, staff(req), id)
+      return tx.classGroup.updateMany({ where: { id, deletedAt: null }, data: { status: 'FINISHED' } })
+    })
     if (!r.count) throw notFound('班课不存在')
     await audit(req, 'finish', 'ClassGroup', id)
     return { ok: true }

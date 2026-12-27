@@ -14,6 +14,7 @@ datasource db {
 }
 
 model Campus {
+  attendanceMonths AttendanceMonth[]
   partTimeVacations PartTimeVacation[]
   applicants Applicant[]
   intakeTerms IntakeTerm[]

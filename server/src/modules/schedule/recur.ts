@@ -237,7 +237,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
   const excludeIds = plans.map((p) => p.t.id)
   const conflicts = await findConflicts(
     tx,
-    movedPlans.map((p) => ({ roomId: p.roomId, teacherId: p.teacherId, vipPackageId: p.t.vipPackageId, startAt: p.startAt, endAt: p.endAt, excludeIds })), me,
+    movedPlans.map((p) => ({ roomId: p.roomId, teacherId: p.teacherId, classGroupId: p.t.classGroupId, vipPackageId: p.t.vipPackageId, startAt: p.startAt, endAt: p.endAt, excludeIds })), me,
   )
   const bad = movedPlans.map((p, k) => ({ sessionId: p.t.id, date: localParts(p.startAt, tzCache.get(p.t.campusId) ?? 'Asia/Tokyo').date, conflicts: conflicts[k] })).filter((x) => x.conflicts.length)
   if (bad.length && !canForce(me, b.force)) {
@@ -400,7 +400,7 @@ export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, sa
     return { date, weekday, startAt, endAt }
   })
   const focus = ('focusDate' in b && b.focusDate) || date
-  const query = { roomId: r.roomId, teacherId: r.teacherId, vipPackageId: r.vipPackageId, excludeIds }
+  const query = { classGroupId: r.classGroupId, roomId: r.roomId, teacherId: r.teacherId, vipPackageId: r.vipPackageId, excludeIds }
   const clashes = await findConflicts(tx, [...slots.map(s => ({ ...query, ...s })),
     { ...query, startAt: zoned(focus, '00:00', r.tz), endAt: zoned(shift(focus, 1), '00:00', r.tz) }], me)
   const busy = clashes.pop()!.map(c => ({ startAt: c.startAt, endAt: c.endAt, title: c.title, hidden: c.hidden, reasons: c.reasons, mine: c.teacher?.id === me.id }))

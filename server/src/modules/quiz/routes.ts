@@ -11,6 +11,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import ExcelJS from 'exceljs'
 import { prisma, type Tx } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { parse, pageArgs, pageQuery, paged, zIdParam } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -516,6 +517,7 @@ export default async function (app: FastifyInstance) {
   })
 
   async function targetStudentIds(paperId: number): Promise<number[]> {
+    await ensureMembers()
     const p = await prisma.paper.findUniqueOrThrow({ where: { id: paperId }, include: { targets: true } })
     const ids = new Set<number>(p.targets.map((t) => t.studentId).filter((v): v is number => !!v))
     const classIds = p.targets.map((t) => t.classGroupId).filter((v): v is number => !!v)

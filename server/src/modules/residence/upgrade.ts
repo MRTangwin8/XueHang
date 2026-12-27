@@ -48,7 +48,7 @@ export async function migrateGuardianEvents(now = new Date()) {
     for (const r of await tx.residenceReminder.findMany({ where: { kind: 'RESIDENCE', threshold: 60 } })) {
       remember(r.studentId, 'expiry:' + dateOnly(r.expiresAt), r.createdAt)
     }
-    for (const c of await tx.residenceCase.findMany({ select: { studentId: true, month: true, createdAt: true } })) {
+    for (const c of await tx.residenceCase.findMany({ where: { heldAt: null }, select: { studentId: true, month: true, createdAt: true } })) {
       remember(c.studentId, 'low:' + c.month, c.createdAt)
     }
     const profiles = await tx.residenceInfo.findMany({ where: { expiresAt: { not: null } }, select: {

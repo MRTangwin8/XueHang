@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "View past rosters",
+      since: "From {date}",
+      moveReason: "Reason for transfer (optional)",
+      moveHint: "Classes start in {to} on {date}. Records through {last} stay with {from}.",
+      bulkMove: "Transfer selected",
+      bulkRemove: "Remove selected",
+      total: 'Total: {n}', today: 'Back to today', add: 'Add students', search: 'Search by name or student ID',
+      otherCampus: 'Class at another campus', force: 'Transfer despite the scheduling conflicts',
+      effective: 'Effective date', asOf: 'Roster on date', incoming: 'Joins on {date}', outgoing: 'Leaves on {date}', undo: 'Cancel scheduled change',
+      move: 'Transfer', target: 'Choose the new class', reason: 'Reason for transfer', left: 'Left class', history: 'Class history', leave: 'First day out of class',
+      impact: 'These {n} sessions have already started and may be affected. Correct confirmed months in monthly attendance.',
+    },
     loadFailed: "Couldn’t load the data. Refresh to try again.",
     afterClass: "Follow-up from the past 14 days",
     live: "In progress",
@@ -222,7 +235,7 @@ export default {
     next: "· Next {p0} {p1} {p2}",
     searchAndAddStudents: "Search and add students",
     add: "Add",
-    joined: "Joined",
+    joined: "Class start date",
     remove: "Remove",
     noStudents: "No students",
     pleaseEnterTheClassName: "Please enter the class name",

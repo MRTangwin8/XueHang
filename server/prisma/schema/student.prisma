@@ -3,6 +3,8 @@
 // ============================================================
 
 model Student {
+  memberships     ClassMembership[]
+  attendanceMonths AttendanceMonthRow[]
   billingDocuments BillingDocument[]
   partTimeJobs PartTimeJob[]
   partTimeAlerts PartTimeAlert[]

@@ -9,7 +9,8 @@ import { badRequest, conflict, forbidden } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { notifyStudent } from '../../lib/notify'
 import { digest, zVersion, stale } from '../../lib/version-guard'
-import { fmtZoned } from '../../lib/time'
+import { dayjs, fmtZoned } from '../../lib/time'
+import { activeAt } from '../../lib/membership'
 import { workbookBuffer } from '../../lib/excel'
 import { DICTS, RULES } from '../../dict'
 import { EDU, TOTAL_MODES, cleanScores, computeTotal, defaultEdu, eduVersions, examCodesInUse, parseScores, saveEdu, subjectSchema } from '../../lib/educonfig'
@@ -64,10 +65,12 @@ const scoreRows = z.array(scoreValues.extend({ studentId: zId, was: scoreValues.
 
 const studentLite = { select: { id: true, name: true, studentNo: true, deletedAt: true } } as const
 
-async function memberIds(classGroupId: number | null | undefined, extra: number[] = []) {
+async function memberIds(classGroupId: number | null | undefined, examDate: Date, extra: number[] = []) {
   const ids = new Set(extra)
   if (classGroupId) {
-    const links = await prisma.classGroupStudent.findMany({ where: { classGroupId, student: { deletedAt: null } }, select: { studentId: true } })
+    const { campus } = await prisma.classGroup.findUniqueOrThrow({ where: { id: classGroupId }, select: { campus: { select: { timezone: true } } } })
+    const at = dayjs.tz(fmtZoned(examDate, 'YYYY-MM-DD'), campus.timezone).endOf('day').toDate()
+    const links = await prisma.classMembership.findMany({ where: { classGroupId, student: { deletedAt: null }, ...activeAt(at) }, select: { studentId: true } })
     for (const l of links) ids.add(l.studentId)
   }
   return [...ids]
@@ -241,7 +244,7 @@ export default async function (app: FastifyInstance) {
     checkAverage(body.conf)
     // 校区、关联班课、追加的学员都必须在当前账号的数据范围内（班课名单随班课一起授权）
     await assertTargets(me, { campusId: body.campusId, classGroupId: body.classGroupId, studentIds: body.studentIds })
-    const ids = await memberIds(body.classGroupId, body.studentIds)
+    const ids = await memberIds(body.classGroupId, body.examDate, body.studentIds)
     const a = await prisma.assessment.create({
       data: {
         name: body.name,
@@ -357,10 +360,10 @@ export default async function (app: FastifyInstance) {
     const body = parse(z.object({ studentIds: z.array(zId).max(1000).default([]), fromClass: z.boolean().default(false) }), req.body)
     if (body.fromClass && a.classGroupId) await assertTargets(me, { campusId: a.campusId, classGroupId: a.classGroupId })
     await assertTargets(me, { studentIds: body.studentIds })
-    const ids = await memberIds(body.fromClass ? a.classGroupId : null, body.studentIds)
+    const ids = await memberIds(body.fromClass ? a.classGroupId : null, a.examDate, body.studentIds)
     const valid = await prisma.student.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } })
     const add = await prisma.$transaction(async tx => {
-      if (!(await tx.assessment.updateMany({ where: { id, deletedAt: null, campusId: a.campusId, classGroupId: a.classGroupId }, data: { updatedAt: new Date() } })).count) throw stale()
+      if (!(await tx.assessment.updateMany({ where: { id, deletedAt: null, campusId: a.campusId, classGroupId: a.classGroupId, examDate: a.examDate }, data: { updatedAt: new Date() } })).count) throw stale()
       const existing = new Set((await tx.assessmentScore.findMany({ where: { assessmentId: id }, select: { studentId: true } })).map(r => r.studentId))
       const add = valid.map(s => s.id).filter(sid => !existing.has(sid))
       if (add.length) await tx.assessmentScore.createMany({ data: add.map(studentId => ({ assessmentId: id, studentId })) })

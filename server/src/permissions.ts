@@ -47,6 +47,7 @@ export const PERMISSIONS: PermGroup[] = [
     group: '学员管理',
     items: [
       { code: 'student.enroll', name: '新学员报名' },
+      { code: 'student.import', name: '迁入在读学生' },
       { code: 'student.view', name: '我的在籍学员' },
       { code: 'student.all', name: '全部在籍学员' },
       { code: 'student.edit', name: '编辑学员档案' },

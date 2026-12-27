@@ -119,15 +119,20 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
   const basis: AnalysisBasis = opts.basis ?? 'first'
   const includeGuests = !!opts.includeGuests && opts.classGroupId == null
 
-  // 校验班课过滤是否属于这份测验的指派班课，并取出当前成员
+  // 先按交卷时的班级筛选，再选首次、末次或最高分。
+  const history = new Map<number, { startAt: Date; endAt: Date | null; source: string }[]>()
   let allowedStudentIds: number[] | null = null
   if (opts.classGroupId != null) {
     const [targetCount, members] = await Promise.all([
       prisma.paperTarget.count({ where: { paperId, classGroupId: opts.classGroupId } }),
-      prisma.classGroupStudent.findMany({ where: { classGroupId: opts.classGroupId }, select: { studentId: true } }),
+      prisma.classMembership.findMany({ where: { classGroupId: opts.classGroupId }, select: { studentId: true, startAt: true, endAt: true, source: true } }),
     ])
     if (!targetCount) throw badRequest('只能选择这份测验指派的班课')
-    allowedStudentIds = members.map((m) => m.studentId)
+    for (const m of members) {
+      if (!history.has(m.studentId)) history.set(m.studentId, [])
+      history.get(m.studentId)!.push(m)
+    }
+    allowedStudentIds = [...history.keys()]
     if (!allowedStudentIds.length) return emptyResult(basis)
   }
 
@@ -168,6 +173,8 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
       if (includeGuests) guestAttempts.push(a)
       continue
     }
+    const at = a.submittedAt ?? new Date()
+    if (allowedStudentIds && !history.get(a.studentId)?.some(p => (p.source === 'UPGRADE' || p.startAt <= at) && (!p.endAt || p.endAt > at))) continue
     const prev = byStudent.get(a.studentId)
     if (!prev) {
       byStudent.set(a.studentId, a)

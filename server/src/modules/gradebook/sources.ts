@@ -1,6 +1,7 @@
 import type { GradebookItem } from '../../generated/prisma/client'
 import { computeTotal, parseScores } from '../../lib/educonfig'
 import type { Tx } from '../../lib/prisma'
+import { periods } from '../../lib/membership'
 import { assessmentFullMark, readSubjects } from '../grades/service'
 import { latestByStudent } from '../homework/service'
 import { assessmentCell, attendanceCell, homeworkCell, quizCell, type Cell, type Settings } from './calc'
@@ -29,7 +30,7 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
   const filter = (type: string) => roster ? { id: { in: items.flatMap(i => i.source === type && i.sourceId ? [i.sourceId] : []) } } : {}
   const studentId = { in: roster?.ids ?? [] }
   const now = roster?.now ?? new Date()
-  const [papers, homework, exams, records] = await Promise.all([
+  const [papers, homework, exams, records, history] = await Promise.all([
     db.paper.findMany({
       where: { ...filter('QUIZ'), ...(!roster && { status: { in: ['PUBLISHED', 'CLOSED'] } }), targets: { some: { classGroupId: g.id } }, practiceMode: false, deletedAt: null },
       orderBy: { id: 'desc' }, select: {
@@ -56,7 +57,9 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
       where: { studentId, session: { classGroupId: g.id, kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { lte: now } } },
       select: { studentId: true, status: true, session: { select: { startAt: true } } },
     }) : [],
+    roster && items.some(i => i.source === 'QUIZ') ? periods(db, { classGroupIds: [g.id], studentIds: roster.ids }) : [],
   ])
+  const membership = groupByStudent(history)
   const sources = new Map<string, Source>()
   const add = (s: Source) => sources.set(key(s), s)
   const drafts = new Set<number>()
@@ -66,7 +69,12 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
     const attempts = groupByStudent(p.attempts)
     add({ source: 'QUIZ', sourceId: p.id, subjectKey: null, name: p.title, maxScore: null,
       transfers: p.assessmentIds?.split(',').map(Number).filter(Boolean) ?? [],
-      cell: (id, joined) => quizCell(attempts.get(id) ?? [], roster?.basis ?? 'best', joined, deadlines.get(id)?.closeAt ?? p.closeAt, p.status === 'CLOSED', now) })
+      cell: (id, joined) => {
+        const close = deadlines.get(id)?.closeAt ?? p.closeAt
+        const rows = membership.get(id)
+        const assigned = close && rows ? rows.some(r => r.startAt <= close && (!r.endAt || r.endAt > close)) : !close || joined <= close
+        return quizCell(attempts.get(id) ?? [], roster?.basis ?? 'best', assigned, close, p.status === 'CLOSED', now)
+      } })
   }
   for (const a of homework) {
     const latest = latestByStudent(a.submissions), targets = byStudent(a.targets)

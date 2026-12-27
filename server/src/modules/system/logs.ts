@@ -10,7 +10,8 @@ const P = perm('system.log')
 
 function logScope(me: StaffPrincipal): Prisma.OperationLogWhereInput {
   const limit = campusLimit(me)
-  return limit ? { user: { campusId: { in: limit } } } : {}
+  // 预约转班的双向关联仅供撤销使用，实际操作另有班级审计记录。
+  return { NOT: { entity: 'ClassTransfer' }, ...(limit && { user: { campusId: { in: limit } } }) }
 }
 
 export default async function logRoutes(app: FastifyInstance) {

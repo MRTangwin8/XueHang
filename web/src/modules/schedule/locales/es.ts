@@ -1,5 +1,18 @@
 export default {
   schedule: {
+    member: {
+      past: "Ver listas anteriores",
+      since: "Desde {date}",
+      moveReason: "Motivo del traslado (opcional)",
+      moveHint: "Las clases en {to} comienzan el {date}. Los registros hasta el {last} inclusive se conservan en {from}.",
+      bulkMove: "Trasladar selección",
+      bulkRemove: "Quitar selección",
+      total: 'Total: {n}', today: 'Volver a hoy', add: 'Añadir estudiantes', search: 'Buscar por nombre o matrícula',
+      otherCampus: 'Clase de otra sede', force: 'Trasladar pese a los conflictos de horario',
+      effective: 'Fecha de efecto', asOf: 'Lista a fecha de', incoming: 'Se incorpora el {date}', outgoing: 'Sale el {date}', undo: 'Cancelar cambio previsto',
+      move: 'Trasladar', target: 'Seleccionar la clase de destino', reason: 'Motivo del traslado', left: 'Ya no está en la clase', history: 'Historial de clases', leave: 'Primer día fuera de la clase',
+      impact: 'El cambio puede afectar a estas {n} sesiones ya iniciadas. Corrige los meses confirmados en la asistencia mensual.',
+    },
     loadFailed: "No se pudieron cargar los datos. Actualiza para intentarlo de nuevo.",
     afterClass: "Tareas pendientes de los últimos 14 días",
     live: "En curso",
@@ -222,7 +235,7 @@ export default {
     next: "· Próxima {p0} {p1} {p2}",
     searchAndAddStudents: "Buscar y añadir estudiantes",
     add: "Añadir",
-    joined: "Ingreso",
+    joined: "Fecha de incorporación",
     remove: "Quitar",
     noStudents: "No hay estudiantes",
     pleaseEnterTheClassName: "Introduzca el nombre de la clase",

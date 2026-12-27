@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { claimVersion, stale, zVersion } from '../../lib/version-guard'
 import { prisma, type Tx } from '../../lib/prisma'
+import { ensureMembers } from '../../lib/membership'
 import { parse, pageQuery, pageArgs, paged, zId, zIdParam, zOptStr } from '../../lib/http'
 import { forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -35,6 +36,7 @@ export function studentVisible(campusId: number): VisibleWhere {
 
 /** 当前学员在班的班课 ID 列表 */
 export async function studentClassIds(studentId: number): Promise<number[]> {
+  await ensureMembers()
   const links = await prisma.classGroupStudent.findMany({
     where: { studentId, classGroup: { deletedAt: null } },
     select: { classGroupId: true },
@@ -83,6 +85,7 @@ export async function upgradeClassNotices() {
 }
 
 export async function dispatchScheduledClassNotices(now = new Date(), onlyId?: number): Promise<number> {
+  await ensureMembers()
   let cursor = 0, sentCount = 0
   for (;;) {
     const scheduled = await prisma.notice.findMany({

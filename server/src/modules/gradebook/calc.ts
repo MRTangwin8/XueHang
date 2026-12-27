@@ -13,7 +13,7 @@ export function scored(score: number | null | undefined, max: number | null | un
   return score != null && Number.isFinite(score) && max && max > 0 ? { status: 'scored', score, max } : { status: 'ungraded' }
 }
 
-export function quizCell(attempts: Attempt[], basis: Settings['quizBasis'], joinedAt: Date, closeAt: Date | null, closed: boolean, now: Date): Cell {
+export function quizCell(attempts: Attempt[], basis: Settings['quizBasis'], assigned: boolean, closeAt: Date | null, closed: boolean, now: Date): Cell {
   const selected = attempts.reduce<Attempt | undefined>((a, b) => {
     if (!a) return b
     if (basis === 'best') {
@@ -25,7 +25,7 @@ export function quizCell(attempts: Attempt[], basis: Settings['quizBasis'], join
     return (basis === 'last' ? diff > 0 : diff < 0) ? a : b
   }, undefined)
   if (selected) return selected.needsGrading ? { status: 'ungraded' } : scored(selected.score, selected.maxScore)
-  if (closeAt && joinedAt > closeAt) return { status: 'notAssigned' }
+  if (!assigned) return { status: 'notAssigned' }
   return { status: closed || (closeAt && closeAt <= now) ? 'missing' : 'notDue' }
 }
 
