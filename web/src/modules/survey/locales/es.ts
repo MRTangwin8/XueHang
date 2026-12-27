@@ -40,12 +40,12 @@ export default {
     remind: "Enviar recordatorio",
     close: "Cerrar encuesta",
     confirm: {
-      publish: "Al publicar se bloquearán las preguntas y los ajustes y se avisará a los alumnos asignados. ¿Publicar?",
+      publish: "Al publicar se bloquearán las preguntas y los ajustes y se avisará a los estudiantes asignados. ¿Publicar?",
       close: "No se admitirán más respuestas. ¿Cerrar?",
-      sync: "¿Añadir nuevos alumnos sin borrar la lista ni las respuestas anteriores?",
+      sync: "¿Añadir nuevos estudiantes sin borrar la lista ni las respuestas anteriores?",
       remind: "¿Avisar solo a quienes no hayan respondido? Una vez cada 24 horas."
     },
-    notified: "Alumnos avisados: {n}",
+    notified: "Estudiantes avisados: {n}",
     report: "Resultados",
     responses: "Respuestas: {n}",
     hidden: "No hay suficientes respuestas para mostrar el resultado.",
@@ -53,6 +53,7 @@ export default {
     pending: "Pendiente",
     mineHint: "Solo aparecen evaluaciones cerradas y compartidas con suficientes respuestas por clase.",
     portal: {
+      renewed: "La pregunta de verificación caducó y se ha sustituido. Tus respuestas se conservan. Responde a la nueva pregunta y vuelve a enviar el formulario.",
       homeTitle: "Encuestas pendientes",
       empty: "No hay encuestas pendientes",
       fill: "Responder",

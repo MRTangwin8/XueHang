@@ -90,7 +90,9 @@ try {
   await call(office, settings, leave, 403, 'PUT')
   assert.deepEqual(await call(a.token, 'portal/types'), [])
   const config = { ...leave, campusId: campus, active: true, needFile: true }
-  await call(admin, settings, config, 200, 'PUT')
+  const enabled = await call(admin, settings, config, 200, 'PUT')
+  await call(admin, settings, { ...leave, name: 'Stale' }, 409, 'PUT')
+  assert.equal((await call(a.token, 'portal/types'))[0].updatedAt, enabled.updatedAt)
   assert.deepEqual(await call(w.token, 'portal/types'), [])
   const body = { typeId: leave.id, data: { start: '2027-01-01', end: '2027-02-01', reason: 'Family', extra: 'ignore' } }
   const submit = 'portal/requests'
@@ -106,7 +108,7 @@ try {
   await call(a.token, submit, draft, 400)
   const path = `requests/${id}`
   const portal = 'portal/' + path
-  await call(admin, settings, { ...config, name: 'Edited', fields: [], flow: 'ONE' }, 200, 'PUT')
+  await call(admin, settings, { ...config, updatedAt: enabled.updatedAt, name: 'Edited', fields: [], flow: 'ONE' }, 200, 'PUT')
   const detail = await call(a.token, portal)
   assert.equal(detail.step, 1)
   assert.equal(detail.name, leave.name)
@@ -195,6 +197,70 @@ try {
   await call(office, onePath + '/review', { ...second, action: 'RETURN', note: 'More' })
   await call(a.token, 'portal/' + onePath + '/cancel', second)
   await call(a.token, 'portal/' + onePath + '/resubmit', { ...second, data: { agreed: true, destination: 'B' } }, 409)
+  const current = (await call(a.token, 'portal/types')).find((t: any) => t.id === custom.id)
+  await db.applicationType.update({ where: { id: custom.id }, data: { name: 'Changed', updatedAt: new Date(Date.parse(current.updatedAt) + 1000) } })
+  await call(a.token, submit, { typeId: custom.id, updatedAt: current.updatedAt }, 409)
+  const stuck = 'requests/' + (await call(a.token, submit, { typeId: custom.id })).id
+  const returned = 'requests/' + (await call(a.token, submit, { typeId: custom.id })).id
+  await call(teacher.token, returned + '/review', { ...first, action: 'RETURN', note: 'Supplement' })
+  await db.user.update({ where: { id: teacher.id }, data: { status: 'LOCKED' } })
+  await call(a.token, submit, { typeId: custom.id }, 400)
+  assert.equal((await call(office, stuck)).canReassign, true)
+  await call(office, stuck + '/reassign', first)
+  const assigned = await call(office, stuck)
+  assert.equal(assigned.canReview, true)
+  assert.equal(assigned.logs.at(-1).action, 'REASSIGN')
+  await call(office, stuck + '/review', { ...first, version: assigned.version })
+  await call(a.token, 'portal/' + returned + '/resubmit', first, 400)
+  await db.student.update({ where: { id: a.id }, data: { mainTeacherId: null } })
+  await call(a.token, 'portal/' + returned + '/resubmit', first)
+  const routed = await call(office, returned)
+  assert.deepEqual([routed.step, routed.version, routed.canReview], [2, 2, true])
+  assert.deepEqual(routed.logs.slice(-2).map((l: any) => l.action), ['RETURN', 'RESUBMIT'])
+  await call(office, returned + '/review', { ...second, version: 2 })
+  RULES.academicEnabled = true
+  RULES.graduatePortal = true
+  const { ensureCertificate } = await import('../server/src/modules/application/presets.ts')
+  await ensureCertificate()
+  const cert = (await call(admin, 'types')).items.find((t: any) => t.preset === 'CERTIFICATE')
+  const certPath = 'types/' + cert.id
+  await call(admin, certPath, { ...cert, fields: cert.fields.filter((f: any) => f.key !== 'lang') }, 400, 'PUT')
+  await call(admin, certPath, { ...cert, active: true }, 200, 'PUT')
+  const answers = { kind: 'ENROLLMENT', lang: 'ja', purpose: 'Test', copies: 1 }
+  await call(a.token, submit, { typeId: cert.id, data: { ...answers, lang: 'invalid' } }, 400)
+  const cid = (await call(a.token, submit, { typeId: cert.id, data: answers })).id
+  const cp = 'requests/' + cid
+  RULES.academicEnabled = false
+  assert.equal((await call(office, cp)).canReview, false)
+  await call(office, cp + '/review', second, 403)
+  RULES.academicEnabled = true
+  await db.application.update({ where: { id: cid }, data: { data: '{}', typeSnapshot: JSON.stringify({ ...cert, fields: [] }) } })
+  await call(office, cp + '/review', second, 400)
+  await db.application.update({ where: { id: cid }, data: { status: 'APPROVED' } })
+  assert.equal((await call(office, cp)).canReturn, true)
+  assert.equal((await call(office, cp)).awaitIssue, false)
+  const issuer = await user('Issuer', campus, ['application.review', 'academic.grade'])
+  const approved = (await call(issuer.token, 'requests?status=APPROVED')).items.find((r: any) => r.id === cid)
+  assert.equal(approved.canIssue, false)
+  assert.ok(!('data' in approved) && !('approverId' in approved))
+  await call(office, cp + '/review', { ...second, action: 'RETURN', note: 'Correct' })
+  await call(a.token, 'portal/' + cp + '/resubmit', { ...second, data: answers })
+  await call(office, cp + '/review', { ...second, version: 2 })
+  assert.equal((await call(issuer.token, cp)).canIssue, true)
+  assert.equal((await call(office, cp)).canIssue, false)
+  assert.equal((await call(office, cp)).awaitIssue, true)
+  RULES.academicEnabled = false
+  assert.equal((await call(office, cp)).awaitIssue, false)
+  RULES.academicEnabled = true
+  assert.equal((await call(issuer.token, 'requests?status=APPROVED')).items.find((r: any) => r.id === cid).canIssue, true)
+  await call(office, stuck + '/review', { ...second, version: assigned.version, action: 'RETURN', note: 'More' })
+  assert.equal((await call(a.token, 'portal/' + stuck)).canResubmit, true)
+  await db.student.update({ where: { id: a.id }, data: { status: 'GRADUATED' } })
+  const history = await call(a.token, 'portal/' + stuck)
+  assert.equal(history.canCancel, false)
+  assert.equal(history.canResubmit, false)
+  await db.student.update({ where: { id: a.id }, data: { status: 'ENROLLED' } })
+  RULES.academicEnabled = false
   const unused = await call(office, 'types', typeBody)
   await call(office, 'types/' + unused.id, undefined, 200, 'DELETE')
   await call(b.token, submit, { typeId: unused.id }, 404)

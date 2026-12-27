@@ -84,11 +84,15 @@ export function registerCatalog(app: FastifyInstance) {
   app.delete('/courses/:id', manage, async req => {
     const { id } = parse(zIdParam, req.params)
     await atomic(async tx => {
+      await tx.academicCourse.updateMany({ where: { id }, data: { updatedAt: new Date() } })
       await owned(tx, staff(req), id)
       if (await tx.academicSection.count({ where: { courseId: id } }) || await tx.courseGrade.count({ where: { courseId: id } }))
         throw badRequest('科目已有开讲或成绩记录，只能停用')
       const rows = await tx.academicCourse.findMany({ where: { deletedAt: null, prerequisiteIds: { not: null } }, select: { prerequisiteIds: true } })
       if (rows.some(c => prerequisites(c.prerequisiteIds).includes(id))) throw badRequest('该科目已被设为先修科目，只能停用')
+      const programs = await tx.program.findMany({ where: { deletedAt: null, promotionRules: { not: null } }, select: { promotionRules: true } })
+      if (programs.some(p => JSON.parse(p.promotionRules || '[]').some((r: { requiredCourseIds?: number[] }) => r.requiredCourseIds?.includes(id))))
+        throw badRequest('该科目已被设为必修科目，只能停用')
       await tx.academicCourse.update({ where: { id }, data: { deletedAt: new Date() } })
     })
     await audit(req, 'delete', 'AcademicCourse', id)

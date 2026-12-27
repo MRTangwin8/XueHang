@@ -1,4 +1,5 @@
 ﻿import type { FastifyInstance } from 'fastify'
+import { digest, stale } from '../../lib/version-guard'
 import { z } from 'zod'
 import type { PromotionReview } from '../../generated/prisma/client'
 import { badRequest, forbidden } from '../../lib/errors'
@@ -11,11 +12,13 @@ import { calculateGpa } from '../academic-grades/gpa'
 import { grading,review } from '../academic-grades/service'
 import { requirements,snapshot } from '../academic-grades/transcript'
 import { attendance } from './exams'
-import { cancel,confirm,date,day,draft,invalid,limits,person,record,stale,studentScope } from './status'
+import { cancel,confirm,date,day,draft,invalid,limits,person,record,studentScope } from './status'
 
 const create=z.object({type:z.enum(['PROMOTION','GRADUATION']),programId:zId,termId:zId,year:zId.max(6),graduateOn:date.nullish(),complete:z.boolean().default(false),repeatFailed:z.boolean().default(false)})
-const command=z.object({action:z.enum(['refresh','decide','lock','unlock','execute','undo']),acknowledged:z.boolean().default(false),
-  decisions:z.array(z.object({studentId:zId,decision:z.enum(['PASS','FAIL','HOLD']),note:z.string().max(1000).nullish()})).min(1).optional(),reason:z.string().trim().max(1000).optional()})
+const itemVersion=(i:{id:number;decision:string;note:string|null})=>digest([i.id,i.decision,i.note])
+const batchVersion=(items:Parameters<typeof itemVersion>[0][])=>digest(items.map(itemVersion).sort())
+const command=z.object({updatedAt:z.string().optional(),action:z.enum(['refresh','decide','lock','unlock','execute','undo']),acknowledged:z.boolean().default(false),
+  decisions:z.array(z.object({studentId:zId,updatedAt:z.string().optional(),decision:z.enum(['PASS','FAIL','HOLD']),note:z.string().max(1000).nullish()})).min(1).optional(),reason:z.string().trim().max(1000).optional()})
 async function refresh(tx:Tx,r:PromotionReview,me:StaffPrincipal) {
   const term=await termFor(tx,r.termId,me), tz=term.campus.timezone, until=day(term.endDate,tz)
   const program=await tx.program.findFirst({where:{id:r.programId,deletedAt:null,OR:[{campusId:null},{campusId:r.campusId}]}})
@@ -41,10 +44,17 @@ async function refresh(tx:Tx,r:PromotionReview,me:StaffPrincipal) {
   }
 }
 async function act(tx:Tx,id:number,me:StaffPrincipal,b:z.infer<typeof command>) {
+  await tx.promotionReview.updateMany({where:{id},data:{year:{increment:0}}})
   const r=await tx.promotionReview.findFirst({where:{id,...scope(me),term:{deletedAt:null,campus:{deletedAt:null}}},include:{items:true,term:{include:{campus:true}}}})
   if (!r) throw forbidden()
   const {action}=b, userId=me.id, now=new Date(), today=day(now,r.term.campus.timezone)
   if (r.status !== (action==='undo'?'EXECUTED':['execute','unlock'].includes(action)?'LOCKED':'DRAFT')) throw stale()
+  if (action!=='decide' && b.updatedAt) {
+    // 详情不含已删除或转出范围的学生；仍须能解锁、重新统计以清理失效明细。
+    const items=action==='refresh'||action==='unlock'
+      ? await tx.promotionReviewItem.findMany({where:{reviewId:id,student:studentScope(me)}}) : r.items
+    if (b.updatedAt!==batchVersion(items)) throw stale()
+  }
   const where={id,status:r.status}
   if (action==='refresh') await refresh(tx,r,me)
   if (action==='decide' || action==='lock') {
@@ -54,6 +64,8 @@ async function act(tx:Tx,id:number,me:StaffPrincipal,b:z.infer<typeof command>) 
   if (action==='decide' || (action==='lock' && b.decisions)) {
     if (!b.decisions) throw invalid()
     for (const d of b.decisions) {
+      const item=r.items.find(i=>i.studentId===d.studentId)
+      if (d.updatedAt && (!item || itemVersion(item)!==d.updatedAt)) throw stale()
       if (!(await tx.promotionReviewItem.updateMany({where:{reviewId:id,studentId:d.studentId,student:studentScope(me)},data:{decision:d.decision,note:d.note}})).count) throw forbidden()
     }
   }
@@ -103,10 +115,12 @@ export function reviews(app:FastifyInstance) {
     const me=staff(req),{id}=parse(zIdParam,req.params)
     const r=await prisma.promotionReview.findFirst({where:{id,...scope(me)},include:{items:{where:{student:studentScope(me)},include:{student:{select:{name:true,studentNo:true}}}}}})
     if (!r) throw forbidden()
-    return {...r,items:r.items.map(i=>({...i,snapshot:JSON.parse(i.snapshot),reasons:JSON.parse(i.reasons)}))}
+    return {...r,updatedAt:batchVersion(r.items),items:r.items.map(i=>({...i,updatedAt:itemVersion(i),snapshot:JSON.parse(i.snapshot),reasons:JSON.parse(i.reasons)}))}
   })
   app.post('/reviews',review,req=>transaction(async tx=>{
-    const b=parse(create,req.body),me=staff(req),term=await termFor(tx,b.termId,me)
+    const b=parse(create,req.body),me=staff(req)
+    await tx.academicTerm.updateMany({where:{id:b.termId},data:{campusId:{increment:0}}})
+    const term=await termFor(tx,b.termId,me)
     if (!await tx.program.count({where:{id:b.programId,deletedAt:null,OR:[{campusId:null},{campusId:term.campusId}]}})) throw forbidden()
     if (b.type==='GRADUATION' && !b.graduateOn) throw invalid()
     const row=await tx.promotionReview.create({data:{...b,campusId:term.campusId,createdById:me.id}})

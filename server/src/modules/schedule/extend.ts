@@ -11,6 +11,8 @@
  * 调用方：后台「业务规则 → 排课看板 → 班课按周自动续排」（定时任务），以及命令行
  *   node --import tsx scripts/extend-classes.ts --weeks 12
  */
+import { RULES } from '../../dict'
+import { withLock } from '../../lib/lock'
 import { holidays } from '../../lib/holidays'
 import { prisma } from '../../lib/prisma'
 import { DEFAULT_TZ, dayjs } from '../../lib/time'
@@ -41,7 +43,7 @@ interface Pattern {
   doneUntil: string
 }
 
-export async function extendWeeklyClasses(weeks: number, log: (msg: string) => void = () => undefined): Promise<ExtendResult> {
+export async function extendWeeklyClasses(weeks: number, log: (msg: string) => void = () => undefined, automatic = false): Promise<ExtendResult> {
   const result: ExtendResult = { classes: 0, created: 0, skippedConflicts: 0 }
   if (weeks <= 0) return result
   const off = await holidays()
@@ -63,8 +65,8 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
     // 最近四周的课次 → 每周固定的上课规律；间隔更长的重复课（最多 8 周）回看一个间隔
     const recent = await prisma.session.findMany({
       where: { ...regular, startAt: { gte: new Date(latest.startAt.getTime() - 55 * 86_400_000), lte: latest.startAt } },
-      orderBy: { startAt: 'asc' },
-      select: { startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true, seriesId: true, series: { select: { interval: true, skipHolidays: true, endDate: true } } },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, updatedAt: true, startAt: true, endAt: true, roomId: true, teacherId: true, hours: true, title: true, seriesId: true, series: { select: { interval: true, skipHolidays: true, endDate: true } } },
     })
     const patterns = new Map<string, Pattern>()
     for (const s of recent) {
@@ -106,7 +108,17 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
 
     let made = 0
     let lastEnd: Date | null = null
-    await prisma.$transaction(async (tx) => {
+    await withLock('schedule', async (tx) => {
+      if (automatic && RULES.classAutoExtendWeeks !== weeks) return
+      const current = await tx.classGroup.findFirst({ where: { id: g.id, deletedAt: null, status: 'ACTIVE', section: null,
+        campusId: g.campusId, campus: { deletedAt: null, timezone: g.campus.timezone } }, select: { endDate: true } })
+      if (!current) return
+      // 扫描后有人调课、换教室或取消时，留到下一轮按新规律续排。
+      const live = await tx.session.findMany({ where: { ...regular, startAt: { gte: recent[0]!.startAt } },
+        orderBy: [{ startAt: 'asc' }, { id: 'asc' }], select: { id: true, updatedAt: true } })
+      if (live.length !== recent.length || live.some((s, i) => s.id !== recent[i]!.id || +s.updatedAt !== +recent[i]!.updatedAt)) return
+      const rooms = new Set((await tx.room.findMany({ where: { campusId: g.campusId, active: true }, select: { id: true } })).map(r => r.id))
+      const activeSeries = new Set((await tx.sessionSeries.findMany({ where: { ended: false, sessions: { some: { classGroupId: g.id } } }, select: { id: true } })).map(r => r.id))
       // 已有课次（同一班课同一开始时刻）不重复排；教务取消掉的那一节也不补回来
       const existing = await tx.session.findMany({
         where: { classGroupId: g.id, startAt: { in: planned.map((x) => x.startAt) } },
@@ -119,6 +131,11 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
       const busy: { roomId: number | null; teacherId: number | null; start: number; end: number }[] = []
       const order = todo.map((x, i) => ({ x, c: conflicts[i] })).sort((a, b) => a.x.startAt.getTime() - b.x.startAt.getTime())
       for (const { x, c } of order) {
+        if (x.startAt <= new Date() || (x.pattern.seriesId && !activeSeries.has(x.pattern.seriesId))) continue
+        if (x.pattern.roomId ? !rooms.has(x.pattern.roomId) : RULES.sessionRoomRequired) {
+          log(`「${g.name}」跳过 ${localParts(x.startAt, tz).date}：教室不可用或未选择教室`)
+          continue
+        }
         const s = x.startAt.getTime(), e = x.endAt.getTime()
         const clash = busy.some((o) => o.start < e && s < o.end && ((x.pattern.roomId && o.roomId === x.pattern.roomId) || (x.pattern.teacherId && o.teacherId === x.pattern.teacherId)))
         if (c.length || clash) {
@@ -139,7 +156,10 @@ export async function extendWeeklyClasses(weeks: number, log: (msg: string) => v
         made++
         if (!lastEnd || x.endAt > lastEnd) lastEnd = x.endAt
       }
-      if (lastEnd && g.endDate && g.endDate < lastEnd) await tx.classGroup.update({ where: { id: g.id }, data: { endDate: lastEnd } })
+      if (lastEnd && current.endDate) {
+        const endDate = new Date(localParts(lastEnd, tz).date)
+        if (endDate > current.endDate) await tx.classGroup.update({ where: { id: g.id }, data: { endDate } })
+      }
     })
     if (made) {
       result.classes++

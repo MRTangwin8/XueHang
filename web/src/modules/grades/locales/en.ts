@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "Continue entry",
+    viewScores: "View scores",
+    examSettings: "Exam settings",
     menu: {
       grades: 'Grades',
       detail: 'Assessment details',
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: 'New assessment',
-      editTitle: 'Edit assessment',
+      editTitle: "Exam settings",
       template: 'Subject template',
       name: 'Name',
       kind: 'Type',
@@ -76,6 +79,7 @@ export default {
       hidden: 'Hidden',
     },
     detail: {
+      pasteDuplicate: "Row {n}: {name} is ambiguous or repeated. Use student IDs and enter each student once.",
       entry: 'Enter scores',
       scores: 'Score sheet',
       analysis: 'Analysis',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} unsaved',
       nothingToSave: 'Nothing to save',
       savedN: 'Saved scores for {p1} students',
+      saveFirst: 'Save unsaved scores before continuing?',
+      reload: 'Reload',
       leaveConfirm: 'You have unsaved scores. Leave anyway?',
       addedN: 'Added {p1} students',
       removeConfirm: 'Remove "{p1}" from this assessment? Their scores will be deleted.',

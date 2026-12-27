@@ -6,23 +6,28 @@
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
-import { notifyStudent } from '../../lib/notify'
+import { mailIfEnabled } from '../../lib/notify'
 import { RULES } from '../../dict'
 import { buildContentChecker, isEligibleSession, makeupCutoff } from './service'
 
-/** 原子占住某学员某节课的 notifiedAt：成功占住返回 true，已被通知过（或被并发进程占住）返回 false */
-async function claimNotified(sessionId: number, studentId: number, now: Date): Promise<boolean> {
+/** 进度和站内消息一起提交；并发首次创建时由唯一键去重。 */
+async function notify(sessionId: number, studentId: number, now: Date, title: string) {
+  const link = `/portal/makeup/${sessionId}`
   try {
-    await prisma.makeupProgress.create({ data: { sessionId, studentId, notifiedAt: now } })
-    return true
+    const sent = await prisma.$transaction(async tx => {
+      const r = await tx.makeupProgress.updateMany({ where: { sessionId, studentId, notifiedAt: null }, data: { notifiedAt: now } })
+      if (!r.count) {
+        if (await tx.makeupProgress.findUnique({ where: { sessionId_studentId: { sessionId, studentId } } })) return false
+        await tx.makeupProgress.create({ data: { sessionId, studentId, notifiedAt: now } })
+      }
+      await tx.notification.create({ data: { studentId, title, link } })
+      return true
+    })
+    if (sent) void prisma.student.findUnique({ where: { id: studentId }, select: { email: true } })
+      .then(s => mailIfEnabled(s?.email, title, { link })).catch(() => undefined)
+    return sent
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      const r = await prisma.makeupProgress.updateMany({
-        where: { sessionId, studentId, notifiedAt: null },
-        data: { notifiedAt: now },
-      })
-      return r.count > 0
-    }
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return false
     throw e
   }
 }
@@ -32,67 +37,67 @@ export async function scanMakeupNotifications(now = new Date()): Promise<number>
   if (!RULES.portalModules.includes('course')) return 0
   const cutoff = makeupCutoff(now)
 
-  const sessions = await prisma.session.findMany({
-    where: {
-      kind: 'CLASS',
-      status: { not: 'CANCELLED' },
-      endAt: { gte: cutoff },
-      // 课还没开始（例如提前登记的请假）不发补课通知
-      startAt: { lte: now },
-      attendances: {
-        some: {
-          status: { in: RULES.makeupStatuses },
-          student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
+  let after = 0, sent = 0
+  for (;;) {
+    const sessions = await prisma.session.findMany({
+      where: {
+        id: { gt: after }, kind: 'CLASS',
+        status: { not: 'CANCELLED' },
+        endAt: { gte: cutoff },
+        // 课还没开始（例如提前登记的请假）不发补课通知
+        startAt: { lte: now },
+        attendances: {
+          some: {
+            status: { in: RULES.makeupStatuses },
+            student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
+          },
         },
       },
-    },
-    orderBy: { endAt: 'desc' },
-    select: {
-      id: true,
-      kind: true,
-      status: true,
-      title: true,
-      classGroup: { select: { name: true, deletedAt: true, students: { select: { studentId: true } } } },
-      lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
-      makeupPack: { select: { note: true, links: true } },
-      attendances: {
-        where: {
-          status: { in: RULES.makeupStatuses },
-          student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        title: true,
+        classGroup: { select: { name: true, deletedAt: true, students: { select: { studentId: true } } } },
+        lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
+        makeupPack: { select: { note: true, links: true } },
+        attendances: {
+          where: {
+            status: { in: RULES.makeupStatuses },
+            student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }), portalEnabled: true },
+          },
+          select: { studentId: true },
         },
-        select: { studentId: true },
       },
-    },
-    take: 2000,
-  })
+      take: 300,
+    })
 
-  const valid = sessions.filter((s) => isEligibleSession(s))
-  if (!valid.length) return 0
+    if (!sessions.length) break
+    after = sessions.at(-1)!.id
+    const valid = sessions.filter((s) => isEligibleSession(s))
+    if (!valid.length) continue
 
-  const sessionIds = valid.map((s) => s.id)
-  const [hasContentFor, notifiedRows] = await Promise.all([
-    buildContentChecker(valid, now),
-    prisma.makeupProgress.findMany({
-      where: { sessionId: { in: sessionIds }, notifiedAt: { not: null } },
-      select: { sessionId: true, studentId: true },
-    }),
-  ])
-  const alreadyNotified = new Set(notifiedRows.map((r) => `${r.sessionId}:${r.studentId}`))
+    const sessionIds = valid.map((s) => s.id)
+    const [hasContentFor, notifiedRows] = await Promise.all([
+      buildContentChecker(valid, now),
+      prisma.makeupProgress.findMany({
+        where: { sessionId: { in: sessionIds }, notifiedAt: { not: null } },
+        select: { sessionId: true, studentId: true },
+      }),
+    ])
+    const alreadyNotified = new Set(notifiedRows.map((r) => `${r.sessionId}:${r.studentId}`))
 
-  let sent = 0
-  for (const s of valid) {
-    // 已退班的学员不再收到这个班的补课（与学生端详情的资格判断一致）
-    const members = new Set(s.classGroup?.students.map((m) => m.studentId) ?? [])
-    for (const att of s.attendances) {
-      const key = `${s.id}:${att.studentId}`
-      if (alreadyNotified.has(key) || !members.has(att.studentId)) continue
-      if (!hasContentFor(s.id, att.studentId)) continue
-      const claimed = await claimNotified(s.id, att.studentId, now)
-      if (!claimed) continue
-      alreadyNotified.add(key)
-      const label = s.classGroup?.name ? `${s.classGroup.name} · ${s.title}` : s.title
-      await notifyStudent(att.studentId, `缺席补课：${label}`, { link: `/portal/makeup/${s.id}` }).catch(() => undefined)
-      sent++
+    for (const s of valid) {
+      // 已退班的学员不再收到这个班的补课（与学生端详情的资格判断一致）
+      const members = new Set(s.classGroup?.students.map((m) => m.studentId) ?? [])
+      for (const att of s.attendances) {
+        const key = `${s.id}:${att.studentId}`
+        if (alreadyNotified.has(key) || !members.has(att.studentId)) continue
+        if (!hasContentFor(s.id, att.studentId)) continue
+        const label = s.classGroup?.name ? `${s.classGroup.name} · ${s.title}` : s.title
+        if (await notify(s.id, att.studentId, now, `缺席补课：${label}`)) sent++
+      }
     }
   }
   return sent

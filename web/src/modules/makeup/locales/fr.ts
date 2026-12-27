@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "Échec du chargement. Actualisez pour réessayer.",
+    go: "Rattraper le cours",
+    backTodo: "Retour aux cours à rattraper",
     menu: {
       portal: "Rattrapage",
       portalDetail: "Détails du rattrapage"

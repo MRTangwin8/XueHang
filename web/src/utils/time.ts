@@ -10,10 +10,21 @@ dayjs.extend(isoWeek)
 dayjs.locale('zh-cn')
 
 /**
- * 业务时区：所有时间按校区时区（默认东京）显示，与浏览器所在时区无关。
+ * 字典加载前沿用旧站点的东京时区。明确指定校区时区的页面仍以校区为准。
  * 后端返回 ISO UTC 字符串；向后端提交日期+时刻时用 toApi()。
  */
-export const TZ = 'Asia/Tokyo'
+const legacyTimezone = 'Asia/Tokyo'
+export let TZ = legacyTimezone
+
+export function setBusinessTimezone(timezone = legacyTimezone) {
+  TZ = timezone
+}
+
+export function timezoneOptions() {
+  const zones = Intl.supportedValuesOf?.('timeZone') ?? []
+  return [...new Set([legacyTimezone, 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Singapore', 'Europe/London',
+    'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'UTC', ...zones])]
+}
 
 export { dayjs }
 
@@ -22,6 +33,8 @@ export const tz = (d?: string | Date | number | null) => (d == null ? dayjs().tz
 
 export const fmtDate = (d?: string | Date | null) => (d ? tz(d).format('YYYY-MM-DD') : '')
 export const fmtDateTime = (d?: string | Date | null) => (d ? tz(d).format('YYYY-MM-DD HH:mm') : '')
+/** 只有日期的字段：有的存成 UTC 零点，有的存成业务时区零点，两种都取回当天 */
+export const fmtDay = (d?: string | null) => (d ? (d.endsWith('T00:00:00.000Z') ? d.slice(0, 10) : fmtDate(d)) : '')
 export const fmtTime = (d?: string | Date | null) => (d ? tz(d).format('HH:mm') : '')
 export const fmtMonthDay = (d?: string | Date | null) => (d ? tz(d).format('MM/DD ddd') : '')
 

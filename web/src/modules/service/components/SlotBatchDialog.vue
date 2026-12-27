@@ -16,6 +16,7 @@ const { t: tr } = useI18n()
 const props = defineProps<{ modelValue: boolean; kind: InterviewKind }>()
 const emit = defineEmits<{ 'update:modelValue': [v: boolean]; created: [] }>()
 const auth = useAuth()
+const allCampuses = computed(() => auth.me?.dataScope === 'ALL' || auth.can('*'))
 const dict = useDict()
 const dlgWidth = useDialogWidth('760px')
 const formRef = ref<FormInstance>()
@@ -47,7 +48,7 @@ watch(
   },
 )
 watch(
-  () => [form.hostId, form.dateMode, form.dates, form.range, form.weekdays, form.times],
+  () => [form.hostId, form.campusId, form.dateMode, form.dates, form.range, form.weekdays, form.times],
   () => (preview.value = null),
   { deep: true },
 )
@@ -91,7 +92,7 @@ function body(previewOnly: boolean) {
 function check() {
   if (!form.hostId) return tr('service.text.selectAHost')
   if (!form.title.trim()) return tr('service.text.enterATitle')
-  if (form.dateMode === 'pick' && !form.dates.length) return tr('service.text.selectADate')
+  if (form.dateMode === 'pick' && !form.dates?.length) return tr('service.text.selectADate')
   if (form.dateMode === 'range' && (!form.range || !form.weekdays.length)) return tr('service.text.selectADateRangeAndWeekdays')
   if (!form.times.length) return tr('service.text.addAtLeastOneTimeSlot')
   for (const t of form.times) if (!t.start || !t.end || t.end <= t.start) return tr('service.text.invalidTimeSlot', { v0: t.start || '?', v1: t.end || '?' })
@@ -144,7 +145,7 @@ const wd = (d: string) => dayjs(d).format('ddd')
         <UserSelect v-model="form.hostId" :placeholder="tr('service.text.selectATeacherStaffMember')" />
       </el-form-item>
       <el-form-item :label="tr('common.campus')">
-        <CampusSelect v-model="form.campusId" :placeholder="tr('service.text.availableToAllCampuses')" />
+        <CampusSelect v-model="form.campusId" :clearable="allCampuses" :placeholder="allCampuses ? tr('service.text.availableToAllCampuses') : tr('common.campus')" />
       </el-form-item>
       <el-form-item :label="tr('service.text.format')">
         <el-radio-group v-model="form.online">

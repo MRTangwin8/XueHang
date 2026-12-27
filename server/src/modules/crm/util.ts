@@ -11,7 +11,7 @@ export const zFlag = z.preprocess((v) => v === true || v === '1' || v === 'true'
 export const zOptDay = z.preprocess((v) => (v === '' || v == null ? undefined : v), zDay.optional())
 export const zOptId = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().positive().optional())
 
-/** 校区时区今天 YYYY-MM-DD */
+/** 业务时区今天 YYYY-MM-DD */
 export const todayStr = () => dayjs().tz(DEFAULT_TZ).format('YYYY-MM-DD')
 
 export const followDue = (): Prisma.CustomerWhereInput => ({
@@ -19,12 +19,15 @@ export const followDue = (): Prisma.CustomerWhereInput => ({
   status: { in: ['NEW', 'FOLLOWING'] },
 })
 
-/** 日期区间 [from 00:00, to+1 00:00)（校区时区），返回 Prisma DateTime 过滤 */
+// 夏令时切换日可能不是 24 小时，先算下一个日历日，再取业务时区的零点。
+const nextMidnight = (date: string) => zonedDateTime(dayjs.utc(date).add(1, 'day').format('YYYY-MM-DD'), '00:00')
+
+/** 日期区间 [from 00:00, to+1 00:00)（业务时区），返回 Prisma DateTime 过滤 */
 export function dayRange(from?: string, to?: string): Prisma.DateTimeFilter | undefined {
   if (!from && !to) return undefined
   const r: Prisma.DateTimeFilter = {}
   if (from) r.gte = zonedDateTime(from, '00:00')
-  if (to) r.lt = dayjs(zonedDateTime(to, '00:00')).add(1, 'day').toDate()
+  if (to) r.lt = nextMidnight(to)
   return r
 }
 
@@ -34,7 +37,7 @@ export function statRange(from?: string, to?: string) {
   const f = from || dayjs().tz(DEFAULT_TZ).startOf('month').format('YYYY-MM-DD')
   const e = to || t
   const gte = zonedDateTime(f, '00:00')
-  const lt = dayjs(zonedDateTime(e, '00:00')).add(1, 'day').toDate()
+  const lt = nextMidnight(e)
   return { from: f, to: e, gte, lt }
 }
 
@@ -46,7 +49,7 @@ export function campusLimit(me: StaffPrincipal): number[] | null {
   return sharedCampusLimit(me)
 }
 
-type CustomerLite = { id: number; ownerId: number | null; campusId: number; deletedAt: Date | null }
+type CustomerLite = { id: number; ownerId: number | null; campusId: number; deletedAt: Date | null; studentId?: number | null; status?: string }
 
 /** 是否可查看客户：本人名下 / 公海且有 crm.pool / 有 crm.customer.all（受校区范围约束） */
 export function canViewCustomer(me: StaffPrincipal, c: CustomerLite) {
@@ -56,7 +59,7 @@ export function canViewCustomer(me: StaffPrincipal, c: CustomerLite) {
     return lim == null || lim.includes(c.campusId)
   }
   // 公海客户同样受校区范围约束
-  if (c.ownerId == null && can(me, 'crm.pool')) {
+  if (c.ownerId == null && !c.studentId && c.status !== 'SIGNED' && can(me, 'crm.pool')) {
     const lim = campusLimit(me)
     return lim == null || lim.includes(c.campusId)
   }

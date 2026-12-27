@@ -41,7 +41,9 @@ const form = reactive({
 const secondaryOptions = computed(() => LOCALES.filter((l) => l.code !== form.primaryLang))
 const langLabel = (codes: LocaleCode[]) => codes.map((c) => LOCALES.find((l) => l.code === c)?.name ?? c).join(' / ')
 
+let revision = 0
 async function load() {
+  const v = ++revision
   loading.value = true
   try {
     const r = await reportApi.list({
@@ -51,10 +53,15 @@ async function load() {
       page: q.page,
       pageSize: q.pageSize,
     })
+    if (v !== revision) return
+    if (!r.items.length && q.page > 1) {
+      q.page = Math.max(1, Math.ceil(r.total / q.pageSize))
+      return sync()
+    }
     items.value = r.items
     total.value = r.total
   } finally {
-    loading.value = false
+    if (v === revision) loading.value = false
   }
 }
 
@@ -97,21 +104,21 @@ async function createReport() {
 
 async function publish(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.publishConfirm'), t('common.confirmTitle'), { type: 'info' })
-  await reportApi.publish(row.id)
+  await reportApi.publish(row.id, row.updatedAt)
   ElMessage.success(t('report.published'))
   load()
 }
 
 async function unpublish(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.unpublishConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  await reportApi.unpublish(row.id)
+  await reportApi.unpublish(row.id, row.updatedAt)
   ElMessage.success(t('report.unpublished'))
   load()
 }
 
 async function remove(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.deleteConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  await reportApi.remove(row.id)
+  await reportApi.remove(row.id, row.updatedAt)
   ElMessage.success(t('common.deleted'))
   load()
 }
@@ -147,10 +154,10 @@ onMounted(load)
           </template>
         </el-table-column>
         <el-table-column :label="t('report.reportTitle')" min-width="180">
-          <template #default="{ row }: any">{{ row.title || `${fmtDate(row.fromDate)} – ${fmtDate(row.toDate)}` }}</template>
+          <template #default="{ row }: any">{{ row.title || `${row.from ?? fmtDate(row.fromDate)} – ${row.to ?? fmtDate(row.toDate)}` }}</template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="t('report.period')" width="190">
-          <template #default="{ row }: any">{{ fmtDate(row.fromDate) }} – {{ fmtDate(row.toDate) }}</template>
+          <template #default="{ row }: any">{{ row.from ?? fmtDate(row.fromDate) }} – {{ row.to ?? fmtDate(row.toDate) }}</template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="t('report.langs')" width="150">
           <template #default="{ row }: any">{{ langLabel(row.langs) }}</template>

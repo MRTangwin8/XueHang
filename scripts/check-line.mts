@@ -104,7 +104,7 @@ try {
   const sj = signToken(app, 'student', student.id, null)
   await hook([], 404)
   await api(sj, 'GET', 'settings', undefined, 403)
-  await api(jwt, 'PUT', 'settings', { enabled: true, secret, token }, 400)
+  assert.match((await api(jwt, 'PUT', 'settings', { enabled: true, secret, token }, 400)).message, /邮件（SMTP）设置/)
   await saveSmtp({ ...await getSmtp(), siteUrl: 'https://school.invalid/' })
   await api(jwt, 'PUT', 'settings', { enabled: true }, 400)
   const cfg = await api(jwt, 'PUT', 'settings', { enabled: true, secret, token })
@@ -157,7 +157,7 @@ try {
   await hook([msg('guide', 'hello'), msg('guide', 'hello')])
   assert.equal(replies.length - before, 6)
   const links = {
-    schedule: ['portal/vip', 'portal/timetable', 'portal/academic/timetable?termId=1', 'teacher/schedule', 'schedule/timetable'],
+    schedule: ['portal/vip', 'portal/timetable', 'portal/academic/timetable?termId=1', 'portal/academic/timetable?termId=1&noticeId=12', 'teacher/schedule', 'schedule/timetable'],
     notice: ['portal/notices?id=2', 'portal/notices/1'], study: ['portal/course/2?unit=1', 'portal/homework/1', 'portal/quiz/attempt/2',
       'portal/makeup/1', 'portal/survey', 'portal/reports/3', 'portal/academic/grades', 'portal/academic/registration', 'portal/grades'],
     service: ['service/interviews', 'service/exams', 'service/documents?mine=1', 'service/applications?id=3', 'portal/interviews', 'portal/applications', 'portal/documents', 'portal/prints'],
@@ -168,6 +168,7 @@ try {
     const n = { link: '/' + path, title: '姓名', content: '敏感正文' }
     assert.equal(category(n), kind, path)
     const out = textFor(n, 'zh-CN', 'https://school.invalid')
+    if (path.includes('noticeId=')) assert.ok(out.includes(path + '&openExternalBrowser=1'))
     assert.equal(/姓名|敏感正文/.test(out), ['schedule', 'notice'].includes(kind))
   }
   assert.equal(category({ title: '课前提醒：数学' }), 'schedule')
@@ -179,6 +180,12 @@ try {
   await add({ createdAt: new Date(+bound.boundAt - 1000) })
   await add({ readAt: clock() })
   await add({ title: '护照期限提醒', link: '/portal/residence' })
+  const paused = await api(jwt, 'PUT', 'settings', { enabled: false })
+  const during = await add({ createdAt: new Date() })
+  await api(jwt, 'PUT', 'settings', { enabled: true, versions: cfg.versions }, 409)
+  await api(jwt, 'PUT', 'settings', { enabled: true, versions: paused.versions })
+  await enqueue(clock())
+  assert.equal(await db.linePush.count({ where: { notificationId: during.id } }), 0)
   const n = await add()
   await enqueue(clock())
   assert.equal(await db.linePush.count(), 1)
@@ -198,6 +205,9 @@ try {
   await db.notification.update({ where: { id: read.id }, data: { readAt: clock() } })
   await run()
   assert.equal((await task(read.id)).status, 'SKIPPED')
+  const removed = await add({ userId: null, studentId: student.id, link: '/portal/academic/timetable?termId=1&noticeId=12' })
+  await run()
+  assert.equal((await task(removed.id)).status, 'SKIPPED')
   for (const failure of [0, 500, 429, 401, 400]) {
     const row = await add()
     status = failure

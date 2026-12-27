@@ -1,3 +1,4 @@
+import { withLock } from '../../lib/lock'
 import { recordChanges } from '../schedule/notices'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -13,14 +14,16 @@ import { atomic, manage, periods, slotsOf } from './shared'
 import { noticeState } from './state'
 
 interface Candidate { termSlot: string; roomId: number; teacherId: number; startAt: Date; endAt: Date }
-const key = (slot: string, start: Date) => slot + ':' + start.getTime()
+
+const writeSchedule: typeof atomic = fn => withLock('schedule', fn, { isolationLevel: 'Serializable' })
 
 export function registerGeneration(app: FastifyInstance) {
   app.post('/sections/:id/generate', manage, async req => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const { preview } = parse(z.object({ preview: z.boolean().default(false) }), req.body ?? {})
-    const result = await atomic(async tx => {
+    const run = preview ? atomic : writeSchedule
+    const result = await run(async tx => {
       const { classGroupId, classGroup, slots: json, term } = await managed(tx, me, id)
       const { teacherId, campusId } = classGroup
       if (!teacherId) throw badRequest('请先指定主讲老师')
@@ -33,7 +36,8 @@ export function registerGeneration(app: FastifyInstance) {
       const current = await tx.session.findMany({ where: { classGroupId, termSlot: { not: null } },
         select: { id: true, campusId: true, status: true, termSlot: true, plannedStartAt: true, startAt: true, endAt: true, roomId: true, updatedAt: true },
         orderBy: { startAt: 'asc' } })
-      const seen = new Set(current.flatMap(s => s.termSlot && s.plannedStartAt ? [key(s.termSlot, s.plannedStartAt)] : []))
+      const key = (slot: string, start: Date) => slot + ':' + fmtZoned(start, 'YYYY-MM-DD', tz)
+      const seen = new Set(current.flatMap(s => s.termSlot ? [key(s.termSlot, s.plannedStartAt ?? s.startAt)] : []))
       const now = new Date()
       const obsolete = current.filter(s => s.campusId === campusId && s.status === 'SCHEDULED' && s.startAt > now && !slots.some(p => p.id === s.termSlot))
       const candidates: Candidate[] = []
@@ -74,7 +78,7 @@ export function registerGeneration(app: FastifyInstance) {
   app.post('/sections/:id/cancel-obsolete', manage, async req => {
     const { id } = parse(zIdParam, req.params)
     const { sessions } = parse(z.object({ sessions: z.array(z.object({ id: zId, updatedAt: z.coerce.date() })).min(1) }), req.body)
-    await atomic(async tx => {
+    await writeSchedule(async tx => {
       const s = await managed(tx, staff(req), id)
       const ids = slotsOf(s.slots).map(slot => slot.id)
       for (const entry of sessions) {

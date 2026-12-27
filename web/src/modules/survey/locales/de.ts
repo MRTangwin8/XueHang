@@ -36,16 +36,16 @@ export default {
     up: "Nach oben",
     down: "Nach unten",
     saveDraft: "Entwurf speichern",
-    sync: "Neue Lernende ergänzen",
+    sync: "Neue Schüler ergänzen",
     remind: "Erinnern",
     close: "Umfrage beenden",
     confirm: {
-      publish: "Nach der Veröffentlichung sind Fragen und Einstellungen gesperrt. Zugewiesene Lernende werden benachrichtigt. Veröffentlichen?",
+      publish: "Nach der Veröffentlichung sind Fragen und Einstellungen gesperrt. Zugewiesene Schüler werden benachrichtigt. Veröffentlichen?",
       close: "Es werden keine weiteren Antworten angenommen. Beenden?",
-      sync: "Neue Lernende ergänzen und bisherige Liste und Antworten beibehalten?",
+      sync: "Neue Schüler ergänzen und bisherige Liste und Antworten beibehalten?",
       remind: "Nur ausstehende Antworten anmahnen? Einmal pro 24 Stunden."
     },
-    notified: "Benachrichtigte Lernende: {n}",
+    notified: "Benachrichtigte Schüler: {n}",
     report: "Ergebnisse",
     responses: "Antworten: {n}",
     hidden: "Zu wenige Antworten für die Anzeige.",
@@ -53,6 +53,7 @@ export default {
     pending: "Nicht abgegeben",
     mineHint: "Hier erscheinen nur abgeschlossene, freigegebene Evaluationen mit genügend Antworten pro Kurs.",
     portal: {
+      renewed: "Die Prüffrage ist abgelaufen und wurde ersetzt. Ihre Antworten bleiben erhalten. Bitte beantworten Sie die neue Prüffrage und senden Sie das Formular erneut.",
       homeTitle: "Offene Umfragen",
       empty: "Keine offenen Umfragen",
       fill: "Ausfüllen",

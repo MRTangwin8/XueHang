@@ -1,7 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { RULES } from '../../dict'
+import { pickLang, translate } from '../../i18n'
 import { audit } from '../../lib/audit'
+import { withLock } from '../../lib/lock'
+import { digest, stale } from '../../lib/version-guard'
 import { badRequest, conflict, forbidden } from '../../lib/errors'
 import { pageArgs, paged, pageQuery, parse, zId, zIdParam } from '../../lib/http'
 import { notifyStudent } from '../../lib/notify'
@@ -10,10 +13,12 @@ import { assertCampus, campusLimit, hasPerm, staff, staffOnly } from '../../plug
 import { atomic, config, label, saveSetting, scope } from '../academic/shared'
 import { studentFields } from '../academic/registration'
 import { campusTz } from '../schedule/service'
-import { edit, generate, grading, log, markBody, presets, review, reviewBody, roster, sections, settingsKey, settingsSchema, transition } from './service'
+import { edit, generate, grading, lockedGrades, log, markBody, presets, review, reviewBody, roster, sections, settingsKey, settingsSchema, transition } from './service'
 import { registerTranscripts, requirements } from './transcript'
 
 const teacher = { preHandler: staffOnly }
+const gradingKeys = ['scale', 'includeFailed', 'retake'] as const
+const gradingVersions = (s: z.infer<typeof settingsSchema>) => Object.fromEntries(gradingKeys.map(k => [k, digest(s[k])]))
 const programBody = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/).nullish(),
   durationYears: zId.max(6).optional(), maxYears: zId.max(50).nullish(), leaveYears: z.number().int().min(0).max(30).optional(),
@@ -34,7 +39,8 @@ const transfer = z.object({ studentId: zId, courseId: zId, credits: z.number().p
 async function saveProgram(req: FastifyRequest, id?: number) {
   const b = parse(programBody, req.body), me = staff(req)
   assertCampus(me, b.campusId)
-  const row = await atomic(async tx => {
+  const ids = [...new Set(b.promotionRules?.flatMap(r => r.requiredCourseIds ?? []))]
+  const row = await lockedGrades(ids, async tx => {
     if (id) {
       const previous = await tx.program.findFirst({ where: { id, ...scope(me), deletedAt: null } })
       if (!previous) throw forbidden()
@@ -53,7 +59,6 @@ async function saveProgram(req: FastifyRequest, id?: number) {
     if (new Set(categories).size !== categories.length) throw badRequest('科目类别不能重复')
     const allowed = (await config(tx)).categories
     if (categories.some(c => !allowed.includes(c))) throw badRequest('请选择已有的科目类别')
-    const ids = [...new Set(b.promotionRules?.flatMap(r => r.requiredCourseIds ?? []))]
     if (ids.length && await tx.academicCourse.count({ where: { id: { in: ids }, deletedAt: null, OR: [{ campusId: null }, { campusId: b.campusId }] } }) !== ids.length) throw forbidden()
     const data = { ...b, promotionRules: JSON.stringify(b.promotionRules), requirements: JSON.stringify(b.requirements) }
     return id ? tx.program.update({ where: { id }, data }) : tx.program.create({ data })
@@ -67,13 +72,24 @@ export default async function (app: FastifyInstance) {
     if (!RULES.academicEnabled) throw forbidden('学期制教务未开启')
   })
   registerTranscripts(app)
-  app.get('/settings', review, async req => ({ ...await grading(prisma), presets, canEdit: !campusLimit(staff(req)) }))
+  app.get('/settings', review, async req => {
+    const current = await grading(prisma)
+    return { ...current, updatedAt: gradingVersions(current), presets, canEdit: !campusLimit(staff(req)) }
+  })
   app.put('/settings', review, async req => {
     assertCampus(staff(req), null)
-    const body = parse(settingsSchema, req.body)
-    await saveSetting(prisma, settingsKey, body)
-    await audit(req, 'update', 'Setting', settingsKey, body)
-    return body
+    const { updatedAt, ...patch } = parse(settingsSchema.partial().extend({ updatedAt: z.record(z.string(), z.string()).optional() }), req.body)
+    const body = await withLock('setting', async tx => {
+      const current = await grading(tx)
+      const next = parse(settingsSchema, { ...current, ...patch })
+      for (const k of gradingKeys) {
+        if (Object.hasOwn(patch, k) && updatedAt?.[k] && updatedAt[k] !== digest(current[k]) && digest(next[k]) !== digest(current[k])) throw stale()
+      }
+      await saveSetting(tx, settingsKey, next)
+      return next
+    })
+    await audit(req, 'update', 'Setting', settingsKey, patch)
+    return { ...body, updatedAt: gradingVersions(body) }
   })
   app.get('/sections', teacher, async req => {
     const { pending } = parse(z.object({ pending: z.literal('1').optional() }), req.query)
@@ -83,9 +99,11 @@ export default async function (app: FastifyInstance) {
   app.get('/sections/:id', teacher, async req => roster(prisma, staff(req), parse(zIdParam, req.params).id))
   app.post('/sections/:id/generate', teacher, async req => {
     const { id } = parse(zIdParam, req.params)
-    const result = await atomic(tx => generate(tx, staff(req), id))
-    await audit(req, 'generate', 'AcademicSection', id, result)
-    return result
+    const { versions } = parse(reviewBody, req.body ?? {})
+    const { count, skipped, skippedRows } = await lockedGrades(id, tx => generate(tx, staff(req), id, versions))
+    await audit(req, 'generate', 'AcademicSection', id, { count, skipped })
+    const lang = pickLang(req.headers['accept-language'])
+    return { count, skipped, skippedRows: skippedRows.map(r => ({ ...r, reason: translate(r.reason, lang) })) }
   })
   app.put('/grades/:id', teacher, async req => {
     const { id } = parse(zIdParam, req.params), body = parse(markBody, req.body)
@@ -95,8 +113,8 @@ export default async function (app: FastifyInstance) {
   })
   for (const action of ['submit', 'confirm', 'return'] as const) {
     app.post(`/sections/:id/${action}`, action === 'submit' ? teacher : review, async req => {
-      const { id } = parse(zIdParam, req.params), body = action === 'submit' ? {} : parse(reviewBody, req.body ?? {})
-      const { count, studentIds, course } = await atomic(tx => transition(tx, staff(req), id, action, body))
+      const { id } = parse(zIdParam, req.params), body = parse(reviewBody, req.body ?? {})
+      const { count, studentIds, course } = await lockedGrades(id, tx => transition(tx, staff(req), id, action, action === 'submit' ? { versions: body.versions } : body))
       await audit(req, action, 'AcademicSection', id, { count, ...body })
       if (action === 'confirm') {
         for (const studentId of studentIds) {

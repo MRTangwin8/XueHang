@@ -17,16 +17,29 @@ const studentCanConfirm = ref(true)
 const loading = ref(false)
 const expanded = ref<number | null>(null)
 
+const failed = ref(false)
+let request = 0
+function sessionOrder(a: PortalSession, b: PortalSession) {
+  if (a.canConfirm !== b.canConfirm) return a.canConfirm ? -1 : 1
+  if ((a.status === 'CONFIRMED') !== (b.status === 'CONFIRMED')) return a.status === 'CONFIRMED' ? 1 : -1
+  const diff = Date.parse(a.startAt) - Date.parse(b.startAt)
+  return a.status === 'CONFIRMED' ? -diff : diff
+}
 async function load() {
+  const seq = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await portalApi.vip()
-    pkgs.value = r.packages
+    if (seq !== request) return
+    pkgs.value = r.packages.map(p => ({ ...p, sessions: [...p.sessions].sort(sessionOrder) }))
     autoHours.value = r.autoConfirmHours
     autoConfirmEnabled.value = r.autoConfirmEnabled
     studentCanConfirm.value = r.studentCanConfirm
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 onMounted(load)
@@ -38,7 +51,7 @@ async function confirm(s: PortalSession) {
   } catch {
     return
   }
-  await portalApi.confirm(s.id)
+  await portalApi.confirm(s.id, s.updatedAt)
   ElMessage.success(t('schedule.confirmedThankYou'))
   load()
 }
@@ -48,9 +61,11 @@ const statusText = (s: PortalSession) =>
 </script>
 
 <template>
-  <div v-loading="loading" class="my-vip">
-    <el-alert v-if="autoConfirmEnabled" type="info" :closable="false" show-icon class="tip">
-      {{ t('schedule.afterYourLessonClickConfirmHoursUnconfirmed', { p0: autoHours }) }}
+  <div v-loading="loading" class="page my-vip">
+    <div v-if="failed">{{ t('schedule.loadFailed') }} <el-button @click="load">{{ t('common.refresh') }}</el-button></div>
+    <template v-else>
+    <el-alert v-if="autoConfirmEnabled || studentCanConfirm" type="info" :closable="false" show-icon class="tip">
+      {{ t(studentCanConfirm ? (autoConfirmEnabled ? 'schedule.afterYourLessonClickConfirmHoursUnconfirmed' : 'schedule.manualOnly') : 'schedule.autoOnly', { p0: autoHours }) }}
     </el-alert>
 
     <div v-for="p in pkgs" :key="p.id" class="pkg">
@@ -81,11 +96,11 @@ const statusText = (s: PortalSession) =>
           <div class="s-main">
             <div><b>{{ fmtMonthDay(s.startAt) }}</b> {{ timeRange(s) }} <span class="muted">· {{ s.hours }}h</span></div>
             <div class="muted">{{ s.room?.name }}<template v-if="s.teacher"> · {{ s.teacher.name }}</template></div>
-            <div v-if="autoConfirmEnabled && s.autoConfirmAt" class="auto">{{ t('schedule.automaticallyConfirmsOn', { p0: fmtDateTime(s.autoConfirmAt) }) }}</div>
+            <div v-if="autoConfirmEnabled && s.autoConfirmAt && (s.canConfirm || Date.parse(s.startAt) <= Date.now())" class="auto">{{ t('schedule.automaticallyConfirmsOn', { p0: fmtDateTime(s.autoConfirmAt) }) }}</div>
             <details v-if="s.record" class="rec">
               <summary>{{ t('schedule.lessonRecord') }}</summary>
               <p>{{ s.record.content }}</p>
-              <p v-if="s.record.homework"><b>{{ t('schedule.homeworkLabel') }}</b>{{ s.record.homework }}</p>
+              <p v-if="s.record.homework"><b>{{ t('schedule.practiceNote') }}</b>{{ s.record.homework }}</p>
               <p v-if="s.record.performance"><b>{{ t('schedule.performance') }}</b>{{ s.record.performance }}</p>
             </details>
           </div>
@@ -99,6 +114,7 @@ const statusText = (s: PortalSession) =>
       </div>
     </div>
     <el-empty v-if="!pkgs.length && !loading" :description="t('schedule.noVipLessonPackages')" />
+    </template>
   </div>
 </template>
 
@@ -124,4 +140,12 @@ const statusText = (s: PortalSession) =>
 .rec { margin-top: 6px; font-size: 13px; }
 .rec summary { cursor: pointer; color: var(--xh-primary); }
 .rec p { margin: 4px 0; white-space: pre-wrap; }
+@media (max-width: 767px) {
+  .pkg { overflow-wrap: anywhere; padding: 14px; }
+  .rec summary { padding: 12px 0; }
+  .sess { flex-wrap: wrap; }
+  .s-main { flex-basis: 170px; }
+  .state { white-space: normal; }
+  .sessions .el-button { min-height: 44px; height: auto; white-space: normal; }
+}
 </style>

@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: '読み込めませんでした。再読み込みしてください。',
+    noMatch: '条件に合うクラスはありません',
     menu: { list: "授業コンテンツ", space: "授業コンテンツ", portal: "マイコース", portalDetail: "授業コンテンツ" },
     list: {
       active: "開講中", finished: "終了", searchPh: "クラス名で検索",

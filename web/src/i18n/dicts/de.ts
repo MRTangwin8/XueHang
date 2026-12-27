@@ -116,7 +116,7 @@ export default {
     "学部": "Bachelorstudium",
     "专门课程": "Fachausbildung",
     "大学院": "Master- und Promotionsstudium",
-    "留学生别科": "Vorbereitungskurs für internationale Studierende",
+    "留学生别科": "Vorbereitungskurs für internationale Schüler",
     "科目等履修生": "Einzelstudium mit Leistungspunkten",
     "交换留学": "Austauschstudium",
     "语言能力": "Sprachkenntnisse",
@@ -257,9 +257,9 @@ export default {
     "其他": "Sonstige"
   },
   "roomKinds": {
-    "CLASS": "Gruppenunterrichtsraum",
-    "VIP": "VIP-Unterrichtsraum",
-    "ONLINE": "Virtueller Unterrichtsraum",
+    "CLASS": "Gruppenraum",
+    "VIP": "VIP-Raum",
+    "ONLINE": "Virtueller Raum",
     "STUDIO": "Kunstatelier"
   },
   "sessionKinds": {

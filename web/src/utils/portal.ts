@@ -36,7 +36,11 @@ export const HOME_SECTIONS: { key: string; needs: string | null; title: string }
 
 /** 首页实际要显示的板块（按后台设置的顺序，去掉功能已关闭的） */
 export function homeSections(): string[] {
-  const list = useDict().rules?.portalHomeSections ?? HOME_SECTIONS.map((s) => s.key)
+  const saved = useDict().rules?.portalHomeSections
+  const defaults = HOME_SECTIONS.map(s => s.key)
+  // 仅对完整的旧默认顺序提前问卷，先比较再过滤关闭的模块。
+  const list = !saved || (saved.length === defaults.length && saved.every((k, i) => k === defaults[i]))
+    ? ['today', 'homework', 'surveys', 'makeup', ...defaults.slice(4)] : saved
   return list.filter((k) => {
     const d = HOME_SECTIONS.find((s) => s.key === k)
     return d && (!d.needs || portalOn(d.needs))

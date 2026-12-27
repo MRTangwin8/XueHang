@@ -1,5 +1,6 @@
 /** 项目根目录：node --import tsx scripts/check-intake.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync } from 'node:fs'
@@ -26,6 +27,7 @@ try {
 finally {
   sqlite.close()
 }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
@@ -134,9 +136,14 @@ try {
   await act('status', { version: 0, status: 'SCREENING' }, 409)
   await move('APPLIED', 200, 'fix')
   await move('DOCS')
-  await act('link', {}, 400)
+  assert.equal((await read()).linkSiteReady, false)
+  assert.ok(!('linkSiteReady' in mine))
+  assert.match((await act('link', {}, 400)).message, /邮件（SMTP）设置/)
   const smtp = await getSmtp()
+  smtp.siteUrl = 'https://example.test/?bad'
+  assert.equal((await read()).linkSiteReady, false)
   smtp.siteUrl = 'https://example.test'
+  assert.equal((await read()).linkSiteReady, true)
   const issue = async () => { const { url } = await act('link'); assert.match(url, /^https:\/\/example.test\/intake\/upload#t=/); return url.split('#t=')[1]; }
   const expired = await issue(), docs = (await read()).docs, doc = docs[0].id, financial = docs.find((d: any) => d.category === 'FINANCIAL').id
   assert.equal(docs.length, 9)
@@ -177,9 +184,22 @@ try {
   assert.equal(disk().length, 0)
   await upload(key, doc)
   await upload(key, doc, 404)
+  await act('docs', { action: 'DELETE_FILE', docId: doc, url: (await read()).docs[0].files[0].url })
+  assert.equal((await read()).docs[0].status, 'MISSING')
+  await db.applicantDoc.update({ where: { id: doc }, data: { status: 'SUBMITTED' } })
+  assert.equal((await session(key)).docs.find((d: any) => d.id === doc).status, 'MISSING')
+  const progressFor = async () => (await request(m, 'GET', list + '?termId=' + termId + '&todo=true')).items.find((r: any) => r.id === id)
+  assert.equal((await read()).docs[0].status, 'MISSING')
+  assert.equal((await progressFor()).pendingReview, 0)
+  await upload(key, doc)
+  const uploaded = await progressFor()
+  assert.equal(uploaded.pendingReview, 1)
+  assert.equal(uploaded.notSubmitted, uploaded.missingRequired - 1)
   const f = (await read()).docs[0].files[0]
   assert.ok(f.ip && f.source === 'link')
   await act('docs', { action: 'NEEDS_FIX', docId: doc, feedback: 'see https://example.test/private' })
+  assert.equal((await progressFor()).needsFix, 1)
+  assert.equal((await progressFor()).pendingReview, 0)
   const publicInfo = await session(key)
   assert.ok(publicInfo.name.includes('*'))
   assert.doesNotMatch(JSON.stringify(publicInfo), /https:|private|uploads|Secret|Internal|ZHANG|87654321|12345678|filename|files|email/i)
@@ -189,7 +209,7 @@ try {
   RULES.intakeDailyUploads = 30
   for (let i = 1; i < 5; i++) {
     await upload(key, doc)
-    await act('docs', { action: 'NEEDS_FIX', docId: doc, feedback: 'fix' })
+    await act('docs', { action: 'NEEDS_FIX', docId: doc, feedback: 'fix' }, i === 4 ? 400 : 200)
   }
   await upload(key, doc, 404)
   await act('docs', { action: 'CONFIRMED', docId: doc })
@@ -266,7 +286,7 @@ try {
   await move('COE_SUBMITTED', 400)
   await move('COE_SUBMITTED', 200, 'review')
   await update({ issuedAt: '2026-12-15', expectedAt: '2027-01-05', pickup: true })
-  await move('COE_ISSUED')
+  await act('status', { status: 'COE_ISSUED', expiresAt: null })
   assert.equal((await read()).expiresAt.slice(0, 10), '2027-03-15')
   await update({ expiresAt: '2027-02-01' })
   const seed = { campusId, termId, ownerId: manager.id, nationality: 'JP' }
@@ -311,7 +331,7 @@ try {
   await update({ visaIssuedAt: '2026-12-17' })
   await move('VISA_ISSUED')
   await move('ARRIVED', 400)
-  await update({ arrivedAt: '2027-01-05' })
+  await update({ arrivedAt: '2027-01-05', birthday: '2007-01-02', graduatedAt: '2026-06-01' })
   await move('ARRIVED')
   await move('WITHDRAWN', 200, 'after arrival')
   const withdrawn = (await request(m, 'GET', 'intake/stats?termId=' + termId))[0]
@@ -322,10 +342,18 @@ try {
   EDU.profileFields.address = { required: true }
   await act('enroll', {}, 400)
   const payload = { version: (await read()).version, student: { address: 'Tokyo' }, cardLast4: '1234', expiresAt: '2028-01-01' }
+  const time = await import('../server/src/lib/time.ts')
+  const previousZone = time.DEFAULT_TZ
+  time.setBusinessTimezone('America/New_York')
   const results = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: '/api/' + path + '/enroll', headers: { authorization: 'Bearer ' + m }, payload })))
   assert.deepEqual(results.map(r => r.statusCode).sort(), [200, 409])
   checks += 2
   const studentId = (await read()).studentId
+  const enrolled = await db.student.findUniqueOrThrow({ where: { id: studentId } })
+  assert.equal(time.fmtZoned(enrolled.arrivedAt!, 'YYYY-MM-DD'), '2027-01-05')
+  assert.equal(time.fmtZoned(enrolled.birthday!, 'YYYY-MM-DD'), '2007-01-02')
+  assert.equal(time.fmtZoned(enrolled.graduatedAt!, 'YYYY-MM-DD'), '2026-06-01')
+  time.setBusinessTimezone(previousZone)
   assert.equal(await db.student.count(), 2)
   assert.equal(await db.residenceLog.count({ where: { studentId } }), 1)
   assert.equal((await db.residenceInfo.findUniqueOrThrow({ where: { studentId } })).status, '留学')
@@ -396,6 +424,15 @@ try {
   assert.equal((await request(m, 'GET', endpoint + '&phase=finished')).total, 2)
   assert.equal((await request(m, 'GET', endpoint + '&status=REJECTED')).total, 1)
   assert.equal((await request(sales.token, 'GET', endpoint + '&phase=all')).phaseCounts.all, 0)
+  await db.applicant.update({ where: { id: ordered[1].id }, data: { expectedAt: day(14) } })
+  const urgent = (await request(m, 'GET', endpoint + '&todo=true')).items.find((r: any) => r.id === ordered[1].id)
+  assert.equal(urgent.overdueDays, -14)
+  assert.equal(urgent.coeDue, day(1).toISOString())
+  const filteredExport = await app.inject({ url: '/api/intake/export?kind=list&filtered=1&todo=true&pageSize=1&termId=' + batch.id, headers: { authorization: 'Bearer ' + m } })
+  assert.equal(filteredExport.statusCode, 200)
+  const filteredBook = new (require('exceljs').Workbook)()
+  await filteredBook.xlsx.load(filteredExport.rawPayload)
+  assert.equal(filteredBook.worksheets[0].rowCount, 5)
   const check = await request(m, 'POST', list, { termId, name: 'Checklist' })
   const testPath = `${list}/${check.id}`
   const original = await request(m, 'GET', testPath)
@@ -412,8 +449,16 @@ try {
     ],
   })
   await request(m, 'POST', testPath + '/docs', { version: 1, action: 'APPLY_TEMPLATE', templateId: template.id })
+  const savedTemplate = (await request(m, 'GET', 'intake/templates')).find((t: any) => t.id === template.id)
+  await request(m, 'POST', 'intake/templates', { ...savedTemplate, name: 'Updated' })
+  await request(m, 'POST', 'intake/templates', savedTemplate, 409)
+  const concurrent = await Promise.all(['One', 'Two'].map(name => app.inject({ method: 'POST', url: '/api/intake/templates',
+    headers: { authorization: 'Bearer ' + m }, payload: { name, countries: ['YY'], items: savedTemplate.items } })))
+  assert.deepEqual(concurrent.map(r => r.statusCode).sort(), [200, 400])
   const applied = await request(m, 'GET', testPath)
   assert.equal(applied.docs.length, original.docs.length + 1)
+  const progress = (await request(m, 'GET', list + '?termId=' + termId + '&q=Checklist')).items.find((r: any) => r.id === check.id)
+  assert.equal(progress.requiredTotal, progress.docTotal - 1)
   assert.ok(applied.docs.slice(0, 2).every((d: any) => d.status === 'CONFIRMED'))
   const change = { version: 2, termId: next, reason: '延期' }
   await request(m, 'PUT', testPath + '/term', { ...change, termId: 999999 }, 404)
@@ -424,14 +469,27 @@ try {
   assert.equal(moved.events[0].reason, '延期')
   const standalone = await request(m, 'POST', list, { termId, name: 'No CRM' })
   const spare = (await request(m, 'POST', 'intake/terms', { ...term, name: 'Typo' })).id
+  const oldTerm = (await request(m, 'GET', 'intake/terms')).find((t: any) => t.id === spare)
+  const currentTerm = await request(m, 'POST', 'intake/terms', { ...term, id: spare, name: 'Typo', updatedAt: oldTerm.updatedAt, status: 'CLOSED' })
+  await request(m, 'POST', 'intake/terms', { ...term, id: spare, name: 'Typo', updatedAt: oldTerm.updatedAt, capacity: 10 }, 409)
+  await request(m, 'POST', 'intake/terms', { ...term, id: spare, name: 'Typo', updatedAt: currentTerm.updatedAt, status: 'CLOSED', capacity: 10 })
+  await request(m, 'POST', list, { termId: spare, name: 'Closed' }, 404)
+  await request(m, 'PUT', testPath + '/term', { version: moved.version, termId: spare, reason: 'Closed' }, 404)
+  assert.equal((await request(m, 'GET', testPath)).version, moved.version)
   await request(reader, 'DELETE', 'intake/terms/' + spare, undefined, 403)
   await request(m, 'DELETE', 'intake/terms/' + termId, undefined, 409)
   await request(m, 'DELETE', 'intake/terms/' + spare)
   assert.ok(!(await request(m, 'GET', 'intake/terms')).some((t: any) => t.id === spare))
   const standalonePath = list + '/' + standalone.id
   await request(m, 'POST', standalonePath + '/status', { version: 0, status: 'WITHDRAWN', reason: 'cancel' })
-  await request(m, 'POST', standalonePath + '/reapply', { version: 1, termId: next })
+  const child = await request(m, 'POST', standalonePath + '/reapply', { version: 1, termId: next })
   await request(m, 'POST', standalonePath + '/status', { version: 2, status: 'APPLIED', reason: 'retry' }, 409)
+  const childStatus = list + '/' + child.id + '/status'
+  await request(m, 'POST', childStatus, { version: 0, status: 'WITHDRAWN', reason: 'cancel' })
+  await request(m, 'POST', standalonePath + '/status', { version: 2, status: 'APPLIED', reason: 'retry' })
+  await request(m, 'POST', childStatus, { version: 1, status: 'APPLIED', reason: 'retry' }, 409)
+  await db.applicant.update({ where: { id: child.id }, data: { status: 'ARRIVED', closedAt: null, arrivedAt: day(0) } })
+  await request(m, 'POST', list + '/' + child.id + '/enroll', { version: 1, student: { address: 'Tokyo' } }, 409)
   const race = await db.customer.create({ data: { campusId, name: 'Race', ownerId: manager.id } })
   const competing = await Promise.all([
     { url: '/api/students', payload: { campusId, name: 'Direct', address: 'Tokyo', customerId: race.id } },
@@ -447,6 +505,7 @@ try {
   console.log(`PASS: ${checks} intake HTTP checks`)
 }
 finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   assert.equal(dirname(realpathSync(dir)), realpathSync(tmpdir()))

@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "Seguir introduciendo notas",
+    viewScores: "Ver notas",
+    examSettings: "Ajustes del examen",
     menu: {
       grades: 'Calificaciones',
       detail: 'Detalle de la evaluación',
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: 'Nueva evaluación',
-      editTitle: 'Editar evaluación',
+      editTitle: "Ajustes del examen",
       template: 'Plantilla de asignaturas',
       name: 'Nombre',
       kind: 'Tipo',
@@ -76,6 +79,7 @@ export default {
       hidden: 'Oculto',
     },
     detail: {
+      pasteDuplicate: "Fila {n}: {name} es ambiguo o está repetido. Usa el número de matrícula y una sola fila por estudiante.",
       entry: 'Registrar notas',
       scores: 'Boletín de notas',
       analysis: 'Análisis',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} sin guardar',
       nothingToSave: 'No hay cambios que guardar',
       savedN: 'Notas guardadas de {p1} estudiantes',
+      saveFirst: '¿Guardar las notas antes de continuar?',
+      reload: 'Volver a cargar',
       leaveConfirm: 'Hay notas sin guardar. ¿Salir de todos modos?',
       addedN: 'Se añadieron {p1} estudiantes',
       removeConfirm: '¿Quitar a «{p1}» de esta evaluación? Sus notas se eliminarán.',

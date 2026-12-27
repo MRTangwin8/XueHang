@@ -122,6 +122,8 @@ try {
 
   // 3) 测验（排除 practiceMode 和自由练习 PRACTICE/REVIEW）
   const paperNormal = await db.paper.create({ data: { title: 'Formal Quiz', status: 'PUBLISHED', practiceMode: false } })
+  const deletedPaper = await db.paper.create({ data: { title: 'Deleted', status: 'CLOSED', deletedAt: new Date() } })
+  await db.quizAttempt.create({ data: { kind: 'PAPER', paperId: deletedPaper.id, studentId: s1.id, status: 'SUBMITTED', submittedAt: dMid, score: 0, maxScore: 100 } })
   const paperPractice = await db.paper.create({ data: { title: 'Practice Quiz', status: 'PUBLISHED', practiceMode: true } })
   await db.quizAttempt.create({ data: { kind: 'PAPER', paperId: paperNormal.id, studentId: s1.id, status: 'SUBMITTED', submittedAt: dStart, score: 90, maxScore: 100 } })
   await db.quizAttempt.create({ data: { kind: 'PAPER', paperId: paperNormal.id, studentId: s1.id, status: 'SUBMITTED', submittedAt: dBefore, score: 10, maxScore: 100 } }) // 排除
@@ -231,6 +233,14 @@ try {
 
   // D3: 发布 -> 冻结 -> 通知 -> 学生可见
   const notifsBefore = await db.notification.count({ where: { studentId: s1.id } })
+  await db.assessmentScore.update({ where: { id: scPub.id }, data: { total: 300 } })
+  const saved = await request(t1.token, 'PUT', 'report/' + rid, { updatedAt: created.updatedAt, fromDate: '2026-10-01', toDate: '2026-10-31' })
+  assert.equal(saved.data.exams[0].total, 470)
+  assert.equal(saved.data.generatedAt, created.data.generatedAt)
+  await request(t1.token, 'PUT', 'report/' + rid, { updatedAt: created.updatedAt, title: 'Old' }, 409)
+  await request(t1.token, 'POST', 'report/' + rid + '/publish', { updatedAt: created.updatedAt }, 409)
+  await request(t1.token, 'POST', 'report/' + rid + '/refresh', { updatedAt: created.updatedAt }, 409)
+  await request(t1.token, 'DELETE', `report/${rid}?updatedAt=${encodeURIComponent(created.updatedAt)}`, undefined, 409)
   await request(t1.token, 'POST', `report/${rid}/publish`)
   assert.equal(await db.notification.count({ where: { studentId: s1.id } }), notifsBefore + 1)
 
@@ -271,6 +281,14 @@ try {
   assert.equal(refreshed.data.interviews[0].nextAction, 'CHANGED_AFTER_PUBLISH')
   await request(t1.token, 'PUT', `report/${rid}`, { title: '修订版报告' })
   await request(t1.token, 'DELETE', `report/${rid}`)
+  await db.campus.update({ where: { id: east.id }, data: { timezone: 'Asia/Shanghai' } })
+  await db.assessment.update({ where: { id: exPub.id }, data: { examDate: zonedDateTime('2026-10-01', '00:00', 'Asia/Tokyo') } })
+  const boundary = await request(t1.token, 'POST', 'report', { studentId: s1.id, fromDate: '2026-10-01', toDate: '2026-10-01' })
+  assert.equal(boundary.data.exams[0].examDate, '2026-10-01')
+  assert.equal((await request(t1.token, 'GET', 'report?studentId=' + s1.id)).items[0].from, '2026-10-01')
+  await db.campus.update({ where: { id: east.id }, data: { timezone: tz } })
+  assert.equal((await request(t1.token, 'GET', 'report/classes?q=EastClass'))[0].id, classEast.id)
+  assert.deepEqual(await request(t1.token, 'GET', 'report/classes?q=NoMatch'), [])
   console.log('PASS: report permissions, period boundaries, exclusions, freeze/unpublish and snapshot immutability')
 
   // =========================================================================

@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "Continuar lançamento",
+    viewScores: "Ver notas",
+    examSettings: "Configurações da prova",
     menu: {
       grades: 'Notas',
       detail: 'Detalhes da avaliação',
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: 'Nova avaliação',
-      editTitle: 'Editar avaliação',
+      editTitle: "Configurações da prova",
       template: 'Modelo de disciplinas',
       name: 'Nome',
       kind: 'Tipo',
@@ -76,6 +79,7 @@ export default {
       hidden: 'Oculto',
     },
     detail: {
+      pasteDuplicate: "Linha {n}: há homônimos ou duplicação de {name}. Use a matrícula e uma linha por aluno.",
       entry: 'Lançar notas',
       scores: 'Boletim',
       analysis: 'Análise',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} não salvo(s)',
       nothingToSave: 'Nada para salvar',
       savedN: 'Notas salvas de {p1} alunos',
+      saveFirst: 'Salvar as notas antes de continuar?',
+      reload: 'Recarregar',
       leaveConfirm: 'Há notas não salvas. Sair mesmo assim?',
       addedN: '{p1} alunos adicionados',
       removeConfirm: 'Remover "{p1}" desta avaliação? As notas dele serão excluídas.',

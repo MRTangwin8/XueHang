@@ -31,8 +31,11 @@ function editable(q: Quote, expected: number) {
   if (q.version !== expected) throw changed()
   return { id: q.id, deletedAt: null, status: { not: 'CONVERTED' }, version: expected }
 }
-async function save(req: FastifyRequest, customer: { id: number; campusId: number }, b: z.infer<typeof input>, old?: Quote) {
+async function save(req: FastifyRequest, customer: { id: number; campusId: number; updatedAt: Date }, b: z.infer<typeof input>, old?: Quote) {
   const result = await prisma.$transaction(async tx => {
+    const claimed = await tx.customer.updateMany({ where: { id: customer.id, updatedAt: customer.updatedAt, deletedAt: null },
+      data: { updatedAt: customer.updatedAt } })
+    if (!claimed.count) throw changed()
     // 报价行号仅在本报价内有效，复制和转订单时重新分配。
     const previous = old ? present(old).items.map((i,index) => ({ id: i.id ?? index+1, kind: i.kind, productId: i.productId ?? null,
       listPrice: i.listPrice ?? null, teacherIds: JSON.stringify(i.teacherIds ?? []) })) : []

@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "Os dados ou as entrevistas mudaram. Rascunho salvo. Confira a prévia antes de publicar.",
     menu: {
       list: "Relatórios de progresso",
       edit: "Editar relatório de progresso",

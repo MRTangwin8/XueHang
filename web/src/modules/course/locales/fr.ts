@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: 'Échec du chargement. Actualisez la page.',
+    noMatch: 'Aucune classe correspondante',
     menu: { list: "Contenu du cours", space: "Contenu du cours", portal: "Mes cours", portalDetail: "Contenu du cours" },
     list: {
       active: "En cours", finished: "Terminés", searchPh: "Rechercher une classe par nom",

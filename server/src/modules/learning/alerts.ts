@@ -93,13 +93,14 @@ async function evaluate(studentIds: number[], now: Date): Promise<Map<number, Fo
     }
     if (absClasses.length) push(sid, { kind: 'ABSENCE', itemIds: absIds.sort((a, b) => a - b), detail: { classes: absClasses } })
 
-    // 出勤率：只用已点名的课次做分母（未点名不拉低出勤率，单独显示）
+    // 低出勤预警：请假不计入样本，未点名单独显示
     if (RULES.alertLowRate > 0) {
       let recorded = 0, attended = 0, unrecorded = 0
       const missed: number[] = []
       for (const s of mine) {
         const st = attMap.get(`${s.id}:${sid}`)
         if (!st) { unrecorded++; continue }
+        if (st === 'LEAVE') continue
         recorded++
         if (ATTENDED_STATUSES.has(st)) attended++
         else missed.push(s.id)

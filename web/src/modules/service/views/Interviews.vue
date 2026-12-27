@@ -9,7 +9,7 @@ import { fmtTime, toApi, tz } from '@/utils/time'
 import { useDialogWidth } from '@/utils/format'
 import UserSelect from '@/components/UserSelect.vue'
 import StudentSelect from '@/components/StudentSelect.vue'
-import DictSelect from '@/components/DictSelect.vue'
+import { useDict } from '@/stores/dict'
 import DictTag from '@/components/DictTag.vue'
 import { interviewApi, type InterviewKind, type Slot } from '../api'
 import SlotBatchDialog from '../components/SlotBatchDialog.vue'
@@ -19,16 +19,17 @@ const { t: tr } = useI18n()
 
 const props = defineProps<{ kind: InterviewKind }>()
 const route = useRoute()
+const dict = useDict()
 const router = useRouter()
 const kindName = computed(() => (props.kind === 'EXAM' ? tr('service.text.interview') : tr('service.text.consultation')))
 const dlgWidth = useDialogWidth('460px')
 
 const num = (v: unknown) => (v ? Number(v) : null)
 const q = reactive({
-  range: (route.query.from && route.query.to ? [String(route.query.from), String(route.query.to)] : [tz().format('YYYY-MM-DD'), tz(
+  range: (route.query.unbounded ? null : route.query.from && route.query.to ? [String(route.query.from), String(route.query.to)] : [tz().format('YYYY-MM-DD'), tz(
     ).add(30, 'day').format('YYYY-MM-DD')]) as [string, string] | null,
   hostId: num(route.query.hostId),
-  status: (route.query.status as string) || null,
+  status: route.query.status === 'all' ? null : (route.query.status as string) || (route.query.studentId ? 'OPEN' : null),
   page: Number(route.query.page) || 1,
   pageSize: 200,
 })
@@ -41,7 +42,11 @@ const total = ref(0)
 const counts = ref<Record<string, number>>({})
 const loading = ref(false)
 
+let request = 0
+const failed = ref(false)
 async function load() {
+  const id = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await interviewApi.slots({
@@ -53,11 +58,18 @@ async function load() {
       page: q.page,
       pageSize: q.pageSize,
     })
+    if (id !== request) return
+    if (!r.items.length && q.page > 1) {
+      q.page = Math.max(1, Math.ceil(r.total / q.pageSize))
+      return sync()
+    }
     items.value = r.items
     total.value = r.total
     counts.value = r.counts
+  } catch {
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 function sync() {
@@ -65,8 +77,9 @@ function sync() {
     query: {
       from: q.range?.[0],
       to: q.range?.[1],
+      unbounded: q.range ? undefined : '1',
       hostId: q.hostId || undefined,
-      status: q.status || undefined,
+      status: q.status || (presetStudentId.value ? 'all' : undefined),
       studentId: presetStudentId.value || undefined,
       page: q.page > 1 ? String(q.page) : undefined,
     },
@@ -80,7 +93,7 @@ function search() {
 async function loadPreset() {
   if (!presetStudentId.value) return (presetStudent.value = null)
   const r = await api.get<{ id: number; name: string; studentNo: string }[]>('/common/students', { ids: String(presetStudentId.value) })
-  presetStudent.value = r[0] ?? null
+  if (presetStudentId.value === r[0]?.id) presetStudent.value = r[0]
 }
 function clearPreset() {
   presetStudentId.value = null
@@ -97,7 +110,7 @@ const days = computed(() => {
   return [...m.entries()].map(([date, slots]) => ({ date, slots }))
 })
 const dayTitle = (d: string) => {
-  const t = tz(d)
+  const t = tz(toApi(d))
   const diff = t.startOf('day').diff(tz().startOf('day'), 'day')
   const rel = diff === 0 ? tr('common.today') : diff === 1 ? tr('service.text.tomorrow') : diff === 2 ? tr('service.text.dayAfterTomorrow') : ''
   return { main: t.format(tr('service.text.mmmD')), sub: `${t.format('ddd')}${rel ? ' · ' + rel : ''}` }
@@ -122,7 +135,7 @@ async function doBook() {
 async function cancelBooking(s: Slot) {
   await ElMessageBox.confirm(tr('service.text.cancelSBookingAtTheSlotWillBecomeAvailable', { v0: s.student?.name, v1: tz(
     s.startAt).format(tr('service.text.mmmDHhMm')), v2: kindName.value }), tr('service.text.cancelBooking'), { type: 'warning' })
-  await interviewApi.cancelBooking(s.id)
+  await interviewApi.cancelBooking(s)
   ElMessage.success(tr('service.text.bookingCancelled'))
   load()
 }
@@ -133,7 +146,7 @@ async function remove(s: Slot) {
     booked ? tr('service.text.cancelAndDelete') : tr('service.text.deleteTimeSlot'),
     { type: 'warning' },
   )
-  await interviewApi.remove(s.id)
+  await interviewApi.remove(s)
   ElMessage.success(booked ? tr('service.text.bookingCancelled') : tr('common.deleted'))
   load()
 }
@@ -141,7 +154,7 @@ async function remove(s: Slot) {
 // ---- 记录 ----
 const recTarget = ref<RecordTarget | null>(null)
 function openRecord(s: Slot) {
-  if (s.record) router.push({ path: '/service/interview-records', query: { studentId: s.studentId ?? undefined } })
+  if (s.record) router.push({ path: '/service/interview-records', query: { id: s.record.id, studentId: s.studentId ?? undefined } })
   else recTarget.value = { slot: s }
 }
 function newRecord() {
@@ -173,32 +186,19 @@ watch(
 
     <el-alert v-if="presetStudent" type="success" :closable="false" class="preset" show-icon>
       <template #title>
-        <i18n-t keypath="service.text.arrangeAForClickBookForStudentOnAn" scope="global">
-          <template #student><b>{{ presetStudent.name }}（{{ presetStudent.studentNo }}）</b></template>
-          <template #kind>{{ kindName }}</template>
-        </i18n-t>
+        <b>{{ presetStudent.name }}（{{ presetStudent.studentNo }}）</b> · {{ tr('service.text.bookings', { kind: kindName }) }}
         <el-button link type="primary" @click="clearPreset">{{ tr('service.text.clearSelection') }}</el-button>
       </template>
     </el-alert>
 
-    <div class="stat-grid">
-      <div class="stat"><div class="stat-label">{{ tr('service.text.available') }}</div><div class="stat-value text-success">{{ counts.OPEN ?? 0 }}</div></div>
-      <div class="stat">
-        <div class="stat-label">{{ tr('service.text.booked') }}</div>
-        <div class="stat-value" style="color: #d97706">{{ counts.BOOKED ?? 0 }}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">{{ tr('service.text.completed') }}</div>
-        <div class="stat-value" style="color: var(--xh-primary)">{{ counts.DONE ?? 0 }}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">{{ tr('service.text.cancelled') }}</div>
-        <div class="stat-value" style="color: #94a3b8">{{ counts.CANCELLED ?? 0 }}</div>
-      </div>
-    </div>
-
     <div class="page-card">
       <div class="toolbar">
+        <div class="statuses">
+          <el-button :type="!q.status ? 'primary' : 'default'" plain @click="q.status = null; search()">{{ tr('common.all') }}</el-button>
+          <el-button v-for="o in dict.options('slotStatuses')" :key="o.value" plain :type="q.status === o.value ? 'primary' : 'default'" @click="q.status = o.value; search()">
+            {{ o.label }} {{ failed || loading ? '…' : counts[o.value] ?? 0 }}
+          </el-button>
+        </div>
         <el-date-picker
           v-model="q.range"
           type="daterange"
@@ -209,11 +209,15 @@ watch(
           style="width: 260px"
           @change="search" />
         <UserSelect v-model="q.hostId" :placeholder="tr('service.text.allHosts')" @change="search" />
-        <DictSelect v-model="q.status" dict="slotStatuses" :placeholder="tr('service.text.allStatuses')" @change="search" />
       </div>
 
-      <div v-loading="loading">
-        <el-empty v-if="!days.length" :description="tr('service.text.noSlotsInThisRangeClickPublishTimeSlots', { v0: kindName })" />
+      <el-alert v-if="failed" :title="tr('service.text.couldNotLoadTheListPleaseTryAgain')" type="error" :closable="false">
+        <el-button link @click="load">{{ tr('service.text.retry') }}</el-button>
+      </el-alert>
+      <div v-else v-loading="loading">
+        <el-empty v-if="!loading && !days.length" :description="q.status === 'OPEN' ? tr('service.svc.noSlots') : tr('service.text.noSlotsInThisRangeClickPublishTimeSlots', { v0: kindName })">
+          <el-button v-if="q.status === 'OPEN'" @click="showBatch = true">{{ tr('service.text.publishTimeSlots') }}</el-button>
+        </el-empty>
         <div v-for="d in days" :key="d.date" class="day">
           <div class="day-head">
             <span class="day-main">{{ dayTitle(d.date).main }}</span>
@@ -240,7 +244,7 @@ watch(
               <div v-if="s.bookingNote" class="slot-note">{{ tr('service.text.notes') }}{{ s.bookingNote }}</div>
               <div class="slot-ops">
                 <el-button v-if="s.status === 'OPEN' && !isPast(s)" size="small" type="primary" plain @click="openBook(s)">
-                  {{ tr('service.text.bookForStudent') }}
+                  {{ presetStudent ? tr('service.svc.bookFor', { name: presetStudent.name }) : tr('service.text.bookForStudent') }}
                 </el-button>
                 <el-button v-if="s.status === 'BOOKED' || s.status === 'DONE'" size="small" type="primary" link @click="openRecord(s)">
                   {{ s.record ? tr('service.text.viewRecord') : tr('service.text.addRecord2') }}
@@ -248,13 +252,16 @@ watch(
                 <el-button v-if="s.status === 'BOOKED' && !s.record" size="small" link @click="cancelBooking(s)">
                   {{ tr('service.text.cancelBooking') }}
                 </el-button>
-                <el-button v-if="!s.record" size="small" link type="danger" @click="remove(s)">{{ tr('common.delete') }}</el-button>
+                <el-dropdown v-if="!s.record" trigger="click" @command="remove(s)">
+                  <el-button size="small" link>{{ tr('common.more') }}</el-button>
+                  <template #dropdown><el-dropdown-menu><el-dropdown-item command="delete">{{ tr('service.text.deleteTimeSlot') }}</el-dropdown-item></el-dropdown-menu></template>
+                </el-dropdown>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <div v-if="total > q.pageSize" class="pager">
+      <div v-if="!failed && total > q.pageSize" class="pager">
         <el-pagination
           v-model:current-page="q.page"
           :page-size="q.pageSize"
@@ -292,6 +299,11 @@ watch(
 </template>
 
 <style scoped>
+.statuses { display: flex; flex-wrap: wrap; gap: 6px; }
+.statuses .el-button { margin: 0; }
+.slot-who, .day-head, .slot-top { flex-wrap: wrap; }
+.slot { min-width: 0; overflow-wrap: anywhere; }
+.slot-ops .el-button { white-space: normal; height: auto; }
 .preset { margin-bottom: 14px; }
 .day { margin-bottom: 18px; }
 .day-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--xh-border); }
@@ -303,7 +315,7 @@ watch(
 .slot.st-booked { border-left-color: #f59e0b; background: #fffbeb; }
 .slot.st-done { border-left-color: var(--xh-primary); background: var(--xh-primary-soft); }
 .slot.st-cancelled { border-left-color: #cbd5e1; opacity: 0.7; }
-.slot.past { opacity: 0.65; }
+.slot.past:not(.st-done) { opacity: 0.75; }
 .slot-top { display: flex; justify-content: space-between; align-items: center; }
 .slot-time { font-weight: 700; font-size: 15px; }
 .slot-who { display: flex; align-items: center; gap: 6px; min-height: 22px; }
@@ -312,6 +324,9 @@ watch(
 .slot-ops { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .slot-ops .el-button + .el-button { margin-left: 0; }
 @media (max-width: 767px) {
-  .slots { grid-template-columns: 1fr; }
+  .slots { grid-template-columns: minmax(0, 1fr); }
+  .slot-ops { justify-content: flex-end; }
+  .slot-ops .el-button, .statuses .el-button { min-height: 44px; }
+  .slot-ops > .el-button--primary { order: 1; }
 }
 </style>

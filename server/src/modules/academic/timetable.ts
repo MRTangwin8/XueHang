@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
+import { fmtZoned, zonedDateTime } from '../../lib/time'
 import { parse, zId } from '../../lib/http'
 import { hasPerm, staff, student, studentOnly } from '../../plugins/auth'
 import { config, label, manage, periods, slotsOf, termFor, view } from './shared'
@@ -49,8 +50,16 @@ async function list(req: FastifyRequest, mode: Mode) {
     select: { id: true, classGroupId: true, termSlot: true, status: true, startAt: true, endAt: true, roomId: true,
       plannedStartAt: true, plannedRoomId: true, teacher: { select: label } }, orderBy: { startAt: 'asc' },
   })
+  const slots = new Map(rows.map(r => [r.classGroupId, slotsOf(r.slots)]))
+  const tz = term.campus.timezone
   const changes = sessions.flatMap(s => {
     const flags = marks(s)
+    const slot = slots.get(s.classGroupId!)?.find(p => p.id === s.termSlot)
+    const period = slot && table[slot.period - 1]
+    if (period && !flags.includes('TIME')) {
+      const day = fmtZoned(s.plannedStartAt ?? s.startAt, 'YYYY-MM-DD', tz)
+      if (+s.startAt !== +zonedDateTime(day, period.start, tz) || +s.endAt !== +zonedDateTime(day, period.end, tz)) flags.push('TIME')
+    }
     if (!flags.length || (q.roomId && s.roomId !== q.roomId && s.plannedRoomId !== q.roomId)) return []
     return [{ ...s, marks: flags, sectionId: byGroup.get(s.classGroupId!), roomName: names.get(s.roomId ?? -1),
       plannedRoomName: names.get(s.plannedRoomId ?? -1) }]

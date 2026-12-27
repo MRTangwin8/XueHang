@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "选择学生",
+    planHint: "选择学生后，可查看志愿院校、出愿进度和指导记录。",
+    targetCount: "已有 {n} 个志愿",
+    addTarget: "新增志愿院校",
+    emptyPlan: "该学生还没有进学计划。",
     active: "未归档",
     limit: "最多显示 500 条，请缩小筛选范围。",
     title: "进学管理",

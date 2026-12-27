@@ -17,17 +17,23 @@ const loading = ref(false), exporting = ref(false), publishing = ref(false)
 const panels = ref<string[]>([])
 const groups = computed(() => book.value?.settings.categories.map(c => ({ ...c, columns: book.value!.items.filter(i => i.categoryId === c.id) })) ?? [])
 const sum = computed(() => +groups.value.reduce((n, c) => n + c.weight, 0).toFixed(6))
+const error = ref('')
 let version = 0
 async function load() {
   const id = Number(route.params.id), v = ++version
   if (book.value?.group.id !== id) book.value = undefined
-  loading.value = true
+  error.value = ''; loading.value = true
   try {
     const data = await books.get(id)
     if (v === version) {
       if (!book.value || !book.value.created) panels.value = data.items.length ? [] : ['items']
       book.value = data
     }
+  } catch (e: any) {
+    if (v !== version) return
+    const status = e?.response?.status
+    error.value = status === 403 ? 'gradebook.denied' : status === 404 ? 'gradebook.missingBook' : 'academic.loadFailed'
+    if (status === 403 || status === 404) book.value = undefined
   } finally { if (v === version) loading.value = false }
 }
 watch(() => route.params.id, load, { immediate: true })
@@ -56,6 +62,10 @@ function back() {
         <el-button type="primary" icon="Setting" @click="settings?.show()">{{ t('gradebook.settings') }}</el-button>
       </template>
     </div>
+    <el-alert v-if="error" type="error" :title="t(error)" :closable="false">
+      <el-button v-if="error === 'academic.loadFailed'" @click="load">{{ t('common.refresh') }}</el-button>
+      <el-button v-else @click="back">{{ t('common.back') }} · {{ t('gradebook.title') }}</el-button>
+    </el-alert>
     <template v-if="book">
       <Settings ref="settings" :book="book" @saved="load" />
       <Adjustment ref="adjustment" :book="book" @saved="load" />
@@ -76,6 +86,7 @@ function back() {
             </el-collapse-item>
           </el-collapse>
         </div>
+        <el-alert v-if="book.warnings.unpublished.length" type="warning" show-icon :closable="false" :title="t('gradebook.unpublished', { names: book.warnings.unpublished.join(', ') })" />
         <el-alert v-for="(w, i) in book.warnings.duplicates" :key="i" type="warning" show-icon :closable="false" :title="t('gradebook.duplicate', w)" />
         <el-alert v-if="book.warnings.ungraded" type="warning" show-icon :closable="false" :title="t('gradebook.pending', { n: book.warnings.ungraded })" />
         <el-alert v-if="book.warnings.hidden" type="info" show-icon :closable="false" :title="t('gradebook.hiddenHint', { n: book.warnings.hidden })" />
@@ -88,7 +99,7 @@ function back() {
               </template>
             </el-table-column>
             <el-table-column v-for="(g, n) in groups" :key="g.id" :label="g.name + ' · ' + g.weight + '%'" align="center">
-              <el-table-column v-for="item in g.columns" :key="item.id" :label="item.name + (item.visible ? '' : ' · ' + t('gradebook.hidden'))" :width="item.source === 'MANUAL' ? 194 : 155">
+              <el-table-column v-for="item in g.columns" :key="item.id" :label="item.name + (item.visible ? '' : ' · ' + t('gradebook.hidden'))" :min-width="item.source === 'MANUAL' ? 194 : 155">
                 <template #default="{ row }: any"><Mark :item="item" :student-id="row.studentId" :cell="row.cells[item.id]" :dropped="row.categories[n].dropped.includes(item.id)" :zero="book.settings.missingPolicy === 'zero'" @saved="load" /></template>
               </el-table-column>
               <el-table-column :label="t('gradebook.average')" width="105">

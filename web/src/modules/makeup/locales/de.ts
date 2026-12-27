@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "Laden fehlgeschlagen. Bitte aktualisieren.",
+    go: "Unterricht nachholen",
+    backTodo: "Zurück zu offenen Nachholstunden",
     menu: {
       portal: "Unterricht nachholen",
       portalDetail: "Details zum Nachholen"
@@ -7,22 +10,22 @@ export default {
     panel: {
       title: "Material zum Nachholen",
       note: "Hinweise",
-      notePh: "Lernhinweise für abwesende Lernende (max. 2.000 Zeichen)",
+      notePh: "Lernhinweise für abwesende Schüler (max. 2.000 Zeichen)",
       links: "Aufzeichnungen und Materialien",
       linkTitlePh: "Linktitel (z. B. Unterrichtsaufzeichnung)",
       linkUrlPh: "https://...",
       addLink: "Link hinzufügen",
-      linksHint: "Bis zu 5 Links mit http:// oder https://. Nur berechtigte abwesende Lernende haben Zugriff.",
+      linksHint: "Bis zu 5 Links mit http:// oder https://. Nur berechtigte abwesende Schüler haben Zugriff.",
       needLinkTitle: "Linktitel eingeben",
       badLinkUrl: "Der Link muss mit http:// oder https:// beginnen",
       noPack: "Noch keine Hinweise oder Aufzeichnungen",
       autoPreview: "Automatisch zusammengestellte Inhalte",
       previewUnits: "Veröffentlichte Einheiten: {n}",
-      previewRecord: "Für Lernende sichtbarer Unterrichtsbericht",
+      previewRecord: "Für Schüler sichtbarer Unterrichtsbericht",
       previewAssignments: "Veröffentlichte Aufgaben: {n}",
       previewEmpty: "Ohne Einheiten, Unterrichtsberichte, Aufgaben oder Hinweise wird nichts angezeigt.",
-      studentsTitle: "Berechtigte Lernende ({n})",
-      noStudents: "Keine berechtigten Lernenden",
+      studentsTitle: "Berechtigte Schüler ({n})",
+      noStudents: "Keine berechtigten Schüler",
       notified: "Benachrichtigt",
       viewed: "Angesehen",
       done: "Erledigt",
@@ -56,7 +59,7 @@ export default {
     rules: {
       makeupStatuses: "Anwesenheitsstatus für den Zugriff",
       makeupDays: "Anzeigedauer offener Aufgaben in Tagen",
-      makeupStatusesHint: "Lernende mit dem gewählten Status sehen Materialien und Aufzeichnungen. Änderungen gelten sofort. Mindestens einen Status wählen.",
+      makeupStatusesHint: "Schüler mit dem gewählten Status sehen Materialien und Aufzeichnungen. Änderungen gelten sofort. Mindestens einen Status wählen.",
       makeupDaysHint: "Offene Aufgaben erscheinen nach Unterrichtsende 1 bis 90 Tage auf der Startseite und unter „Offen“. Danach bleiben sie im Verlauf zugänglich.",
       makeupStatusesRequired: "Mindestens einen Anwesenheitsstatus wählen"
     }

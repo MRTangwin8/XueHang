@@ -102,6 +102,8 @@ export interface Quote {
   status: 'DRAFT' | 'ACCEPTED' | 'VOID' | 'CONVERTED'; orderNo?: string; updatedAt: string; expired: boolean; version: number; note: string | null
 }
 export interface OrderDetail extends OrderRow {
+  studentDeleted?: boolean
+  packVersion?: string
   items: Line[]
   updatedAt: string
   installments: Installment[]
@@ -121,10 +123,12 @@ export interface PaymentInput {
 }
 
 export interface OrderInput {
+  requestId?: string
   studentId: number
   items: Line[]
   installments: Installment[]
   quoteId?: number
+  quoteVersion?: number
   currency: string
   discountAmount: number
   discountReason: string | null
@@ -147,18 +151,19 @@ export const ordersApi = {
   products: (params: { type?: 'SINGLE' | 'PACKAGE'; q?: string; active?: boolean; campusId?: number }) => api.get<Product[]>('/orders/products', params),
   createProduct: (body: ProductInput) => api.post<Product>('/orders/products', body),
   updateProduct: (id: number, body: ProductInput) => api.put(`/orders/products/${id}`, body),
+  setProductActive: (id: number, active: boolean) => api.patch(`/orders/products/${id}`, { active }),
   deleteProduct: (id: number) => api.delete(`/orders/products/${id}`),
 
   list: (params: Record<string, unknown>) =>
     api.get<Paged<OrderRow> & { scope: string; sums: Record<string, { payable: number; paid: number; refunded: number; outstanding: number }> }>('/orders', params),
   get: (id: number) => api.get<OrderDetail>(`/orders/${id}`),
-  create: (body: OrderInput) => api.post<OrderRow>('/orders', body),
+  create: (body: OrderInput) => api.post<OrderRow & { salesId: number | null }>('/orders', body),
   update: (id: number, body: { updatedAt: string; items?: Line[]; installments?: Installment[]; note?: string | null; expireAt?: string | null; discountAmount?: number; discountReason?: string | null }) =>
     api.put<OrderRow>(`/orders/${id}`, body),
   cancel: (id: number) => api.post(`/orders/${id}/cancel`),
-  pay: (id: number, body: PaymentInput & { allowOver?: boolean }) => api.post(`/orders/${id}/payments`, body),
+  pay: (id: number, body: PaymentInput & { requestId?: string; allowOver?: boolean; updatedAt?: string }) => api.post<{ payment: Payment }>(`/orders/${id}/payments`, body),
   deletePayment: (pid: number) => api.delete(`/orders/payments/${pid}`),
-  refund: (id: number, body: { amount: number | null; method: string | null; refundedAt: string | null; reason: string | null; finishVip?: boolean }) =>
+  refund: (id: number, body: { requestId?: string; amount: number | null; method: string | null; refundedAt: string | null; reason: string | null; finishVipIds?: number[]; finishVip?: boolean; updatedAt?: string; packVersion?: string }) =>
     api.post(`/orders/${id}/refunds`, body),
 
   payments: (params: Record<string, unknown>) => api.get<Paged<Payment> & { sums: Sums }>('/orders/payments', params),

@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "Falha ao carregar. Atualize para tentar novamente.",
+    go: "Repor aula",
+    backTodo: "Voltar às reposições pendentes",
     menu: {
       portal: "Reposição de aulas",
       portalDetail: "Detalhes da reposição"

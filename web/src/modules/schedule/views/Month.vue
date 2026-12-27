@@ -16,7 +16,7 @@ import SessionDrawer from '../components/SessionDrawer.vue'
 
 const { t } = useI18n()
 
-const { q, canCreate, list, loading, sessions } = useScheduleFilters('month')
+const { q, canCreate, list, loading, failed, sessions } = useScheduleFilters('month')
 const toolbar = ref<InstanceType<typeof ScheduleToolbar>>()
 const isMobile = useIsMobile()
 const rooms = ref<Room[]>([])
@@ -38,11 +38,20 @@ const load = sessions(() => ({
   from: q.mode === 'calendar' ? gridStart.value : monthStart.value,
   to: q.mode === 'calendar' ? addDays(gridDates.value.at(-1)!, 1) : addDays(monthStart.value, monthDays.value),
 }))
-watch(() => [q.mode, q.campusId] as const, async ([mode, campus]) => {
-  if (mode !== 'room') return
-  const result = await scheduleApi.rooms(campus)
-  if (campus === q.campusId) rooms.value = result
-}, { immediate: true })
+const roomFailed = ref(false)
+let roomRequest = 0
+async function loadRooms() {
+  const seq = ++roomRequest
+  roomFailed.value = false
+  if (q.mode !== 'room') return
+  try {
+    const result = await scheduleApi.rooms(q.campusId)
+    if (seq === roomRequest) rooms.value = result
+  } catch {
+    if (seq === roomRequest) roomFailed.value = true
+  }
+}
+watch(() => [q.mode, q.campusId], loadRooms, { immediate: true })
 const monthCount = computed(() => list.value.filter(s => dateOf(s.startAt).startsWith(month.value)).length)
 const byDate = computed(() => {
   const m = new Map<string, SessionItem[]>()
@@ -84,7 +93,9 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
   <div class="page">
     <div class="page-card">
       <ScheduleToolbar ref="toolbar" page="month" :q="q" :can-create="canCreate"
-        :empty="!loading && !monthCount" @saved="load" />
+        :empty="!failed && !roomFailed && !loading && !monthCount" @saved="load" />
+      <div v-if="failed || roomFailed" class="summary">{{ t('schedule.loadFailed') }} <el-button @click="load(); loadRooms()">{{ t('common.refresh') }}</el-button></div>
+      <template v-else>
       <div class="summary">
         <b>{{ t('schedule.monthHeading', { year: month.slice(0, 4), month: month.slice(5) }) }}</b>
         <span class="muted">{{ t('schedule.totalSessions', { p0: monthCount }) }}</span>
@@ -169,6 +180,7 @@ const isWeekend = (d: string) => dayjs(d).isoWeekday() >= 6
         </table>
         <el-empty v-if="!matrixRooms.length" :description="t('schedule.noRooms')" />
       </div>
+      </template>
     </div>
 
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="load" />

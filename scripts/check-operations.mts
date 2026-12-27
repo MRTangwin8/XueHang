@@ -1,5 +1,6 @@
 /** 项目根目录：node --import tsx scripts/check-operations.mts。使用进程内请求和空白临时 SQLite。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -25,10 +26,12 @@ const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.
 })
 const sqlite = new (require('better-sqlite3'))(file)
 try { sqlite.exec(sql) } finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function send(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
   const url = '/api/' + path
@@ -63,8 +66,13 @@ try {
     await send(token,'GET',trial+'?day='+day(1),undefined,403)
   }
   assert.equal((await send(manage,'GET',trial+'?day='+day(1))).sessions.length,2)
-  const booking = { sessionId:a.id,status:'BOOKED' }
+  const booking = { sessionId:a.id,status:'BOOKED',note:'Bring parent' }
   const reserved = await send(sales,'POST',trial,booking)
+  const detail = await send(sales,'GET',`crm/customers/${c.id}`)
+  assert.equal(detail.updatedAt,c.updatedAt.toISOString())
+  assert.equal(detail.lastTrial.status,'BOOKED')
+  assert.equal(detail.lastTrial.note,booking.note)
+  await send(peer,'GET',`crm/customers/${c.id}`,undefined,403)
   const { RULES } = await import('../server/src/dict.ts')
   const { recycleIdleCustomers } = await import('../server/src/modules/crm/jobs.ts')
   RULES.customerRecycleEnabled = true; RULES.customerRecycleDays = 7
@@ -76,11 +84,15 @@ try {
   const attended = {...booking,updatedAt:reserved.updatedAt,status:'ATTENDED',note:'OK'}
   await send(sales,'POST',trial,attended,409)
   const cancelled = await send(sales,'POST',trial,{...attended,status:'CANCELLED'})
+  assert.match(cancelled.note,/^Bring parent\n【\d{4}-\d{2}-\d{2} 试听反馈】OK$/)
   assert.equal(await recycleIdleCustomers(),1)
   await db.customer.update({where:{id:c.id},data:{ownerId}})
   const again = await send(sales,'POST',trial,{...booking,updatedAt:cancelled.updatedAt})
   await db.session.update({where:{id:a.id},data:{startAt:new Date(Date.now()-5000)}})
-  await send(sales,'POST',trial,{...attended,updatedAt:again.updatedAt})
+  await send(sales,'POST',trial,attended,409)
+  const feedback = await send(sales,'POST',trial,{...attended,updatedAt:again.updatedAt,note:'Needs practice'})
+  assert.ok(feedback.note.startsWith(cancelled.note))
+  assert.match(feedback.note,/试听反馈】Needs practice$/)
   assert.equal(await recycleIdleCustomers(),0)
   assert.equal((await send(sales,'GET',pipeline)).counts.ATTENDED,1)
   assert.equal(await db.classGroupStudent.count(),0)
@@ -91,23 +103,52 @@ try {
   const pkg = await db.vipPackage.create({data:{studentId,name:'Math',totalHours:10,usedHours:5,pendingHours:2}})
   const renew = 'operations/renewals', path = renew+'/'+pkg.id
   assert.equal((await send(sales,'GET',renew+'?due=1')).items[0].hours,3)
+  assert.equal((await send(sales,'GET',renew)).items[0].student.canView,false)
   assert.equal((await send(sales,'GET',renew+'?hours=2&due=1')).total,0)
   const contact = {lastId:null,status:'CONTACTED',note:'Call',nextDate:day(1)}
   for(const token of [peer,other]) {
     assert.equal((await send(token,'GET',renew)).total,0)
     await send(token,'POST',path,contact,403)
   }
-  const saved = await send(sales,'POST',path,contact)
+  const attempts = await Promise.all([1,2].map(() => app.inject({method:'POST',url:'/api/'+path,payload:contact,headers:{authorization:'Bearer '+sales}})))
+  assert.deepEqual(attempts.map(r=>r.statusCode).sort(),[200,409])
+  const saved = attempts.find(r=>r.statusCode===200)!.json()
   assert.equal((await send(sales,'GET',renew+'?due=1')).total,0)
   await send(sales,'POST',path,contact,409)
   const reached = await send(sales,'POST',path,{...contact,lastId:saved.id,nextDate:day(0)})
   assert.equal((await send(sales,'GET',renew+'?due=1')).total,1)
-  await send(sales,'POST',path,{...contact,lastId:reached.id,status:'RENEWED'})
-  assert.equal((await send(sales,'GET',renew)).renewed,1)
+  const markedContact = await send(sales,'POST',path,{...contact,lastId:reached.id,status:'RENEWED'})
+  const marked = await send(sales,'GET',renew+'?orderState=marked')
+  assert.deepEqual([marked.total,marked.pending,marked.renewed,marked.marked,marked.ordered],[1,0,1,1,0])
+  assert.equal((await send(sales,'GET',renew+'?due=1')).total,0)
   assert.equal((await send(sales,'GET',path)).length,3)
   assert.equal(await db.order.count(),0)
   const order = {studentId,campusId,salesId:ownerId,payableAmount:1000,listAmount:1000,orderNo:'J'}
+  const at = (days:number) => new Date(Date.parse(markedContact.createdAt)+days*86400000)
+  const paidOrder = {...order,status:'PAID',paidAmount:1000}
+  const source = await db.order.create({data:{...paidOrder,orderNo:'Source',createdAt:at(-1)}})
+  await db.vipPackage.update({where:{id:pkg.id},data:{createdAt:at(-10),orderId:source.id}})
+  await db.order.createMany({data:[
+    {...paidOrder,orderNo:'Too early',createdAt:at(-8)},
+    {...paidOrder,orderNo:'Void',status:'CANCELLED',createdAt:at(-1)},
+    {...paidOrder,orderNo:'Deleted',deletedAt:at(0),createdAt:at(-1)},
+  ]})
+  assert.equal((await send(sales,'GET',renew+'?orderState=ordered')).total,0)
+  const prior = await db.order.create({data:{...paidOrder,orderNo:'Prior',campusId:west.id,createdAt:at(-7)}})
+  const restricted = (await send(manage,'GET',renew+'?orderState=ordered')).items[0]
+  assert.equal(restricted.ordered,true)
+  const match = renew+'?packageId='+pkg.id
+  assert.equal((await send(manage,'GET',match)).items[0].orderId,undefined)
+  assert.equal((await send(sales,'GET',match)).items[0].orderId,prior.id)
+  assert.equal((await send(peer,'GET',match)).total,0)
+  assert.equal((await send(sales,'GET',renew+'?packageId='+(pkg.id+1))).total,0)
+  for (const key of ['orderId','orderNo','payableAmount','paidAmount']) assert.ok(!(key in restricted))
+  assert.equal((await send(sales,'GET',renew)).items[0].orderId,prior.id)
   const o = await db.order.create({data:order})
+  const ordered = await send(sales,'GET',renew+'?orderState=ordered')
+  assert.deepEqual([ordered.total,ordered.marked,ordered.ordered,ordered.items[0].orderId],[1,0,1,o.id])
+  assert.equal((await send(sales,'GET',renew+'?orderState=marked')).total,0)
+  assert.equal((await send(sales,'GET',path)).length,3)
   await db.order.create({data:{...order,orderNo:'C',currency:'CNY'}})
   const debts='operations/debts', plan=debts+'/'+o.id
   const input={updatedAt:o.updatedAt.toISOString(),rows:[{dueDate:day(0),amount:600},{dueDate:day(-1),amount:400}]}
@@ -116,9 +157,14 @@ try {
   await send(other,'PUT',plan,input,403)
   await send(manage,'PUT',plan,{...input,rows:input.rows.slice(1)},400)
   await send(manage,'PUT',plan,{...input,rows:input.rows.map(r=>({...r,dueDate:day(0)}))},400)
-  await send(manage,'PUT',plan,input)
+  const version = await send(manage,'PUT',plan,input)
+  assert.notEqual(version.updatedAt,input.updatedAt)
+  await send(manage,'PUT',plan,{...input,updatedAt:version.updatedAt})
   await send(manage,'PUT',plan,input,409)
   const initial = await send(sales,'GET',debts)
+  assert.deepEqual(initial.items[0].student,{name:'Student',studentNo:'S1'})
+  const viewer = await staff('debtViewer',campusId,['order.all','student.all'])
+  assert.deepEqual((await send(viewer,'GET',debts)).items[0].student,{id:studentId,name:'Student',studentNo:'S1'})
   assert.deepEqual(initial.totals,{JPY:{balance:1000,overdue:400},CNY:{balance:1000,overdue:0}})
   assert.equal((await send(sales,'GET','service/dashboard')).todos.find(t=>t.key==='lateOrders').count,1)
   const pay = (amount:number)=>send(manage,'POST',`orders/${o.id}/payments`,{amount,method:'现金'})
@@ -195,8 +241,10 @@ try {
   invalidatePrincipal()
   const { maskIp } = await import('../server/src/lib/ipmatch.ts')
   assert.deepEqual(['1.22.33.41','::ffff:10.0.0.7','2001:db8::a',null].map(maskIp), ['1.**.**.1','1.**.**.7','2:**:**:a',null])
-  await db.operationLog.createMany({ data: [{ action:'login', entity:'Probe', ip:'203.0.113.45' },
-    { action:'update', entity:'Rules', ip:null, detail:'{"studentCheckInIps":"203.0.113.0/24","x":1}' }] })
+  // 按校区管理日志的人只看得到本校区操作人的记录
+  const { id: userId } = await db.user.findUniqueOrThrow({ where: { staffNo:'auditor' } })
+  await db.operationLog.createMany({ data: [{ userId, action:'login', entity:'Probe', ip:'203.0.113.45' },
+    { userId, action:'update', entity:'Rules', ip:null, detail:'{"studentCheckInIps":"203.0.113.0/24","x":1}' }] })
   await db.user.update({ where: { staffNo:'auditor' }, data: { lastLoginIp:'203.0.113.45' } })
   RULES.studentCheckInIps = '203.0.113.0/24'
   for (const [token, ip, hits] of [[full,'203.0.113.45',2],[demo,'2.**.**.5',0]] as const) {
@@ -264,8 +312,25 @@ try {
   await standalone.close()
   assert.equal(timers.length,4)
   assert.ok(timers.every(timer=>timer._destroyed))
+  const reviewer = await staff('reviewer', campusId, ['wage.review','document.manage'])
+  const { id: reviewerId } = await db.user.findUniqueOrThrow({where:{staffNo:'reviewer'}})
+  await db.wageReviewScope.create({data:{reviewerId,mode:'CUSTOM',users:{create:{userId:ownerId}}}})
+  const wage = {workDate:new Date('2001-01-10'),hours:1,hourlyRate:1000,amount:1000,content:'Lesson'}
+  await db.wageClaim.createMany({data:[{...wage,userId:ownerId},{...wage,userId:reviewerId}]})
+  const outside = await db.student.create({data:{name:'West',studentNo:'West',campusId:west.id}})
+  const doc = {title:'Draft',fileName:'draft.txt',fileUrl:'/uploads/draft.txt',lockAt:new Date(),dueAt:new Date()}
+  await db.documentRequest.createMany({data:[{...doc,studentId},{...doc,studentId:outside.id},{...doc,studentId,status:'RETURNED'}]})
+  const todos = (await send(reviewer,'GET','service/dashboard')).todos
+  const pending = todos.find(t=>t.key==='wagePending'), unassigned = todos.find(t=>t.key==='docUnassigned')
+  assert.equal(pending.link,'/hr/wage-review?status=PENDING&month=all')
+  assert.equal(pending.count,1)
+  assert.equal((await send(reviewer,'GET','service/wage?status=PENDING')).total,pending.count)
+  assert.equal(unassigned.link,'/service/documents?status=SUBMITTED')
+  assert.equal(unassigned.count,1)
+  assert.equal((await send(reviewer,'GET',unassigned.link.slice(1))).total,unassigned.count)
   console.log(`PASS: ${checks} HTTP checks — trials, scope, renewal reminders, plans and payment allocation`)
 } finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   unlinkSync(file)

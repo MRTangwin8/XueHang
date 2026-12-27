@@ -46,15 +46,19 @@ async function loadPreview() {
     preview.value = await courseApi.copyPreview(props.classId, { targetId: targetId.value, unitIds: unitIds.value, startSessionId: startSessionId.value })
     startSessionId.value = preview.value.startSessionId
     step.value = 2
+  } catch (err) {
+    startSessionId.value = preview.value?.startSessionId ?? null
+    throw err
   } finally {
     loading.value = false
   }
 }
 
 async function run() {
+  if (!preview.value || loading.value) return
   loading.value = true
   try {
-    const r = await courseApi.copy(props.classId, { targetId: targetId.value!, unitIds: unitIds.value, startSessionId: startSessionId.value, copyHomework: copyHomework.value })
+    const r = await courseApi.copy(props.classId, { targetId: targetId.value!, unitIds: unitIds.value, startSessionId: startSessionId.value, copyHomework: copyHomework.value, mapping: preview.value.mapping })
     let msg = t('course.copy.done', { units: r.units, homework: r.homework })
     if (r.homeworkSkipped || r.skippedQuizzes) msg += ' ' + t('course.copy.doneSkipped', { hw: r.homeworkSkipped, quiz: r.skippedQuizzes })
     ElMessage.success({ message: msg, duration: 5000 })
@@ -71,7 +75,7 @@ async function run() {
     <template v-if="step === 1">
       <el-form label-position="top" @submit.prevent>
         <el-form-item :label="t('course.copy.target')" required>
-          <el-select v-model="targetId" filterable style="width: 100%" :placeholder="t('course.copy.targetPh')">
+          <el-select v-model="targetId" :disabled="loading" filterable @change="startSessionId = null" style="width: 100%" :placeholder="t('course.copy.targetPh')">
             <el-option v-for="g in targets" :key="g.id" :value="g.id" :label="g.name">
               <span>{{ g.name }}</span>
               <span class="muted opt-note">{{ g.status === 'FINISHED' ? t('course.list.finished') : fmtDate(g.startDate) }}</span>
@@ -98,7 +102,7 @@ async function run() {
     <template v-else-if="preview">
       <div class="start">
         <span>{{ t('course.copy.startFrom') }}</span>
-        <el-select v-model="startSessionId" style="width: 220px" @change="loadPreview">
+        <el-select v-model="startSessionId" :disabled="loading" style="width: 220px" @change="loadPreview">
           <el-option v-for="s in preview.targetSessions" :key="s.id" :value="s.id" :label="sessionLabel(s)" :disabled="s.hasUnit" />
         </el-select>
         <span class="muted small">{{ t('course.copy.startTip') }}</span>
@@ -106,11 +110,11 @@ async function run() {
       <el-table :data="preview.mapping" max-height="320" size="small">
         <el-table-column :label="t('course.copy.unit')" prop="title" min-width="180" />
         <el-table-column :label="t('course.copy.from')" width="150">
-          <template #default="{ row }">{{ row.from ? sessionLabel({ startAt: row.from }) : '—' }}</template>
+          <template #default="{ row }: any">{{ row.from ? sessionLabel({ startAt: row.from }) : '—' }}</template>
         </el-table-column>
         <el-table-column width="30"><template #default>→</template></el-table-column>
         <el-table-column :label="t('course.copy.to')" width="170">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <template v-if="row.to">{{ sessionLabel(row.to) }}</template>
             <span v-else-if="row.from" class="warn">{{ t('course.copy.noSession') }}</span>
             <span v-else class="muted">—</span>
@@ -129,7 +133,7 @@ async function run() {
         <el-button type="primary" :loading="loading" @click="loadPreview">{{ t('course.copy.next') }}</el-button>
       </template>
       <template v-else>
-        <el-button @click="step = 1">{{ t('common.back') }}</el-button>
+        <el-button :disabled="loading" @click="step = 1; startSessionId = null">{{ t('common.back') }}</el-button>
         <el-button type="primary" :loading="loading" @click="run">{{ t('course.copy.submit') }}</el-button>
       </template>
     </template>

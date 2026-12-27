@@ -25,10 +25,10 @@ export default {
     copied: "URL copiada",
     copyManual: "Copia manualmente la URL de arriba",
     hook: "Pega la dirección en Webhook URL y activa Use webhook. Activa las notificaciones y pulsa Verify.",
-    noSite: "Primero indica la URL del sistema en Ajustes del sistema → Correo electrónico.",
+    noSite: "Indica primero la URL del sitio en «Configuración de correo (SMTP)».",
     third: "3. Elegir y activar notificaciones",
     enabled: "Activar notificaciones de LINE",
-    privacy: "Los recordatorios de clase y los anuncios muestran el título y el texto. El resto solo muestra la categoría y el enlace de acceso.",
+    privacy: "Los recordatorios de clase muestran el título y el texto. Los anuncios de clase solo muestran el título. Las demás notificaciones solo muestran la categoría y el enlace de acceso.",
     kinds: {
       schedule: "Cambios de clase y recordatorios",
       notice: "Anuncios",

@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { claimVersion, stale, zVersion } from '../../lib/version-guard'
+import { prisma, type Tx } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zId, zIdParam, zOptStr } from '../../lib/http'
 import { forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
-import { createClassNotice } from '../../lib/classnotice'
+import { createClassNotice, noticeLinks, notifyClass } from '../../lib/classnotice'
 import { mailIfEnabled } from '../../lib/notify'
 import { assertCampus, campusLimit, hasPerm, inCampus, perm, staff, staffOnly, type StaffPrincipal } from '../../plugins/auth'
 import { assertUploadUrl, toPlainText } from './util'
@@ -86,7 +87,7 @@ export async function dispatchScheduledClassNotices(now = new Date(), onlyId?: n
   for (;;) {
     const scheduled = await prisma.notice.findMany({
       where: { ...dueNotices(now), id: { gt: cursor, equals: onlyId } },
-      select: { id: true }, orderBy: { id: 'asc' }, take: 200,
+      select: { id: true, updatedAt: true }, orderBy: { id: 'asc' }, take: 200,
     })
     if (!scheduled.length) break
     cursor = Number(scheduled[scheduled.length - 1]!.id)
@@ -94,19 +95,12 @@ export async function dispatchScheduledClassNotices(now = new Date(), onlyId?: n
       const id = Number(row.id)
       const link = `/portal/notices/${id}`
       const sent = await prisma.$transaction(async tx => {
-        const claim = await tx.notice.updateMany({ where: { id, ...dueNotices(now) }, data: { dispatchedAt: now } })
+        const claim = await tx.notice.updateMany({ where: { id, updatedAt: row.updatedAt, ...dueNotices(now) }, data: { dispatchedAt: now, updatedAt: row.updatedAt } })
         if (!claim.count) return null
         const n = await tx.notice.findUniqueOrThrow({ where: { id }, select: { classGroupId: true, title: true, publishedAt: true } })
         const log = { action: 'dispatch', entity: 'Notice', entityId: String(id), detail: n.publishedAt.toISOString() }
         if (!n.classGroupId) return null
-        const members = await tx.classGroupStudent.findMany({
-          where: { classGroupId: n.classGroupId, student: { deletedAt: null } },
-          select: { studentId: true, student: { select: { email: true } } },
-        })
-        const existing = await tx.notification.findMany({ where: { link: { in: [link, `/portal/notices?id=${id}`] } }, select: { studentId: true } })
-        const already = new Set(existing.map(e => e.studentId))
-        const targets = members.filter(m => !already.has(m.studentId))
-        if (targets.length) await tx.notification.createMany({ data: targets.map(({ studentId }) => ({ studentId, title: n.title, link })) })
+        const targets = await notifyClass(tx, id, n.classGroupId, n.title, link)
         await tx.operationLog.create({ data: log })
         return { title: n.title, targets }
       })
@@ -119,14 +113,23 @@ export async function dispatchScheduledClassNotices(now = new Date(), onlyId?: n
   return sentCount
 }
 
+async function withdraw(tx: Tx, id: number) {
+  const where = { OR: [{ link: { in: noticeLinks(id) } },
+    { link: { startsWith: '/portal/academic/timetable?termId=', endsWith: `&noticeId=${id}` } }] }
+  const rows = await tx.notification.findMany({ where, select: { id: true } })
+  if (!rows.length) return
+  await tx.linePush.updateMany({ where: { notificationId: { in: rows.map(r => r.id) }, status: 'PENDING' }, data: { status: 'SKIPPED' } })
+  await tx.notification.deleteMany({ where })
+}
+
 const noticeBody = z.object({
   title: z.string().trim().min(1, '请填写标题').max(200),
-  content: z.string().min(1, '请填写内容').max(100_000),
+  content: z.string().min(1, '请填写内容').transform(toPlainText).refine(v => Buffer.byteLength(v) <= 65000, '公告正文太长，请缩短后重试'),
   audience: AUD.default('STAFF'),
   pinned: z.boolean().default(false),
   campusId: z.number().int().optional().nullable(),
   classGroupId: z.coerce.number().int().positive().optional().nullable(),
-  publishedAt: z.coerce.date().optional(),
+  publishedAt: z.coerce.date().nullable().optional(),
 })
 
 function fileScope(me: StaffPrincipal) {
@@ -291,16 +294,14 @@ export default async function (app: FastifyInstance) {
       const created = await createClassNotice({
         classGroupId: g.id,
         title: b.title,
-        content: toPlainText(b.content),
+        content: b.content,
         authorId: me.id,
         createdAt: now,
         publishedAt,
-        notify: !isScheduled,
+        notify: !isScheduled, pinned: b.pinned,
       })
       if (!created) throw notFound('班课不存在')
-      const n = b.pinned
-        ? await prisma.notice.update({ where: { id: created.id }, data: { pinned: true }, include: noticeSelect })
-        : await prisma.notice.findUniqueOrThrow({ where: { id: created.id }, include: noticeSelect })
+      const n = await prisma.notice.findUniqueOrThrow({ where: { id: created.id }, include: noticeSelect })
       await audit(req, 'create', 'Notice', n.id, { title: n.title, classGroupId: g.id, scheduled: isScheduled })
       return n
     }
@@ -309,7 +310,7 @@ export default async function (app: FastifyInstance) {
     const { classGroupId: _cg, ...rest } = b
     void _cg
     const n = await prisma.notice.create({
-      data: { ...rest, classGroupId: null, content: toPlainText(b.content), authorId: me.id, publishedAt },
+      data: { ...rest, classGroupId: null, content: b.content, authorId: me.id, publishedAt },
       include: noticeSelect,
     })
     await audit(req, 'create', 'Notice', n.id, { title: n.title })
@@ -319,65 +320,68 @@ export default async function (app: FastifyInstance) {
   app.put('/notices/:id', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(noticeBody, req.body)
-    const old = await prisma.notice.findFirst({
-      where: { id, deletedAt: null },
-      include: { classGroup: { select: { id: true, campusId: true, teacherId: true, deletedAt: true } } },
-    })
-    if (!old || (old.classGroupId == null && !inCampus(me, old.campusId))) throw notFound('通知不存在')
-
-    if (old.classGroupId != null) {
-      const manageAll = hasPerm(me, 'notice.manage') && inCampus(me, old.classGroup?.campusId ?? old.campusId)
-      const isOwnTeacher = !!old.classGroup && !old.classGroup.deletedAt && old.classGroup.teacherId === me.id && old.authorId === me.id
-      if (!manageAll && !isOwnTeacher) throw forbidden('无权编辑该课程公告')
-    } else if (!hasPerm(me, 'notice.manage')) {
-      throw forbidden('没有编辑全校公告的权限')
-    }
-
-    const nextClassGroupId = b.classGroupId !== undefined ? b.classGroupId : old.classGroupId
-    if (nextClassGroupId != null) {
-      const target = await prisma.classGroup.findFirst({
-        where: { id: nextClassGroupId, deletedAt: null },
-        select: { id: true, campusId: true, teacherId: true },
+    const { updatedAt, ...b } = parse(noticeBody.extend({ updatedAt: zVersion }), req.body)
+    const { saved, targets } = await prisma.$transaction(async tx => {
+      const claim = (version?: Date) => tx.notice.updateMany({ where: { id, deletedAt: null, updatedAt: version }, data: { updatedAt: new Date() } })
+      if (updatedAt) await claimVersion(updatedAt, claim)
+      else if (!(await claim()).count) throw notFound('通知不存在')
+      const old = await tx.notice.findFirst({
+        where: { id, deletedAt: null },
+        include: { classGroup: { select: { id: true, campusId: true, teacherId: true, deletedAt: true } } },
       })
-      if (!target) throw notFound('班课不存在')
-      if (nextClassGroupId !== old.classGroupId) {
-        if (!canManageClassNotice(me, target)) throw forbidden('无权将公告关联到该班课')
+      if (!old || (old.classGroupId == null && !inCampus(me, old.campusId))) throw notFound('通知不存在')
+
+      if (old.classGroupId != null) {
+        const manageAll = hasPerm(me, 'notice.manage') && inCampus(me, old.classGroup?.campusId ?? old.campusId)
+        const isOwnTeacher = !!old.classGroup && !old.classGroup.deletedAt && old.classGroup.teacherId === me.id && old.authorId === me.id
+        if (!manageAll && !isOwnTeacher) throw forbidden('无权编辑该课程公告')
+      } else if (!hasPerm(me, 'notice.manage')) {
+        throw forbidden('没有编辑全校公告的权限')
       }
-      const n = await prisma.notice.update({
-        where: { id, campusId: old.campusId, classGroupId: old.classGroupId, deletedAt: null },
-        data: {
-          title: b.title,
-          content: toPlainText(b.content),
-          pinned: b.pinned,
-          audience: 'STUDENT',
-          campusId: target.campusId,
-          classGroupId: target.id,
-          publishedAt: b.publishedAt ?? old.publishedAt,
-        },
-        include: noticeSelect,
-      })
-      if (n.publishedAt <= new Date()) await dispatchScheduledClassNotices(new Date(), id)
-      await audit(req, 'update', 'Notice', id, { title: n.title, classGroupId: target.id })
-      return n
-    }
 
-    if (!hasPerm(me, 'notice.manage')) throw forbidden('没有将课程公告改为全校公告的权限')
-    assertCampus(me, b.campusId === undefined ? old.campusId : b.campusId)
-    const { classGroupId: _cg, ...rest } = b
-    void _cg
-    const n = await prisma.notice.update({
-      where: { id, campusId: old.campusId, classGroupId: old.classGroupId, deletedAt: null },
-      data: { ...rest, classGroupId: null, content: toPlainText(b.content), publishedAt: b.publishedAt ?? old.publishedAt },
-      include: noticeSelect,
+      const publishedAt = b.publishedAt === null ? new Date() : b.publishedAt ?? old.publishedAt
+      const nextClassGroupId = b.classGroupId !== undefined ? b.classGroupId : old.classGroupId
+      const changed = nextClassGroupId !== old.classGroupId
+      if (nextClassGroupId != null) {
+        const target = await tx.classGroup.findFirst({
+          where: { id: nextClassGroupId, deletedAt: null },
+          select: { id: true, campusId: true, teacherId: true },
+        })
+        if (!target) throw notFound('班课不存在')
+        if (changed && !canManageClassNotice(me, target)) throw forbidden('无权将公告关联到该班课')
+        const now = new Date()
+        const rescheduled = changed || (old.dispatchedAt != null && publishedAt > now)
+        if (rescheduled && old.classGroupId != null) await withdraw(tx, id)
+        const dispatch = (rescheduled || !old.dispatchedAt) && publishedAt <= now
+        const saved = await tx.notice.update({
+          where: { id }, data: {
+            title: b.title, content: b.content, pinned: b.pinned, audience: 'STUDENT',
+            campusId: target.campusId, classGroupId: target.id, publishedAt,
+            dispatchedAt: dispatch ? now : rescheduled ? null : old.dispatchedAt,
+          }, include: noticeSelect,
+        })
+        const targets = dispatch ? await notifyClass(tx, id, target.id, saved.title, `/portal/notices/${id}`) : []
+        if (dispatch) await tx.operationLog.create({ data: { action: 'dispatch', entity: 'Notice', entityId: String(id), detail: publishedAt.toISOString() } })
+        else if (!rescheduled && old.title !== saved.title) {
+          await tx.notification.updateMany({ where: { link: { in: noticeLinks(id) } }, data: { title: saved.title } })
+        }
+        return { saved, targets }
+      }
+      if (!hasPerm(me, 'notice.manage')) throw forbidden('没有将课程公告改为全校公告的权限')
+      assertCampus(me, b.campusId === undefined ? old.campusId : b.campusId)
+      if (changed) await withdraw(tx, id)
+      const saved = await tx.notice.update({ where: { id }, data: { ...b, publishedAt, classGroupId: null, dispatchedAt: null }, include: noticeSelect })
+      return { saved, targets: [] }
     })
-    await audit(req, 'update', 'Notice', id, { title: n.title })
-    return n
+    for (const { student } of targets) void mailIfEnabled(student.email, saved.title, { link: `/portal/notices/${id}` })
+    await audit(req, 'update', 'Notice', id, { title: saved.title, classGroupId: saved.classGroupId })
+    return saved
   })
 
   app.delete('/notices/:id', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.query)
     const old = await prisma.notice.findFirst({
       where: { id, deletedAt: null },
       include: { classGroup: { select: { id: true, campusId: true, teacherId: true, deletedAt: true } } },
@@ -390,8 +394,12 @@ export default async function (app: FastifyInstance) {
     } else if (!hasPerm(me, 'notice.manage')) {
       throw forbidden('没有删除全校公告的权限')
     }
-    const r = await prisma.notice.updateMany({ where: { id, campusId: old.campusId, classGroupId: old.classGroupId, deletedAt: null }, data: { deletedAt: new Date() } })
-    if (!r.count) throw notFound('通知不存在')
+    await prisma.$transaction(async tx => {
+      const r = await tx.notice.updateMany({ where: { id, campusId: old.campusId, classGroupId: old.classGroupId, deletedAt: null,
+        updatedAt: updatedAt ? new Date(updatedAt) : undefined }, data: { deletedAt: new Date() } })
+      if (!r.count) throw updatedAt ? stale() : notFound('通知不存在')
+      await withdraw(tx, id)
+    })
     await audit(req, 'delete', 'Notice', id)
     return { ok: true }
   })

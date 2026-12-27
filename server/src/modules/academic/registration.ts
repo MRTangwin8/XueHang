@@ -2,10 +2,12 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { AcademicTerm } from '../../generated/prisma/client'
 import { RULES } from '../../dict'
 import { badRequest, conflict, forbidden } from '../../lib/errors'
+import { withLock } from '../../lib/lock'
+import { stale } from '../../lib/version-guard'
 import type { Tx } from '../../lib/prisma'
 import type { StaffPrincipal, StudentPrincipal } from '../../plugins/auth'
 import { prerequisites } from './catalog'
-import { atomic, scope, slotsOf } from './shared'
+import { scope, slotsOf } from './shared'
 
 type Actor = StaffPrincipal | StudentPrincipal
 export type Priority = { kind: 'RANDOM' | 'YEAR' | 'PROGRAM'; programId?: number }
@@ -34,12 +36,14 @@ export const cap = (t: Pick<AcademicTerm, 'creditCap'>) => t.creditCap ?? RULES.
 export async function transaction<T>(fn: (tx: Tx) => Promise<T>) {
   for (let i = 0; ; i++) {
     if (!RULES.academicEnabled) throw forbidden('学期制教务未开启')
-    try { return await atomic(fn) } catch (err) {
-      // 首次发号可能并发插入同一序列。等 atomic 回滚后重开整个事务（PG 冲突后原事务已中止）。
+    try {
+      return await withLock('schedule', fn, { isolationLevel: 'Serializable' })
+    } catch (err) {
+      // 首次发号可能并发插入同一序列。等事务回滚后重试（PG 冲突后原事务已中止）。
       const { code } = err as { code?: string }
       if (code !== 'P2034' && code !== 'P2002') throw err
       if (i === 3 && code === 'P2002') throw err
-      if (i === 3) throw conflict('选课记录已变化，请刷新后重试')
+      if (code === 'P2034') throw conflict('选课记录已变化，请刷新后重试') // withLock 里已经重试过
       await new Promise(resolve => setTimeout(resolve, (i + 1) * 20))
     }
   }
@@ -88,6 +92,10 @@ async function takeSeat(tx: Tx, s: Section, studentId: number) {
     ...(s.capacity != null && { seatsTaken: { lt: s.capacity } }) }, data: { seatsTaken: { increment: 1 } } })
   if (!taken.count) return false
   await tx.classGroupStudent.create({ data: { classGroupId: s.classGroupId, studentId } })
+  if (s.examLockedAt) {
+    const { addLockedEligibility } = await import('../registrar/exams')
+    await addLockedEligibility(tx, s.id, studentId, s.examLockedAt, s.examRate, s.term.campusId)
+  }
   return true
 }
 
@@ -133,14 +141,15 @@ export async function promote(tx: Tx, me: Actor, s: Section): Promise<Alert | nu
   return (await fillSeats(tx, me, s, 1))[0] ?? null
 }
 
-export async function fillSeats(tx: Tx, me: Actor, s: Section, max = Infinity) {
+export async function fillSeats(tx: Tx, me: Actor, s: Section, max = Infinity, skipped?: { studentId: number; reason: string }[]) {
   const alerts: Alert[] = []
   const free = Math.min(max, s.capacity == null ? Infinity : s.capacity - s.seatsTaken)
   if (free <= 0) return alerts
   const waiting = await tx.courseRegistration.findMany({ where: { sectionId: s.id, status: 'WAITLIST' },
     orderBy: [{ rank: 'asc' }, { id: 'asc' }], select: { id: true, studentId: true, rank: true } })
   for (const r of waiting) {
-    if (await eligibility(tx, s, r.studentId)) continue
+    const reason = await eligibility(tx, s, r.studentId)
+    if (reason) { skipped?.push({ studentId: r.studentId, reason }); continue }
     if (!await takeSeat(tx, s, r.studentId)) break
     await tx.courseRegistration.update({ where: { id: r.id, status: 'WAITLIST' }, data: { status: 'CONFIRMED', decidedAt: new Date() } })
     await log(tx, s, me, r.studentId, 'PROMOTE', { rank: r.rank })
@@ -150,16 +159,20 @@ export async function fillSeats(tx: Tx, me: Actor, s: Section, max = Infinity) {
   return alerts
 }
 
-export async function drop(tx: Tx, me: Actor, sectionId: number, studentId: number, automatic = false) {
+export async function drop(tx: Tx, me: Actor, sectionId: number, studentId: number, automatic = false,
+  expected: { expectedStatus?: string; updatedAt?: string } = {}) {
   if (me.type === 'student' && me.id !== studentId) throw forbidden()
   const row = await tx.courseRegistration.findFirst({ where: { sectionId, studentId, status: { in: active } } })
   const s = await sectionFor(tx, me, sectionId, !!row)
+  if ((!automatic && !expected.expectedStatus && row?.status === 'CONFIRMED') ||
+    (expected.expectedStatus && expected.expectedStatus !== row?.status) ||
+    (expected.updatedAt && Date.parse(expected.updatedAt) !== row?.updatedAt.getTime())) throw stale()
   const stage = phase(s.term)
   if (me.type === 'student' && stage === 'CLOSED') throw badRequest('当前不在选课期或修改期')
   if (!row) throw badRequest('没有可取消的选课记录')
   if (automatic && me.type === 'staff') await tx.courseGrade.deleteMany({ where: { studentId, sectionId, status:'DRAFT', attempts:{none:{}} } })
   if (await tx.courseGrade.count({ where: { studentId, sectionId } })) throw badRequest('该学员已有科目成绩，不能取消选课')
-  const changed = await tx.courseRegistration.updateMany({ where: { id: row.id, status: row.status }, data: { status: 'DROPPED', decidedAt: new Date() } })
+  const changed = await tx.courseRegistration.updateMany({ where: { id: row.id, status: row.status, updatedAt: row.updatedAt }, data: { status: 'DROPPED', decidedAt: new Date() } })
   if (!changed.count) throw conflict('选课记录已变化，请刷新后重试')
   await log(tx, s, me, studentId, me.type === 'staff' ? 'STAFF_DROP' : 'DROP', { before: row.status })
   if (row.status !== 'CONFIRMED') return null
@@ -180,7 +193,6 @@ export async function lottery(tx: Tx, me: StaffPrincipal, id: number, priority: 
   if (!locked.count) throw badRequest('该科目已抽签')
   const pending = await tx.courseRegistration.findMany({ where: { sectionId: id, status: 'APPLIED' },
     select: { studentId: true, student: { select: { academicYear: true, programId: true } } } })
-  if (!pending.length) throw badRequest('没有待抽签的申请')
   const seed = randomBytes(24).toString('hex')
   const order = drawOrder(seed, priority, pending.map(r => ({ studentId: r.studentId, ...r.student })))
   const ranking = [], alerts: Alert[] = []

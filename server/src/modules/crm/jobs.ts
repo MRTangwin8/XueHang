@@ -23,21 +23,19 @@ export async function recycleIdleCustomers(log?: FastifyInstance['log']): Promis
   }
   const idle = await prisma.customer.findMany({
     where: { ...eligible, ownerId: { not: null } },
-    select: { id: true, ownerId: true }, orderBy: { id: 'asc' }, take: 500,
+    select: { id: true, ownerId: true, name: true, updatedAt: true }, orderBy: { id: 'asc' }, take: 500,
   })
   if (!idle.length) return 0
-  const byOwner = new Map<number, number[]>()
-  for (const c of idle) byOwner.set(c.ownerId!, [...(byOwner.get(c.ownerId!) ?? []), c.id])
+  const byOwner = new Map<number, typeof idle>()
+  for (const c of idle) byOwner.set(c.ownerId!, [...(byOwner.get(c.ownerId!) ?? []), c])
   let count = 0
   for (const [userId, all] of byOwner) for (let i = 0; i < all.length; i += 50) {
-    const ids = all.slice(i, i + 50)
+    const rows = all.slice(i, i + 50)
     const result = await prisma.$transaction(async tx => {
       // 逐条复核归属与保护期，回收、通知和日志只记录实际更新成功的客户。
-      const rows = await tx.customer.findMany({ where: { ...eligible, ownerId: userId, id: { in: ids } }, select: { id: true, name: true } })
-      if (!rows.length) return null
       const moved = []
       for (const row of rows) {
-        const r = await tx.customer.updateMany({ where: { ...eligible, ownerId: userId, id: row.id }, data: { ownerId: null, assignedAt: null } })
+        const r = await tx.customer.updateMany({ where: { ...eligible, ownerId: userId, id: row.id, updatedAt: row.updatedAt }, data: { ownerId: null, assignedAt: null } })
         if (r.count) moved.push(row)
       }
       if (!moved.length) return null

@@ -16,7 +16,7 @@ export default {
   },
   "audiences": {
     "STAFF": "Personal docente y administrativo",
-    "STUDENT": "Alumno",
+    "STUDENT": "Estudiante",
     "ALL": "Todos"
   },
   "userIdentities": {
@@ -250,10 +250,10 @@ export default {
   },
   "discountReasons": {
     "合作校优惠": "Descuento de centro asociado",
-    "老生新报": "Nueva inscripción de antiguo alumno",
+    "老生新报": "Nueva inscripción de antiguo estudiante",
     "学费折扣": "Descuento de matrícula",
     "优惠券": "Cupón",
-    "优秀学生免费课程": "Curso gratuito para alumnos destacados",
+    "优秀学生免费课程": "Curso gratuito para estudiantes destacados",
     "其他": "Otros"
   },
   "roomKinds": {

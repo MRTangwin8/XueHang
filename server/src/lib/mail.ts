@@ -5,7 +5,10 @@
  */
 import nodemailer, { type Transporter } from 'nodemailer'
 import { z } from 'zod'
-import { prisma } from './prisma'
+import { prisma, type Tx } from './prisma'
+import { withLock } from './lock'
+import { parse } from './http'
+import { digest, stale } from './version-guard'
 import { badRequest } from './errors'
 import { openSecret, sealSecret } from './secret'
 
@@ -47,35 +50,53 @@ const DEFAULTS: SmtpStored = {
 let cache: SmtpStored | null = null
 let transporter: Transporter | null = null
 
-export async function getSmtp(): Promise<SmtpStored> {
-  if (cache) return cache
-  const row = await prisma.setting.findUnique({ where: { key: 'smtp' } })
+async function readSmtp(db: Tx): Promise<SmtpStored> {
+  const row = await db.setting.findUnique({ where: { key: 'smtp' } })
   let saved: Partial<SmtpStored> = {}
   try {
     saved = row ? JSON.parse(row.value) : {}
   } catch {
     /* ignore */
   }
-  cache = { ...DEFAULTS, ...saved }
+  return { ...DEFAULTS, ...saved }
+}
+
+export async function getSmtp(): Promise<SmtpStored> {
+  if (!cache) {
+    const saved = await readSmtp(prisma)
+    cache ??= saved
+  }
   return cache
+}
+
+function versions(s: SmtpStored) {
+  const { passwordEnc, ...fields } = s
+  return Object.fromEntries(Object.entries({ ...fields, password: passwordEnc }).map(([k, v]) => [k, digest(v)]))
 }
 
 /** 给前端看的配置：不含密码，只告诉是否已设置 */
 export async function getSmtpPublic() {
-  const { passwordEnc, ...rest } = await getSmtp()
-  return { ...rest, hasPassword: !!passwordEnc }
+  const current = await getSmtp()
+  const { passwordEnc, ...rest } = current
+  return { ...rest, hasPassword: !!passwordEnc, versions: versions(current) }
 }
 
 export async function saveSmtp(input: unknown) {
-  const b = smtpSchema.parse(input)
-  const cur = await getSmtp()
-  const passwordEnc = b.password === undefined ? cur.passwordEnc : b.password === '' ? null : sealSecret('smtp', b.password)
-  const { password: _omit, ...rest } = b
-  const next: SmtpStored = { ...rest, passwordEnc }
-  if (next.enabled && (!next.host || !next.fromAddress)) throw badRequest('启用邮件前请填写 SMTP 服务器和发件地址')
-  const value = JSON.stringify(next)
-  await prisma.setting.upsert({ where: { key: 'smtp' }, create: { key: 'smtp', value }, update: { value } })
-  cache = next
+  const { versions: base, ...patch } = parse(smtpSchema.partial().extend({ versions: z.record(z.string(), z.string()).optional() }), input)
+  cache = await withLock('setting', async tx => {
+    const cur = await readSmtp(tx)
+    const current = versions(cur)
+    for (const key of Object.keys(patch) as (keyof SmtpInput)[]) {
+      if (base?.[key] && base[key] !== current[key] && (key === 'password' || digest(patch[key]) !== current[key])) throw stale()
+    }
+    const { password, ...rest } = parse(smtpSchema, { ...cur, ...patch })
+    const passwordEnc = password === undefined ? cur.passwordEnc : password === '' ? null : sealSecret('smtp', password)
+    const next = { ...rest, passwordEnc }
+    if (next.enabled && (!next.host || !next.fromAddress)) throw badRequest('启用邮件前请填写 SMTP 服务器和发件地址')
+    const value = JSON.stringify(next)
+    await tx.setting.upsert({ where: { key: 'smtp' }, create: { key: 'smtp', value }, update: { value } })
+    return next
+  })
   transporter = null
   return getSmtpPublic()
 }

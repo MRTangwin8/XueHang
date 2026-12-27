@@ -5,8 +5,9 @@
  * - 补课内容 = 关联且已公开的课程单元（只给标题和跳转链接）+ 学生可见的课堂记录 + 本人应交的已发布作业 + 老师的补课说明 / 录像链接。
  * - 以上全都没有时不算补课（不列出、不通知）。
  */
+import { zVersion } from '../../lib/version-guard'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { prisma, type Tx } from '../../lib/prisma'
 import { RULES } from '../../dict'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { hasPerm, inCampus, type StaffPrincipal } from '../../plugins/auth'
@@ -27,6 +28,7 @@ export function isHttpUrl(raw: string): boolean {
 }
 
 export const makeupPackInput = z.object({
+  updatedAt: zVersion.nullable(),
   note: z
     .string()
     .trim()
@@ -130,8 +132,8 @@ export function canManageSessionMakeup(
 }
 
 /** 加载教职工有权限管理的班课课次 */
-export async function loadManagedSession(me: StaffPrincipal, sessionId: number) {
-  const s = await prisma.session.findUnique({
+export async function loadManagedSession(me: StaffPrincipal, sessionId: number, tx: Tx = prisma) {
+  const s = await tx.session.findUnique({
     where: { id: sessionId },
     select: {
       id: true,
@@ -204,7 +206,7 @@ export async function collectMakeupContent(
       orderBy: [{ sort: 'asc' }, { id: 'asc' }],
       select: { id: true, classGroupId: true, title: true, hidden: true, publishAt: true, deletedAt: true },
     }),
-    studentId != null
+    !RULES.portalModules.includes('homework') ? [] : studentId != null
       ? prisma.assignment
           .findMany({
             where: { sessionId: session.id, deletedAt: null, status: { not: 'DRAFT' }, targets: { some: { studentId } } },
@@ -274,7 +276,7 @@ export async function buildContentChecker(
       where: { sessionId: { in: sessionIds }, deletedAt: null },
       select: { sessionId: true, hidden: true, publishAt: true, deletedAt: true },
     }),
-    prisma.assignment.findMany({
+    !RULES.portalModules.includes('homework') ? [] : prisma.assignment.findMany({
       where: { sessionId: { in: sessionIds }, deletedAt: null, status: { not: 'DRAFT' } },
       select: { sessionId: true, targets: { select: { studentId: true } } },
     }),

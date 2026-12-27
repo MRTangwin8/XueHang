@@ -17,12 +17,20 @@ const mode = ref<Mode>(route.query.all === '1' ? 'all' : 'todo')
 const rows = ref<PortalMakeupRow[]>([])
 const loading = ref(false)
 
+const failed = ref(false)
+let request = 0
 async function load() {
+  const seq = ++request
+  failed.value = false
+  rows.value = []
   loading.value = true
   try {
-    rows.value = await makeupApi.portalList(mode.value === 'all')
+    const result = await makeupApi.portalList(mode.value === 'all')
+    if (seq === request) rows.value = result
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 
@@ -52,7 +60,7 @@ onMounted(load)
           v-for="r in rows"
           :key="r.sessionId"
           class="page-card item"
-          @click="router.push(`/portal/makeup/${r.sessionId}`)"
+          @click="router.push({ path: `/portal/makeup/${r.sessionId}`, query: mode === 'all' ? { all: '1' } : {} })"
         >
           <div class="row">
             <h3 class="title">{{ r.title }}</h3>
@@ -64,13 +72,15 @@ onMounted(load)
             </div>
           </div>
           <div class="meta">
-            <template v-if="r.className">{{ r.className }} · </template>
+            <template v-if="r.className && r.className.trim() !== r.title.trim()">{{ r.className }} · </template>
             {{ fmtMonthDay(r.startAt) }} {{ fmtTime(r.startAt) }}–{{ fmtTime(r.endAt) }}
           </div>
+          <span v-if="!r.done" class="go">{{ t('makeup.go') }} ›</span>
           <div v-if="r.doneAt" class="meta small">{{ t('makeup.portal.doneAt', { time: fmtDateTime(r.doneAt) }) }}</div>
         </article>
 
-        <div v-if="!loading && !rows.length" class="page-card">
+        <div v-if="failed">{{ t('makeup.loadFailed') }} <el-button @click="load">{{ t('common.refresh') }}</el-button></div>
+        <div v-else-if="!loading && !rows.length" class="page-card">
           <el-empty :description="t(mode === 'todo' ? 'makeup.portal.emptyTodo' : 'makeup.portal.emptyAll')" />
         </div>
       </div>
@@ -79,6 +89,8 @@ onMounted(load)
 </template>
 
 <style scoped>
+.go { display: block; text-align: right; color: var(--xh-primary); }
+.item .row { flex-wrap: wrap; overflow-wrap: anywhere; }
 .bar { margin-bottom: 14px; }
 .stack > .page-card { margin: 0; }
 .item { cursor: pointer; transition: border-color 0.15s; border: 1px solid transparent; }

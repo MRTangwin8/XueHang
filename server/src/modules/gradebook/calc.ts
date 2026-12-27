@@ -5,7 +5,7 @@ export interface Category { id: string; name: string; weight: number; dropLowest
 export interface Settings {
   categories: Category[]; quizBasis: 'first' | 'best' | 'last'; missingPolicy: 'skip' | 'zero'; scale: ScaleStep[] | null
 }
-export type Cell = { status: 'scored'; score: number; max: number } |
+export type Cell = { status: 'scored'; score: number; max: number; incomplete?: boolean } |
   { status: 'missing' | 'excused' | 'notDue' | 'notAssigned' | 'ungraded' }
 export type Attempt = { id: number; score: number; maxScore: number; needsGrading: boolean; submittedAt: Date | null }
 
@@ -16,7 +16,11 @@ export function scored(score: number | null | undefined, max: number | null | un
 export function quizCell(attempts: Attempt[], basis: Settings['quizBasis'], joinedAt: Date, closeAt: Date | null, closed: boolean, now: Date): Cell {
   const selected = attempts.reduce<Attempt | undefined>((a, b) => {
     if (!a) return b
-    if (basis === 'best' && a.score !== b.score) return a.score > b.score ? a : b
+    if (basis === 'best') {
+      if (a.needsGrading !== b.needsGrading) return a.needsGrading ? b : a
+      const rate = a.score / (a.maxScore || 1) - b.score / (b.maxScore || 1)
+      if (rate) return rate > 0 ? a : b
+    }
     const diff = Number(a.submittedAt) - Number(b.submittedAt) || a.id - b.id
     return (basis === 'last' ? diff > 0 : diff < 0) ? a : b
   }, undefined)
@@ -34,10 +38,9 @@ export function homeworkCell(target: { exempt: boolean; dueAt: Date | null } | u
 }
 
 export function assessmentCell(row: { absent: boolean; total: number | null; scores: Record<string, number> } | undefined,
-  subjects: { key: string; max: number }[], key: string | null): Cell {
+  key: string | null, maxScore: number): Cell {
   if (row?.absent) return { status: 'missing' }
-  return key ? scored(row?.scores[key], subjects.find(s => s.key === key)?.max)
-    : scored(row?.total, subjects.reduce((n, s) => n + s.max, 0))
+  return scored(key ? row?.scores[key] : row?.total, maxScore)
 }
 
 // 与 learning/alerts 一致：所有点名记录（含请假）做分母，未点名不计。

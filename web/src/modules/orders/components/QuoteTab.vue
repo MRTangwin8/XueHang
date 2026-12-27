@@ -30,7 +30,7 @@ async function run(fn:()=>Promise<unknown>) {
     visible.value=false
     await load()
   } catch (e:any) {
-    if (e.response?.status===409) { visible.value=false; await load() }
+    if (e.response?.status===409) await load()
   } finally { busy.value=false }
 }
 async function save() {

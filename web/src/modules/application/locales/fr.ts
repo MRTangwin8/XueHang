@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "Aucun certificat délivré. Consultez vos demandes pour suivre leur avancement.",
+    absenceHint: "Pour manquer un cours, contactez d’abord votre enseignant. Si le motif est reconnu par l’école, déposez une demande d’absence justifiée.",
+    certKinds: "Certificats de scolarité, de fin d’études ou de fin d’études prévue",
+    issue: "Passer à la délivrance",
+    review: "Examiner la demande",
+    awaitIssue: "Demande approuvée. Un agent habilité délivrera le certificat.",
+    issued: "Certificat délivré",
+    standalone: "Délivrer sans demande",
+    byRequest: "Délivrer pour cette demande",
+    unavailable: "Cette demande ne permet pas la délivrance. Revenez la vérifier.",
     "menu": {
       "manage": "Demandes",
       "types": "Types de demandes",
@@ -33,7 +43,9 @@ export default {
       "DONE": "Traitée",
       "CANCELLED": "Retirée"
     },
+    "reassignHint": "Le dossier sera confié à l’enseignant référent actuel. Si personne n’est disponible, vous assurerez la première étape.",
     "actions": {
+      "REASSIGN": "Réattribuer",
       "SUBMIT": "Envoyer la demande",
       "RESUBMIT": "Renvoyer",
       "APPROVE": "Approuver",
@@ -60,7 +72,7 @@ export default {
     "resultFiles": "Fichiers de réponse",
     "setupHint": "Les types prédéfinis sont désactivés par défaut. Activez-les pour autoriser les demandes dans les campus concernés. Les modifications ne s’appliquent qu’aux nouvelles demandes.",
     "teacherHint": "En l’absence d’enseignant référent, la scolarité examine directement la demande.",
-    "manualHint": "Après traitement, mettez à jour le dossier de l’étudiant si nécessaire. Son statut ne change pas automatiquement.",
+    "manualHint": "Après traitement, mettez à jour le dossier de l’élève si nécessaire. Son statut ne change pas automatiquement.",
     "fileHint": "5 fichiers maximum : PDF, JPG, PNG, WebP, Word ou Excel.",
     "fileNeeded": "Ajoutez une pièce justificative",
     "limit": "5 fichiers maximum",
@@ -79,7 +91,7 @@ export default {
     "result": "Résultat",
     "note": "Avis",
     "reason": "Indiquez le motif",
-    "search": "Nom ou numéro d’étudiant",
+    "search": "Nom ou numéro d’élève",
     "confirm": "Confirmer « {action} » ?"
   }
 }

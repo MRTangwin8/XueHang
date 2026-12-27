@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { customFieldText, type CustomField } from '@/utils/edu'
+import { LOCALES } from '@/i18n'
 import { fieldName, type Data } from '../api'
 
-defineProps<{ fields: CustomField[]; value: Data }>()
+const props = defineProps<{ fields: CustomField[]; value: Data; preset?: string | null }>()
 const { t } = useI18n()
+function answer(f: CustomField) {
+  const text = customFieldText(f, props.value.data[f.key]) || '—'
+  if (props.preset !== 'CERTIFICATE') return text
+  if (f.key === 'lang') return LOCALES.find(l => l.code === text)?.name ?? text
+  if (f.key === 'kind' && ['ENROLLMENT','GRADUATION','EXPECTED'].includes(text)) return t('reg.' + text)
+  return text
+}
 </script>
 
 <template>
   <dl>
     <template v-for="f in fields" :key="f.key">
       <template v-if="!f.hidden">
-        <dt>{{ fieldName(f) }}</dt><dd>{{ customFieldText(f, value.data[f.key]) || '—' }}</dd>
+        <dt>{{ fieldName(f) }}</dt><dd>{{ answer(f) }}</dd>
       </template>
     </template>
     <template v-if="value.files.length">

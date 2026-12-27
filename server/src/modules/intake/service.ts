@@ -90,6 +90,33 @@ export function transition(a: Applicant, target: string, reason?: string | null)
   return data
 }
 
+// 重报来源创建后不变；事务外寻根，事务内先锁根再读整条链（含已删除的中间节点）。
+export async function chainRoot(a: Applicant) {
+  let root = a
+  const seen = new Set<number>()
+  while (root.reappliedFromId) {
+    if (seen.has(root.id)) throw conflict('不允许此状态变更')
+    seen.add(root.id)
+    root = await prisma.applicant.findUniqueOrThrow({ where: { id: root.reappliedFromId } })
+  }
+  return root.id
+}
+
+export async function checkChain(tx: Tx, a: Applicant, root: number) {
+  await tx.applicant.updateMany({ where: { id: root }, data: { version: { increment: 0 } } })
+  if (a.customerId && await tx.applicant.count({ where: { customerId: a.customerId, id: { not: a.id }, deletedAt: null, closedAt: null } }))
+    throw conflict('不允许此状态变更')
+  let ids = [root], first = true
+  while (ids.length) {
+    const rows = await tx.applicant.findMany({
+      where: first ? { id: root } : { reappliedFromId: { in: ids } }, select: { id: true, closedAt: true, deletedAt: true },
+    })
+    if (rows.some(r => r.id !== a.id && !r.deletedAt && !r.closedAt)) throw conflict('不允许此状态变更')
+    first = false
+    ids = rows.map(r => r.id)
+  }
+}
+
 export async function lock(tx: Tx, a: Applicant, v: number, data: Prisma.ApplicantUncheckedUpdateManyInput = {}) {
   const r = await tx.applicant.updateMany({ where: { id: a.id, deletedAt: null, version: v, status: a.status, studentId: a.studentId }, data: { ...data, version: { increment: 1 } } })
   if (!r.count || v !== a.version)

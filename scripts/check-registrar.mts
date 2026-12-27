@@ -1,5 +1,6 @@
 /** 项目根目录：node --import tsx scripts/check-registrar.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
@@ -22,12 +23,14 @@ const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.
 })
 const sqlite = new (require('better-sqlite3'))(file)
 try { sqlite.exec(sql) } finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const { RULES } = await import('../server/src/dict.ts')
 const { day,plus,runChanges } = await import('../server/src/modules/registrar/status.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
   const res = await app.inject({ method, url: '/api/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
@@ -104,15 +107,34 @@ try {
   await db.session.update({where:{id:cancelled.id},data:{status:'CANCELLED'}})
   await db.courseRegistration.create({data:{studentId:b.id,sectionId:future.id,termId,status:'WAITLIST',rank:1}})
   for(const s of [future,kept])await db.courseGrade.create({data:{studentId,termId,sectionId:s.id,courseId:s.courseId,credits:2,status:s===future?'DRAFT':'SUBMITTED'}})
+  const examPath='exams/'+past.id
+  const eligibility=await get(examPath)
+  await post(examPath,{action:'lock',examRate:0,allowResit:true,updatedAt:eligibility.updatedAt})
+  const locked=await get(examPath)
+  assert.equal(locked.threshold,0)
+  assert.equal(locked.rows[0].eligible,true)
+  assert.equal(locked.allowResit,true)
+  await post(examPath,{action:'unlock',updatedAt:eligibility.updatedAt},409)
+  await post(examPath,{action:'unlock',updatedAt:locked.updatedAt})
   const change=(type:string,effectiveOn=today,extra={})=>post('changes',{studentId,type,effectiveOn,...extra})
   const confirm=(c:any,extra={},expected=200)=>post('changes/'+c.id,{action:'confirm',version:c.version,cancelReason:null,...extra},expected)
   const cancel=(c:any,expected=200)=>post('changes/'+c.id,{action:'cancel',version:c.version,cancelReason:'correction'},expected)
   await post('changes',{studentId,type:'LEAVE',effectiveOn:today},400)
   const other=await learner('C',2)
   const held=await learner('Held',2),failed=await learner('Failed',2)
+  const departed=await learner('Departed',2)
   const promotion=await post('reviews',{termId,programId,year:2,type:'PROMOTION'})
   const batch='reviews/'+promotion.id
+  await db.student.update({where:{id:departed.id},data:{deletedAt:new Date()}})
+  await post(batch,{action:'refresh',updatedAt:(await get(batch)).updatedAt})
+  assert.equal(await db.promotionReviewItem.count({where:{reviewId:promotion.id,studentId:departed.id}}),0)
   const decisions=[b,other].map(s=>({studentId:s.id,decision:'PASS'}))
+  const opened=await get(batch)
+  const original=opened.items.find((i:any)=>i.studentId===failed.id)
+  await post(batch,{action:'decide',decisions:[{...original,decision:'FAIL'}]})
+  await post(batch,{action:'decide',decisions:[{...original,decision:'PASS'}]},409)
+  await post(batch,{action:'lock',updatedAt:opened.updatedAt,decisions},409)
+  assert.equal((await get(batch)).status,'DRAFT')
   await post(batch,{action:'lock',decisions:[...decisions,{studentId:failed.id,decision:'FAIL'}]})
   await db.student.update({where:{id:held.id},data:{programId:null}})
   const repeat=await post('changes',{studentId:other.id,type:'REPEAT',effectiveOn:today})
@@ -158,6 +180,7 @@ try {
   await login(401)
   assert.equal(await db.guardianLink.count({where:{revokedAt:null}}),0)
   const filing=(await get('filings'))[0];assert.equal(filing.dueOn,plus(today,14))
+  assert.equal(filing.student.campus.timezone,'Asia/Shanghai')
   for(const n of [11,11,14])await runResidence(at(n))
   assert.equal(await db.notification.count({where:{userId:manager.id,title:'入管届出'}}),2)
   await post('filings/'+filing.id,{filedOn:today,note:'done'});await cancel(left)
@@ -234,6 +257,7 @@ try {
   assert.notEqual(issued[0].serial,issued[1].serial)
   await post(path,{action:'undo',reason:'too late'},409)
   const row=issued[0],token=row.url.split('#c=')[1]
+  assert.equal((await get('certificates')).find((r:any)=>r.id===row.id).student.studentNo,a.studentNo)
   const stored=await db.certificateIssue.findUniqueOrThrow({where:{id:row.id}})
   assert.match(stored.salt,/^db1:/)
   process.env.JWT_SECRET=randomUUID()
@@ -263,6 +287,7 @@ try {
   await post('verify',{},429,'')
   console.log('PASS registrar',checks)
 } finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   unlinkSync(file)

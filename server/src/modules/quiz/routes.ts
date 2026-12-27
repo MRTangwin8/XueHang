@@ -10,7 +10,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import ExcelJS from 'exceljs'
-import { prisma } from '../../lib/prisma'
+import { prisma, type Tx } from '../../lib/prisma'
 import { parse, pageArgs, pageQuery, paged, zIdParam } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -25,7 +25,9 @@ import {
   paperScope, personalLimits, effectivePaper, registerPlay, saveAnswers, sha256, studentPaperWhere, submitAttempt, wrongBook, QUESTION_TYPES, type DrawRule, type Snapshot,
 } from './service'
 import { excelTemplate, excelToQuestions, importBody, parseImport } from './import'
-import { registerLead } from './lead'
+import { claimVersion, digest, stale, zVersion } from '../../lib/version-guard'
+import { afterGuestSubmit, drawWhere, effectiveFullMark, finishAttempt, paperFullMark, scaledScore } from './service'
+import { assessmentScope, classScope, studentScope } from '../grades/service'
 import { transferToGrades } from './togrades'
 import { paperAnalysis } from './analysis'
 import { notifyUser } from '../../lib/notify'
@@ -59,7 +61,26 @@ const paperBody = z.object({
   practiceMode: z.boolean().optional(),
 })
 
-const answersBody = z.object({ answers: z.array(z.object({ itemId: z.coerce.number().int().positive(), answer: z.unknown() })).max(500) })
+const answerBody = z.object({ itemId: z.coerce.number().int().positive(), answer: z.unknown(), base: z.array(z.string()).nullable().optional() })
+const answersBody = z.object({ answers: z.array(answerBody).max(500) })
+
+async function requireQuestions(tx: Tx, paperId: number, drawRules: string | null) {
+  if (await tx.paperItem.count({ where: { paperId, question: { deletedAt: null } } })) return
+  const rules = parseJson<DrawRule[]>(drawRules, []).filter(r => r.count > 0)
+  if (!rules.length || !await tx.question.findFirst({ where: { OR: rules.map(r => drawWhere(r)) }, select: { id: true } })) throw badRequest('测验里还没有题目')
+}
+
+// 开始作答也会锁试卷并刷新时间戳。三个编辑区各自比较内容，避免学生开考或保存另一页签导致误报。
+const settingsVersion = (p: Record<string, unknown>) => digest(Object.keys(paperBody.shape).map(k => p[k]))
+const itemsVersion = (p: { drawRules: string | null; items: { questionId: number; points: number }[] }) => digest([p.drawRules, p.items.map(i => [i.questionId, i.points])])
+const targetsVersion = (p: { assignAll: boolean; targets: { classGroupId: number | null; studentId: number | null }[] }) => digest([p.assignAll, p.targets.map(t => [t.classGroupId, t.studentId]).sort()])
+async function lockPaper(tx: Tx, me: StaffPrincipal, id: number) {
+  const locked = await tx.paper.updateMany({ where: { id, deletedAt: null, AND: [paperScope(me)] }, data: { updatedAt: new Date() } })
+  if (!locked.count) throw notFound('测验不存在')
+  return tx.paper.findUniqueOrThrow({ where: { id }, include: {
+    items: { orderBy: [{ sort: 'asc' }, { id: 'asc' }], select: { questionId: true, points: true } }, targets: true,
+  } })
+}
 
 /** 学员列表里显示的作答信息 */
 const attemptRow = {
@@ -127,10 +148,15 @@ export default async function (app: FastifyInstance) {
 
   app.put('/questions/:id', { preHandler: manage }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const b = parse(questionInput, req.body)
-    if (!(await prisma.question.count({ where: { id, deletedAt: null } }))) throw notFound('题目不存在')
+    const b = parse(questionInput.extend({ updatedAt: zVersion }), req.body)
     await assertGroup(b.groupId)
-    const q = await prisma.question.update({ where: { id }, data: normalizeQuestion(b) })
+    const q = await prisma.$transaction(async tx => {
+      const data = normalizeQuestion(b)
+      const save = (updatedAt?: Date) => tx.question.updateMany({ where: { id, deletedAt: null, updatedAt }, data })
+      if (b.updatedAt) await claimVersion(b.updatedAt, save)
+      else if (!(await save()).count) throw notFound('题目不存在')
+      return tx.question.findUniqueOrThrow({ where: { id } })
+    })
     await audit(req, 'update', 'Question', id)
     return questionDto(q)
   })
@@ -149,7 +175,7 @@ export default async function (app: FastifyInstance) {
     const where = { id: { in: b.ids }, deletedAt: null }
     const r = b.delete
       ? await prisma.question.updateMany({ where, data: { deletedAt: new Date() } })
-      : await prisma.question.updateMany({ where, data: { practiceOpen: !!b.practiceOpen } })
+      : await prisma.question.updateMany({ where: { ...where, ...(b.practiceOpen ? { type: { not: 'essay' } } : {}) }, data: { practiceOpen: !!b.practiceOpen } })
     await audit(req, b.delete ? 'delete' : 'practice', 'Question', null, { ids: b.ids, practiceOpen: b.practiceOpen })
     return { updated: r.count }
   })
@@ -175,11 +201,13 @@ export default async function (app: FastifyInstance) {
   })
   app.put('/groups/:id', { preHandler: manage }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const b = parse(groupInput, req.body)
-    const r = await prisma.questionGroup.updateMany({ where: { id, deletedAt: null }, data: b })
-    if (!r.count) throw notFound('共用材料不存在')
+    const { updatedAt, ...b } = parse(groupInput.extend({ updatedAt: zVersion }), req.body)
+    const version = new Date()
+    const save = (expected?: Date) => prisma.questionGroup.updateMany({ where: { id, deletedAt: null, updatedAt: expected }, data: { ...b, updatedAt: version } })
+    if (updatedAt) await claimVersion(updatedAt, save)
+    else if (!(await save()).count) throw notFound('共用材料不存在')
     await audit(req, 'update', 'QuestionGroup', id)
-    return { ok: true }
+    return { ok: true, updatedAt: version }
   })
   app.delete('/groups/:id', { preHandler: manage }, async (req) => {
     const { id } = parse(zIdParam, req.params)
@@ -310,75 +338,97 @@ export default async function (app: FastifyInstance) {
     const available = await Promise.all(rules.map((r) => countDrawable(r)))
     return {
       ...p,
+      versions: { settings: settingsVersion(p), items: itemsVersion(p), targets: targetsVersion(p) },
       drawRules: rules.map((r, i) => ({ ...r, available: available[i] })),
       items: p.items.map((it) => ({ id: it.id, questionId: it.questionId, sort: it.sort, points: it.points, question: { ...questionDto(it.question), deleted: !!it.question.deletedAt } })),
       targets: { classes, students },
       attemptCounts: Object.fromEntries(counts.map((c) => [c.status, c._count])),
-      canEdit: hasPerm(me, 'quiz.manage'),
+      canEdit: !me.readOnly && hasPerm(me, 'quiz.manage'),
     }
   })
 
   app.put('/papers/:id', { preHandler: manage }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const p = await loadPaper(me, id)
-    const b = parse(paperBody, req.body)
+    const { updatedAt, ...b } = parse(paperBody.extend({ updatedAt: z.string().optional() }), req.body)
     if (b.campusId && !campusOk(me, b.campusId)) throw forbidden('只能选择可管理的校区')
     if (b.openAt && b.closeAt && b.closeAt <= b.openAt) throw badRequest('截止时间必须晚于开始时间')
-    const practiceMode = b.practiceMode ?? p.practiceMode
-    if (practiceMode !== p.practiceMode && (await prisma.quizAttempt.count({ where: { paperId: id } })) > 0) {
-      throw badRequest('已有作答，不能切换练习模式')
-    }
-    await prisma.paper.update({
-      where: { id },
-      data: { ...b, practiceMode, ...(practiceMode ? { showAnswers: 'submit', publicEnabled: false } : {}) },
+    const saved = await prisma.$transaction(async tx => {
+      const p = await lockPaper(tx, me, id)
+      if (updatedAt != null && updatedAt !== settingsVersion(p)) throw stale()
+      if (p.assignAll && p.campusId && b.campusId === null && campusLimit(me)) throw badRequest('指派给全体学员的测验，请选择校区')
+      const practiceMode = b.practiceMode ?? p.practiceMode
+      if (practiceMode !== p.practiceMode && await tx.quizAttempt.count({ where: { paperId: id } })) throw badRequest('已有作答，不能切换练习模式')
+      return tx.paper.update({ where: { id }, data: { ...b, practiceMode, ...(practiceMode ? { showAnswers: 'submit', publicEnabled: false } : {}) } })
     })
     await audit(req, 'update', 'Paper', id)
-    return { ok: true }
+    return { ok: true, updatedAt: settingsVersion(saved) }
   })
 
   /** 替换测验题目（顺序与分值）。已有的作答不受影响（作答时已存快照） */
   app.put('/papers/:id/items', { preHandler: manage }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    await loadPaper(me, id)
     const b = parse(z.object({
+      updatedAt: z.string().optional(),
       items: z.array(z.object({ questionId: z.coerce.number().int().positive(), points: z.coerce.number().int().min(0).max(1000).default(1) })).max(500),
       drawRules: z.array(drawRuleSchema).max(30).optional(),
     }), req.body)
     const ids = [...new Set(b.items.map((i) => i.questionId))]
     if (ids.length !== b.items.length) throw badRequest('同一道题不能重复加入')
-    const found = await prisma.question.count({ where: { id: { in: ids }, deletedAt: null } })
-    if (found !== ids.length) throw badRequest('有题目不存在或已删除')
-    await prisma.$transaction([
-      prisma.paperItem.deleteMany({ where: { paperId: id } }),
-      prisma.paperItem.createMany({ data: b.items.map((it, i) => ({ paperId: id, questionId: it.questionId, sort: i + 1, points: it.points })) }),
-      ...(b.drawRules ? [prisma.paper.update({ where: { id }, data: { drawRules: b.drawRules.length ? JSON.stringify(b.drawRules) : null } })] : []),
-    ])
+    const updatedAt = await prisma.$transaction(async tx => {
+      const p = await lockPaper(tx, me, id)
+      if (b.updatedAt != null && b.updatedAt !== itemsVersion(p)) throw stale()
+      const found = await tx.question.count({ where: { id: { in: ids }, deletedAt: null } })
+      if (found !== ids.length) throw badRequest('有题目不存在或已删除')
+      await tx.paperItem.deleteMany({ where: { paperId: id } })
+      await tx.paperItem.createMany({ data: b.items.map((it, i) => ({ paperId: id, questionId: it.questionId, sort: i + 1, points: it.points })) })
+      const drawRules = !b.drawRules ? p.drawRules : b.drawRules.length ? JSON.stringify(b.drawRules) : null
+      if (b.drawRules) await tx.paper.update({ where: { id }, data: { drawRules } })
+      if (p.status === 'PUBLISHED') await requireQuestions(tx, id, drawRules)
+      if (!p.practiceMode && !paperFullMark({ drawRules, items: b.items }) && paperFullMark(p) > 0
+        && await tx.quizAttempt.count({ where: { paperId: id } })) throw badRequest('满分必须大于 0')
+      return itemsVersion({ drawRules, items: b.items })
+    })
     await audit(req, 'items', 'Paper', id, { count: b.items.length, drawRules: b.drawRules?.length })
-    return { ok: true }
+    return { ok: true, updatedAt }
   })
 
   /** 指派：全体在籍学员（按所属校区）/ 班课 / 学员 */
   app.put('/papers/:id/targets', { preHandler: manage }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    await loadPaper(me, id)
     const b = parse(z.object({
+      updatedAt: z.string().optional(),
       assignAll: z.boolean().default(false),
       classGroupIds: z.array(z.coerce.number().int().positive()).max(200).default([]),
       studentIds: z.array(z.coerce.number().int().positive()).max(2000).default([]),
     }), req.body)
-    await prisma.$transaction([
-      prisma.paper.update({ where: { id }, data: { assignAll: b.assignAll } }),
-      prisma.paperTarget.deleteMany({ where: { paperId: id } }),
-      prisma.paperTarget.createMany({ data: [
+    const updatedAt = await prisma.$transaction(async tx => {
+      const p = await lockPaper(tx, me, id)
+      if (b.updatedAt != null && b.updatedAt !== targetsVersion(p)) throw stale()
+      // 只检查新增对象，保留原名单中的跨校区指派。
+      const lim = campusLimit(me)
+      if (lim) {
+        if (b.assignAll && !p.assignAll && !(p.campusId && lim.includes(p.campusId))) throw badRequest('指派给全体学员的测验，请选择校区')
+        const classes = [...new Set(b.classGroupIds)].filter(c => !p.targets.some(t => t.classGroupId === c))
+        const students = [...new Set(b.studentIds)].filter(s => !p.targets.some(t => t.studentId === s))
+        const c = await tx.classGroup.count({ where: { id: { in: classes }, deletedAt: null, OR: [{ campusId: { in: lim } }, classScope(me)] } })
+        const s = await tx.student.count({ where: { id: { in: students }, deletedAt: null, OR: [{ campusId: { in: lim } }, studentScope(me)] } })
+        if (c !== classes.length) throw badRequest('班课不存在，或不在您的数据范围内')
+        if (s !== students.length) throw badRequest('部分学员不存在，或不在您的数据范围内')
+      }
+      const targets = [
         ...[...new Set(b.classGroupIds)].map((c) => ({ paperId: id, classGroupId: c, studentId: null })),
         ...[...new Set(b.studentIds)].map((st) => ({ paperId: id, classGroupId: null, studentId: st })),
-      ] }),
-    ])
+      ]
+      await tx.paper.update({ where: { id }, data: { assignAll: b.assignAll } })
+      await tx.paperTarget.deleteMany({ where: { paperId: id } })
+      await tx.paperTarget.createMany({ data: targets })
+      return targetsVersion({ assignAll: b.assignAll, targets })
+    })
     await audit(req, 'targets', 'Paper', id, b)
-    return { ok: true }
+    return { ok: true, updatedAt }
   })
 
   // 个人安排仅调整已指派测验的限制，不会让未指派的学员获得测验。
@@ -434,11 +484,27 @@ export default async function (app: FastifyInstance) {
   app.post('/papers/:id/status', { preHandler: manage }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const p = await loadPaper(me, id)
+    await loadPaper(me, id)
     const { status } = parse(z.object({ status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED']) }), req.body)
-    if (status === 'PUBLISHED' && !p.drawRules && !(await prisma.paperItem.count({ where: { paperId: id, question: { deletedAt: null } } }))) throw badRequest('测验里还没有题目')
-    if (status === 'DRAFT' && (await prisma.quizAttempt.count({ where: { paperId: id } }))) throw badRequest('已有人作答，不能退回草稿；可以结束测验')
-    await prisma.paper.update({ where: { id }, data: { status } })
+    const { p, guests } = await prisma.$transaction(async tx => {
+      await tx.paper.updateMany({ where: { id, deletedAt: null }, data: { updatedAt: new Date() } })
+      // 先锁住作答，再建立读快照，收卷才能读到最后一次保存。
+      const active = { paperId: id, status: 'IN_PROGRESS' }
+      if (status === 'CLOSED') await tx.quizAttempt.updateMany({ where: active, data: { status: 'IN_PROGRESS' } })
+      const p = await tx.paper.findUniqueOrThrow({ where: { id, deletedAt: null } })
+      if (status === 'PUBLISHED') await requireQuestions(tx, id, p.drawRules)
+      if (status === 'DRAFT' && await tx.quizAttempt.count({ where: { paperId: id } })) throw badRequest('已有人作答，不能退回草稿；可以结束测验')
+      await tx.paper.update({ where: { id }, data: { status } })
+      const guests: number[] = []
+      if (status === 'CLOSED') {
+        for (const row of await tx.quizAttempt.findMany({ where: active, select: { id: true } })) {
+          const a = await finishAttempt(tx, row.id)
+          if (!a.studentId && a.guestContact) guests.push(a.id)
+        }
+      }
+      return { p, guests }
+    }, { timeout: 120_000 })
+    for (const guest of guests) await afterGuestSubmit(guest)
     let notified = 0
     if (status === 'PUBLISHED' && p.status === 'DRAFT') {
       const ids = await targetStudentIds(id)
@@ -482,23 +548,24 @@ export default async function (app: FastifyInstance) {
   })
 
   // ---------------- 结果 ----------------
+  const resultsQuery = pageQuery.extend({ kind: z.enum(['student', 'guest', 'grading']).optional() })
+  function resultsWhere(paperId: number, kind?: string): Prisma.QuizAttemptWhereInput {
+    return { paperId, ...(kind === 'student' ? { studentId: { not: null } } : kind === 'guest' ? { studentId: null } : kind === 'grading' ? { needsGrading: true } : {}) }
+  }
+  const resultOrder = [{ submittedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] satisfies Prisma.QuizAttemptOrderByWithRelationInput[]
   app.get('/papers/:id/attempts', { preHandler: view }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     await loadPaper(me, id)
-    const q = parse(z.object({ kind: z.enum(['student', 'guest', 'grading']).optional() }), req.query)
-    const rows = await prisma.quizAttempt.findMany({
-      where: { paperId: id, ...(q.kind === 'student' ? { studentId: { not: null } } : q.kind === 'guest' ? { studentId: null } : q.kind === 'grading' ? { needsGrading: true } : {}) },
-      orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
-      take: 2000,
-      select: attemptRow,
-    })
-    return rows
+    const q = parse(resultsQuery, req.query)
+    const where = resultsWhere(id, q.kind)
+    const rows = await prisma.quizAttempt.findMany({ where, orderBy: resultOrder, ...pageArgs(q), select: attemptRow })
+    return paged(rows, await prisma.quizAttempt.count({ where }), q)
   })
 
-  async function paperStats(paperId: number) {
+  async function paperStats(paperId: number, kind?: string) {
     const items = await prisma.quizAttemptItem.findMany({
-      where: { attempt: { paperId, status: 'SUBMITTED' } },
+      where: { attempt: { AND: [resultsWhere(paperId, kind)], status: 'SUBMITTED', needsGrading: false } },
       select: { questionId: true, correct: true, answer: true, snapshot: true },
     })
     const map = new Map<number, { questionId: number; answered: number; correct: number; total: number; choices: Record<string, number>; stem: string; type: string; options: { id: string; text: string }[]; answer: string[] }>()
@@ -526,16 +593,17 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     await loadPaper(me, id)
-    const attempts = await prisma.quizAttempt.findMany({ where: { paperId: id, status: 'SUBMITTED' }, select: { score: true, maxScore: true } })
-    const scores = attempts.map((a) => a.score)
-    const p = await prisma.paper.findUniqueOrThrow({ where: { id }, select: { passScore: true } })
+    const attempts = await prisma.quizAttempt.findMany({ where: { paperId: id, status: 'SUBMITTED' }, select: { score: true, maxScore: true, needsGrading: true } })
+    const p = await prisma.paper.findUniqueOrThrow({ where: { id }, select: { passScore: true, drawRules: true, items: { where: { question: { deletedAt: null } }, select: { points: true } } } })
+    const maxScore = await effectiveFullMark(prisma, id, p)
+    const scores = attempts.filter(a => !a.needsGrading).map(a => scaledScore(a, maxScore))
     return {
       summary: {
-        count: attempts.length,
+        count: attempts.length, pending: attempts.length - scores.length, graded: scores.length,
         avg: scores.length ? Math.round((scores.reduce((s, v) => s + v, 0) / scores.length) * 10) / 10 : null,
         max: scores.length ? Math.max(...scores) : null,
         min: scores.length ? Math.min(...scores) : null,
-        maxScore: attempts[0]?.maxScore ?? null,
+        maxScore,
         passRate: p.passScore != null && scores.length ? Math.round((scores.filter((s) => s >= p.passScore!).length / scores.length) * 1000) / 10 : null,
       },
       questions: await paperStats(id),
@@ -561,7 +629,8 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const p = await loadPaper(me, id)
-    const rows = await prisma.quizAttempt.findMany({ where: { paperId: id }, orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }], select: attemptRow })
+    const { kind } = parse(resultsQuery, req.query)
+    const rows = await prisma.quizAttempt.findMany({ where: resultsWhere(id, kind), orderBy: resultOrder, select: attemptRow })
     const wb = new ExcelJS.Workbook()
     const ws = wb.addWorksheet('作答')
     ws.columns = [
@@ -572,12 +641,12 @@ export default async function (app: FastifyInstance) {
     for (const r of rows)
       ws.addRow({
         name: r.student?.name ?? r.guestName ?? '', who: r.student?.studentNo ?? r.guestContact ?? '', kind: r.studentId ? '学员' : '访客',
-        start: fmtZoned(r.startedAt), submit: r.submittedAt ? fmtZoned(r.submittedAt) : '', score: r.status === 'SUBMITTED' ? r.score : '',
-        max: r.maxScore, correct: r.status === 'SUBMITTED' ? `${r.correctCount}/${r.total}` : '', status: r.status !== 'SUBMITTED' ? '作答中' : r.needsGrading ? '待批改' : '已交卷',
+        start: fmtZoned(r.startedAt), submit: r.submittedAt ? fmtZoned(r.submittedAt) : '', score: r.status === 'SUBMITTED' && !r.needsGrading ? r.score : '',
+        max: r.maxScore, correct: r.status === 'SUBMITTED' && !r.needsGrading ? `${r.correctCount}/${r.total}` : '', status: r.status !== 'SUBMITTED' ? '作答中' : r.needsGrading ? '待批改' : '已交卷',
       })
     const ws2 = wb.addWorksheet('每题正确率')
     ws2.columns = [{ header: '题号', key: 'no', width: 6 }, { header: '题干', key: 'stem', width: 60 }, { header: '作答人数', key: 'total', width: 10 }, { header: '答对', key: 'correct', width: 8 }, { header: '正确率 %', key: 'rate', width: 10 }]
-    for (const s of await paperStats(id)) ws2.addRow({ no: s.no, stem: s.stem.replace(/<[^>]+>/g, '').slice(0, 200), total: s.total, correct: s.correct, rate: s.rate })
+    for (const s of await paperStats(id, kind)) ws2.addRow({ no: s.no, stem: s.stem.replace(/<[^>]+>/g, '').slice(0, 200), total: s.total, correct: s.correct, rate: s.rate })
     for (const w of [ws, ws2]) w.getRow(1).font = { bold: true }
     const name = `测验成绩_${p.title}.xlsx`.replace(/[\\/:*?"<>|]/g, '_')
     reply
@@ -590,18 +659,18 @@ export default async function (app: FastifyInstance) {
   app.get('/attempts/:id', { preHandler: view }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const a = await prisma.quizAttempt.findUnique({ where: { id }, select: { ...attemptRow, paperId: true } })
-    if (!a?.paperId) throw notFound('作答记录不存在')
-    await loadPaper(me, a.paperId)
+    const row = await prisma.quizAttempt.findUnique({ where: { id }, select: { paperId: true } })
+    if (!row?.paperId) throw notFound('作答记录不存在')
+    await loadPaper(me, row.paperId)
     await finalizeIfExpired(id)
-    const items = await prisma.quizAttemptItem.findMany({ where: { attemptId: id }, orderBy: { sort: 'asc' } })
+    const { items, ...a } = await prisma.quizAttempt.findUniqueOrThrow({ where: { id }, select: { ...attemptRow, paperId: true, items: { orderBy: { sort: 'asc' } } } })
     return {
       ...a,
       items: items.map((it) => {
         const s = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
         const { answer: correctAnswer, ...rest } = s
         return {
-          id: it.id, sort: it.sort, points: it.points, score: it.score, correct: it.correct, feedback: it.feedback, graded: !!it.gradedAt,
+          id: it.id, sort: it.sort, points: it.points, score: it.score, correct: it.correct, feedback: it.feedback, graded: !!it.gradedAt, updatedAt: it.gradedAt ?? new Date(0),
           ...rest, answer: parseJson<string[] | null>(it.answer, null), correctAnswer,
         }
       }),
@@ -624,14 +693,31 @@ export default async function (app: FastifyInstance) {
   app.post('/attempts/:id/grade', { preHandler: manage }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(z.object({ grades: z.array(z.object({ itemId: z.coerce.number().int().positive(), score: z.coerce.number().min(0).max(1000), feedback: z.string().max(2000).nullable().optional() })).min(1).max(200) }), req.body)
+    const b = parse(z.object({ grades: z.array(z.object({ itemId: z.coerce.number().int().positive(), updatedAt: zVersion, score: z.number().min(0).max(1000), feedback: z.string().max(2000).nullable().optional() })).min(1).max(200) }), req.body)
     const a = await prisma.quizAttempt.findUnique({ where: { id }, include: { paper: { select: { title: true } } } })
     if (!a?.paperId) throw notFound('作答记录不存在')
     await loadPaper(me, a.paperId)
     const r = await gradeItems(id, b.grades, me.id)
-    if (a.needsGrading && !r.needsGrading && a.studentId) await notifyStudent(a.studentId, `测验「${a.paper?.title ?? ''}」已批改完成：${r.score} / ${r.maxScore}`, { link: `/portal/quiz/attempt/${id}` })
+    if (r.wasPending && !r.needsGrading && a.studentId) await notifyStudent(a.studentId, `测验「${a.paper?.title ?? ''}」已批改完成：${r.score} / ${r.maxScore}`, { link: `/portal/quiz/attempt/${id}` })
     await audit(req, 'grade', 'QuizAttempt', id, { items: b.grades.length, score: r.score })
-    return { score: r.score, maxScore: r.maxScore, needsGrading: r.needsGrading }
+    return { score: r.score, maxScore: r.maxScore, needsGrading: r.needsGrading, versions: r.versions }
+  })
+
+  app.get('/papers/:id/to-grades', { preHandler: view }, async (req) => {
+    const me = staff(req)
+    if (!hasPerm(me, 'grade.manage')) throw forbidden('需要「成绩管理：创建 / 编辑考试」权限')
+    const { id } = parse(zIdParam, req.params)
+    const p = await loadPaper(me, id)
+    const campuses = await prisma.campus.findMany({
+      where: { id: { in: campusLimit(me) ?? undefined }, students: { some: { deletedAt: null, quizAttempts: { some: { paperId: id, status: 'SUBMITTED', needsGrading: false } } } } },
+      select: { id: true },
+    })
+    const existing = await prisma.assessment.findMany({
+      where: { id: { in: (p.assessmentIds ?? '').split(',').map(Number).filter(Boolean) }, deletedAt: null,
+        campusId: { in: campuses.map(c => c.id) }, AND: [assessmentScope(me)] },
+      select: { campusId: true, campus: { select: { name: true } }, kind: true, examDate: true },
+    })
+    return { existing, needsNew: campuses.some(c => !existing.some(a => a.campusId === c.id)) }
   })
 
   /** 把测验成绩转入「成绩管理」（需要成绩管理权限） */
@@ -640,8 +726,8 @@ export default async function (app: FastifyInstance) {
     if (!hasPerm(me, 'grade.manage')) throw forbidden('需要「成绩管理：创建 / 编辑考试」权限')
     const { id } = parse(zIdParam, req.params)
     await loadPaper(me, id)
-    const b = parse(z.object({ kind: z.string().trim().min(1).max(30), examDate: z.coerce.date(), pick: z.enum(['best', 'latest']).default('best'), publish: z.boolean().default(false) }), req.body)
-    const r = await transferToGrades(id, { ...b, createdById: me.id })
+    const b = parse(z.object({ kind: z.string().trim().min(1).max(30).optional(), examDate: z.coerce.date().optional(), pick: z.enum(['best', 'latest']).default('best'), publish: z.boolean().default(false) }), req.body)
+    const r = await transferToGrades(id, b, me)
     await audit(req, 'toGrades', 'Paper', id, r)
     return r
   })
@@ -652,28 +738,40 @@ export default async function (app: FastifyInstance) {
   app.get('/portal/papers', { preHandler: studentOnly }, async (req) => {
     const me = student(req)
     const where = await studentPaperWhere(me.id, me.campusId)
+    const q = parse(pageQuery, req.query)
+    const paging = Object.hasOwn(req.query as object, 'page')
+    const [published, total] = await Promise.all([
+      prisma.paper.count({ where: { ...where, status: 'PUBLISHED' } }), prisma.paper.count({ where }),
+    ])
+    const { skip, take } = pageArgs(q)
+    const first = Math.max(0, Math.min(take, published - skip))
+    const select = { id: true, title: true, description: true, status: true, timeLimitMin: true, maxAttempts: true, openAt: true, closeAt: true, passScore: true, practiceMode: true, deletedAt: true, drawRules: true, overrides: personalLimits(me.id), _count: { select: { items: true } } } as const
     const papers = await prisma.paper.findMany({
-      where, orderBy: [{ status: 'asc' }, { id: 'desc' }], take: 200,
-      select: { id: true, title: true, description: true, status: true, timeLimitMin: true, maxAttempts: true, openAt: true, closeAt: true, passScore: true, practiceMode: true, deletedAt: true, drawRules: true, overrides: personalLimits(me.id), _count: { select: { items: true } } },
+      where: { ...where, status: 'PUBLISHED' }, orderBy: { id: 'desc' }, select, skip, take: paging ? first : undefined,
     })
-    const attempts = await prisma.quizAttempt.findMany({ where: { studentId: me.id, paperId: { in: papers.map((p) => p.id) } }, orderBy: { id: 'asc' }, select: { id: true, paperId: true, status: true, score: true, maxScore: true, submittedAt: true, deadlineAt: true } })
-    return papers.map((row) => {
+    if (!paging || first < take) papers.push(...await prisma.paper.findMany({
+      where: { ...where, status: 'CLOSED' }, orderBy: { id: 'desc' }, select, skip: Math.max(0, skip - published), take: paging ? take - first : undefined,
+    }))
+    const attempts = await prisma.quizAttempt.findMany({ where: { studentId: me.id, paperId: { in: papers.map((p) => p.id) } }, orderBy: { id: 'asc' }, select: { id: true, paperId: true, status: true, score: true, maxScore: true, needsGrading: true, submittedAt: true, deadlineAt: true } })
+    const items = papers.map((row) => {
       const { _count, deletedAt: _d, drawRules, ...p } = effectivePaper(row)
       const mine = attempts.filter((a) => a.paperId === p.id)
       const done = mine.filter((a) => a.status === 'SUBMITTED')
+      const best = done.filter(a => !a.needsGrading).sort((a, b) => b.score / (b.maxScore || 1) - a.score / (a.maxScore || 1))[0]
       const inProgress = mine.find((a) => a.status === 'IN_PROGRESS') ?? null
       const left = p.maxAttempts === 0 ? null : Math.max(0, p.maxAttempts - mine.length)
       const closed = paperOpenError({ ...p, deletedAt: null })
       return {
         ...p, questionCount: _count.items + drawnCount(drawRules),
-        attempts: done.map((a) => ({ id: a.id, score: a.score, maxScore: a.maxScore, submittedAt: a.submittedAt })),
-        best: done.length ? Math.max(...done.map((a) => a.score)) : null,
+        attempts: done.map((a) => ({ id: a.id, score: a.score, maxScore: a.maxScore, needsGrading: a.needsGrading, submittedAt: a.submittedAt })),
+        best: best?.score ?? null, bestMaxScore: best?.maxScore ?? null,
         inProgressId: inProgress?.id ?? null,
         attemptsLeft: left,
         canStart: !closed && !inProgress && (left == null || left > 0),
         closedReason: closed,
       }
     })
+    return paging ? paged(items, total, q) : items
   })
 
   async function ownAttempt(req: FastifyRequest, id: number) {
@@ -711,8 +809,8 @@ export default async function (app: FastifyInstance) {
   app.post('/portal/attempts/:id/check', { preHandler: studentOnly }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     await ownAttempt(req, id)
-    const b = parse(z.object({ itemId: z.coerce.number().int().positive(), answer: z.unknown() }), req.body)
-    return checkAnswer(id, b.itemId, b.answer)
+    const b = parse(answerBody, req.body)
+    return checkAnswer(id, b.itemId, b.answer, b.base)
   })
   app.post('/portal/attempts/:id/play', { preHandler: studentOnly }, async (req) => {
     const { id } = parse(zIdParam, req.params)
@@ -735,7 +833,7 @@ export default async function (app: FastifyInstance) {
   /** 自由练习：可选的科目 / 等级 / 标签（只统计开放练习的题） */
   app.get('/portal/practice/meta', { preHandler: studentOnly }, async () => {
     if (!RULES.portalQuizPractice) return { enabled: false, total: 0, subjects: [], levels: [], tags: [] }
-    const rows = await prisma.question.findMany({ where: { deletedAt: null, practiceOpen: true }, select: { subject: true, level: true, tags: true } })
+    const rows = await prisma.question.findMany({ where: { deletedAt: null, practiceOpen: true, type: { not: 'essay' } }, select: { subject: true, level: true, tags: true } })
     const uniq = (list: (string | null)[]) => [...new Set(list.filter((v): v is string => !!v))].sort()
     return { enabled: true, total: rows.length, subjects: uniq(rows.map((r) => r.subject)), levels: uniq(rows.map((r) => r.level)), tags: uniq(rows.flatMap((r) => (r.tags ?? '').split(','))) }
   })
@@ -764,9 +862,8 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     await ownAttempt(req, id)
     const b = parse(answersBody.partial(), req.body ?? {})
-    if (b.answers?.length) await saveAnswers(id, b.answers).catch(() => undefined)
-    await submitAttempt(id)
-    return attemptView(id)
+    const { answersAccepted } = await submitAttempt(id, b.answers)
+    return { ...await attemptView(id), answersAccepted }
   })
 
   // ======================================================================
@@ -852,11 +949,8 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     await guestAttempt(req, id)
     const b = parse(answersBody.partial(), req.body ?? {})
-    if (b.answers?.length) await saveAnswers(id, b.answers).catch(() => undefined)
-    await submitAttempt(id)
-    // 开启了「登记为客户线索」：按联系方式去重后登记（失败不影响交卷）
-    await registerLead(id).catch((e) => req.log.error(e, '公开测验登记客户线索失败'))
-    return attemptView(id, media(id))
+    const { answersAccepted } = await submitAttempt(id, b.answers)
+    return { ...await attemptView(id, media(id)), answersAccepted }
   })
   app.post('/public/attempts/:id/play', async (req) => {
     const { id } = parse(zIdParam, req.params)

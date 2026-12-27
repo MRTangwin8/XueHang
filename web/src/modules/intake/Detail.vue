@@ -12,7 +12,7 @@ import StudentForm from '@/modules/students/components/StudentForm.vue'
 import { emptyStudentForm, studentPayload } from '@/modules/students/api'
 import Documents from './Documents.vue'
 import Fields from './Fields.vue'
-import { basic, clean, normalize, nodes, sponsor, stages, newItem, phaseColor, stepFields, sections } from './model'
+import { acceptsUploads, stageTab, basic, clean, normalize, nodes, sponsor, stages, newItem, phaseColor, stepFields, sections } from './model'
 const { t, te } = useI18n()
 const auth = useAuth(), dict = useDict(), route = useRoute(), router = useRouter()
 const width = useDialogWidth('940px')
@@ -22,7 +22,7 @@ const a = ref<any>(), form = ref<any>(), dialog = ref(''), draft = ref<any>({}),
 const student = ref(emptyStudentForm()), studentRef = ref<InstanceType<typeof StudentForm>>()
 const url = computed(() => '/intake/applicants/' + route.params.id)
 const rank = computed(() => stages.indexOf(a.value?.status))
-const tr = (s: string) => te('intake.' + s, 'zh-CN') ? t('intake.' + s) : s
+const tr = (s: string) => te('intake.' + s) ? t('intake.' + s) : s
 const labels: Record<string, string> = { EDIT: 'edit', CREATE: 'create', DELETE: 'delete', UPLOAD: 'upload', REMOVE: 'delete', ADD: 'add', DELETE_FILE: 'delete' }
 const action = (s: string) => labels[s] ? t('common.' + labels[s]) : tr(s)
 const endings = computed(() => ['WITHDRAWN', ...({ 2: ['REJECTED'], 4: ['COE_DENIED'], 6: ['VISA_DENIED'] } as Record<number, string[]>)[rank.value] || []])
@@ -31,6 +31,11 @@ const mobile = useIsMobile(), tab = ref('docs'), busy = ref(false), uploading = 
 const next = computed(() => rank.value >= 0 ? stages[rank.value + 1] : undefined)
 const current = computed(() => stages.indexOf(a.value?.closedFrom ?? a.value?.status))
 const missing = computed<any[]>(() => a.value.docs.filter((d: any) => d.required && !['CONFIRMED', 'NOT_NEEDED'].includes(d.status)))
+const groups = computed(() => {
+  const keys = acceptsUploads(a.value.status) ? ['SUBMITTED', 'NEEDS_FIX', 'MISSING'] : ['checkDocs']
+  return keys.map(key => ({ key: key === 'SUBMITTED' ? 'reviewDocs' : key,
+    docs: missing.value.filter(d => key === 'checkDocs' || d.status === key) })).filter(g => g.docs.length)
+})
 const fields = computed(() => stepFields[next.value ?? ''] ?? [])
 const editable = [...basic, ...nodes, ...sponsor, 'note', 'exams']
 const changed = computed(() => !a.value || !form.value || !admin.value ? [] : editable.filter(k =>
@@ -50,8 +55,15 @@ async function load(preserve = false) {
     return
   }
   const edits = preserve ? Object.fromEntries(changed.value.map(k => [k, form.value[k]])) : {}
+  const initial = !a.value
+  const transition = a.value?.status !== data.status
   a.value = normalize(data)
   form.value = { ...clone(a.value), ...edits }
+  if (transition && !dirty.value) {
+    const docs = initial && route.hash === '#docs'
+    tab.value = docs ? 'docs' : stageTab(data.status, full.value)
+    if (docs && groups.value.length) await jump(groups.value[0]!.docs[0].id)
+  }
 }
 watch(url, () => {
   a.value = null
@@ -67,6 +79,7 @@ async function allowLeave() {
   }).then(() => true).catch(() => false)
 }
 async function switchTab() {
+  if (busy.value && !dirty.value) return true
   if (!await allowLeave()) return false
   if (dirty.value) discard()
   return true
@@ -130,17 +143,18 @@ async function status(target: string, why = false) {
   try {
     await api.put(url.value + '/status', { ...payload(changed.value), status: target, reason, confirmMissing })
     await load()
-    ElMessage.success(t('common.saved'))
+    ElMessage.success([tr(target), next.value && tr('next') + ': ' + tr('actions.' + next.value)].filter(Boolean).join(' · '))
   } finally { busy.value = false }
 }
 async function link(email: boolean) {
   if (dirty.value) return ElMessage.warning(tr('saveFirst'))
+  const recipient = a.value.email
   const r = await post('link', { email }).catch(async error => {
     // 邮件发送前已提交链接和新版本，失败后也要能直接重试。
     if (email && !dirty.value && error.response?.status === 400) await load(true)
     throw error
   })
-  if (email) return ElMessage.success(t('common.operationSuccess'))
+  if (email) return ElMessage.success(t('intake.linkSent', { email: recipient }))
   try {
     await navigator.clipboard.writeText(r.url)
     ElMessage.success(t('intake.copied'))
@@ -192,8 +206,9 @@ async function submit() {
   }
   if (!await studentRef.value?.validate())
     return
-  const r = await post('enroll', { ...clean(draft.value), student: studentPayload(student.value) })
-  await ElMessageBox.alert(`${r.studentNo} · ${r.initialPassword} ${r.customerConflict ? t('intake.customerConflict') : ''}`, t('intake.password'))
+  const r = await api.post<any>(url.value + '/enroll', { version: a.value.version, ...clean(draft.value), student: studentPayload(student.value) })
+  dialog.value = ''
+  await ElMessageBox.alert(`${r.studentNo} · ${r.initialPassword} ${r.customerConflict ? t('intake.customerConflict') : ''}`, t('intake.password')).finally(() => load(true))
 }
 
 
@@ -228,12 +243,16 @@ async function remove() {
       <div class="task">
         <div class="content">
           <h3 class="page-title">{{ next ? tr('now') : tr(a.status) }}</h3>
-          <p v-if="rank >= 0">{{ tr('guide.' + a.status) }}</p>
+          <p v-if="rank === 8 && (!admin || !auth.can('student.enroll'))">{{ tr('handoff') }}</p>
+          <p v-else-if="rank >= 0">{{ tr('guide.' + a.status) }}</p>
           <p v-if="a.reason">{{ a.reason }}</p>
-          <div v-if="next && missing.length" class="missing">
-            <strong>{{ t('intake.missing', { n: missing.length }) }}</strong>
-            <button v-for="d in missing" :key="d.id" @click="jump(d.id)">{{ d.name }}</button>
-          </div>
+          <template v-if="next">
+            <div v-for="g in groups" :key="g.key" class="missing" :class="g.key">
+              <strong>{{ tr(g.key) }} ({{ g.docs.length }})</strong>
+              <button v-for="d in g.docs" :key="d.id" @click="jump(d.id)">{{ d.name }}</button>
+            </div>
+          </template>
+          <el-alert v-if="form.expiresAt && form.expectedAt > form.expiresAt && rank < 8" type="warning" :closable="false" :title="tr('lateEntry')" />
           <Fields v-if="fields.length && full" v-model="form" :keys="fields" :required-keys="fields.slice(0,1)" :disabled="!admin" />
         </div>
         <div v-if="admin && rank !== 9" class="buttons">
@@ -339,7 +358,7 @@ async function remove() {
         </el-select>
       </template>
       <template v-if="dialog === 'ENROLL'">
-        <StudentForm ref="studentRef" v-model="student" from-intake />
+        <StudentForm ref="studentRef" v-model="student" :fixed-sales="a.owner.name + ' · ' + tr('fixedAdvisor')" from-intake />
         <el-select v-model="draft.classGroupId" clearable :placeholder="tr('class')">
           <el-option v-for="o in options" :key="o.id" :value="o.id" :label="o.name" />
         </el-select>
@@ -373,11 +392,15 @@ a { color:var(--xh-primary); font-weight:600 }
 .content p { margin:0 0 12px; color:var(--xh-text-2) }
 .missing { gap:8px; margin:12px 0; font-size:13px; color:var(--el-color-warning-dark-2) }
 .missing button { border:0; border-radius:6px; background:var(--el-color-warning-light-9); color:inherit; padding:6px 9px; cursor:pointer }
+.missing.reviewDocs { color:var(--xh-primary) }
+.missing.reviewDocs button { background:var(--el-color-primary-light-9) }
+.missing.NEEDS_FIX { color:var(--el-color-danger) }
+.missing.NEEDS_FIX button { background:var(--el-color-danger-light-9) }
 .missing button:hover { text-decoration:underline }
 .exam { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:8px; margin-bottom:12px }
 article { padding:16px 0; border-bottom:1px solid var(--xh-border) }
 .save { position:sticky; bottom:8px; z-index:10; background:var(--xh-card); box-shadow:var(--xh-shadow); border:1px solid var(--xh-primary); padding:12px; border-radius:10px }
 .save strong { margin-right:auto }
 .save .el-button { margin:0 }
-@media(max-width:767px) { .exam { grid-template-columns:1fr 1fr } .save { gap:6px; padding:8px; font-size:13px } }
+@media(max-width:767px) { .missing button { min-height:44px } .exam { grid-template-columns:1fr 1fr } .save { gap:6px; padding:8px; font-size:13px } }
 </style>

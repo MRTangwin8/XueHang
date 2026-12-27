@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import jwt from '@fastify/jwt'
-import { prisma } from '../lib/prisma'
+import { prisma, type Tx } from '../lib/prisma'
 import { AppError, forbidden, unauthorized } from '../lib/errors'
 import { passwordVersion } from '../lib/password'
 import { RULES } from '../dict'
@@ -164,7 +164,7 @@ async function authenticate(req: FastifyRequest) {
   const p = await loadPrincipal(payload)
   if (!p) throw new AppError(401, '账号不存在或已停用', 'UNAUTHORIZED')
   req.user = p
-  assertWritable(req, p)
+  await assertWritable(req, p)
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -179,7 +179,37 @@ const READ_ONLY_ALLOW = [/^\/api\/common\/notifications\/(\d+\/read|read-all)$/]
 export function portalAllowed(status: string) {
   return !RULES.academicEnabled || (status !== 'LEFT' && (status !== 'GRADUATED' || RULES.graduatePortal))
 }
-function assertWritable(req: FastifyRequest, p: Principal) {
+export function trialSession(tx: Tx, id: number) {
+  return tx.session.findFirst({ where: {
+    id, status: 'SCHEDULED', kind: { in: ['CLASS', 'OTHER'] }, vipPackageId: null,
+    checkInAt: null, checkOutAt: null, checkin: null, attendances: { none: {} }, lessonRecord: null, wageClaims: { none: {} },
+  }, select: { updatedAt: true, hours: true } })
+}
+async function trialSchedule(req: FastifyRequest, url: string) {
+  if (req.method === 'POST' && /^\/api\/schedule\/sessions\/(check|plan)$/.test(url)) return true
+  const body = (req.body ?? {}) as Record<string, unknown>
+  if (typeof body !== 'object' || Array.isArray(body)) return false
+  if (req.method === 'POST' && url === '/api/schedule/sessions') {
+    if (body.kind !== 'CLASS' && body.kind !== 'OTHER') return false
+    // 班课只按排定时长生成，不允许演示账号另填课时。
+    delete body.hours
+  } else {
+    const match = /^\/api\/schedule\/sessions\/(\d+)(\/cancel)?$/.exec(url)
+    if (!match || req.method !== (match[2] ? 'POST' : 'PUT')) return false
+    if ((body.scope !== undefined && body.scope !== 'one') || body.clearCheckin || body.repeat) return false
+    const id = Number(match[1])
+    if (!Number.isSafeInteger(id) || id > 2147483647) return false
+    const session = await trialSession(prisma, id)
+    if (!session || (body.hours !== undefined && body.hours !== session.hours)) return false
+    // 排课锁内还会复核版本和状态，不能在预检后取消刚确认的课次。
+    body.updatedAt ??= session.updatedAt.toISOString()
+    if (match[2]) body.expectedStatus = 'SCHEDULED'
+  }
+  req.body = { ...body, notify: false }
+  return true
+}
+
+async function assertWritable(req: FastifyRequest, p: Principal) {
   if (RULES.academicEnabled && p.type === 'student' && !SAFE_METHODS.has(req.method)) {
     const path = req.url.split('?')[0]
     if (p.status === 'GRADUATED') {
@@ -194,7 +224,7 @@ function assertWritable(req: FastifyRequest, p: Principal) {
   const url = req.url.split('?')[0]
   if (READ_ONLY_ALLOW.some((r) => r.test(url))) return
   // 演示站可开启：只读账号允许排课 / 改课 / 取消课次（业务规则 → 演示）
-  if (RULES.readOnlyCanSchedule && /^\/api\/schedule\/sessions(\/|$)/.test(url)) return
+  if (RULES.readOnlyCanSchedule && await trialSchedule(req, url)) return
   throw new AppError(403, '当前账号为只读（演示）账号，不能修改数据', 'READ_ONLY')
 }
 

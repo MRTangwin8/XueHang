@@ -1,15 +1,17 @@
+import { stale, zVersion } from '../../lib/version-guard'
+import { parseLinks } from '../makeup/service'
 import { z } from 'zod'
 import type { Prisma, Session } from '../../generated/prisma/client'
 import type { Tx } from '../../lib/prisma'
 import { zId } from '../../lib/http'
 import { holidays } from '../../lib/holidays'
-import { dayjs } from '../../lib/time'
+import { dayjs, fmtZoned } from '../../lib/time'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, hasPerm, type StaffPrincipal } from '../../plugins/auth'
 import { RULES } from '../../dict'
 import { recordChanges } from './notices'
 import {
-  adjustHours, assertRange, campusTz, canEditSession, cancelSession, durationHours, expandDates,
+  adjustHours, guardBooking, assertRange, campusTz, canEditSession, cancelSession, durationHours, expandDates,
   findConflicts, isOwnOnly, loadBookablePackage, localParts, remainingOf, reserveHours, round2, zHHmm, zoned,
 } from './service'
 
@@ -67,8 +69,9 @@ async function resolveInput(tx: Tx, me: StaffPrincipal, b: SessionBase, duration
     // 班课默认只能由教务排；教师需要「为本人任课的班级排班课」权限
     if (isOwnOnly(me) && !hasPerm(me, 'schedule.class_own')) throw forbidden('没有排班课的权限，班课请由教务安排')
     // 教师只能给自己任课的班级排课（否则可借此取得其他班级的点名、成绩等访问权）
-    if (isOwnOnly(me) && cg.teacherId !== me.id && !(await tx.session.count({ where: { classGroupId: cg.id, teacherId: me.id } })))
+    if (isOwnOnly(me) && cg.teacherId !== me.id && !(await tx.session.count({ where: { classGroupId: cg.id, teacherId: me.id, status: { not: 'CANCELLED' } } })))
       throw forbidden('只能为本人任课的班级排课')
+    if (!isOwnOnly(me)) assertCampus(me, cg.campusId)
     fallbackCampus = cg.campusId
     title ||= cg.name
     if (b.teacherId === undefined) teacherId = cg.teacherId
@@ -77,6 +80,7 @@ async function resolveInput(tx: Tx, me: StaffPrincipal, b: SessionBase, duration
   } else if (b.kind === 'VIP' && (!preview || b.vipPackageId)) {
     if (!b.vipPackageId) throw badRequest('请选择 VIP 课时包')
     const pkg = await loadBookablePackage(tx, b.vipPackageId)
+    if (!isOwnOnly(me)) assertCampus(me, pkg.student.campusId)
     fallbackCampus = pkg.student.campusId
     title ||= `VIP ${pkg.student.name}`
     if (b.teacherId === undefined && pkg.teachers.length === 1) teacherId = pkg.teachers[0].teacherId
@@ -119,10 +123,13 @@ const canForce = (me: StaffPrincipal, force?: boolean) => !!force && hasPerm(me,
 /** 系列中参与批量操作的课次 */
 export async function seriesTargets(tx: Tx, target: { id: number; seriesId: number | null; startAt: Date }, scope: 'one' | 'following' | 'all') {
   if (scope === 'one' || !target.seriesId) return null
-  return tx.session.findMany({
+  const rows = await tx.session.findMany({
     where: { seriesId: target.seriesId, status: 'SCHEDULED', ...(scope === 'following' ? { startAt: { gte: target.startAt } } : {}) },
     orderBy: { startAt: 'asc' },
+    include: protection,
   })
+  const now = new Date()
+  return { total: rows.length, targets: rows.filter(s => s.id === target.id || (s.startAt > now && !hasRecords(s))) }
 }
 
 export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z.infer<typeof zUpdate>) {
@@ -132,6 +139,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
   const target = await tx.session.findUnique({ where: { id } })
   if (!target) throw notFound('课次不存在')
   if (!canEditSession(me, target)) throw forbidden('只能修改自己的课次')
+  if (b.updatedAt && +target.updatedAt !== Date.parse(b.updatedAt)) throw stale()
   if (target.status === 'CANCELLED') throw badRequest('已取消的课次不能修改')
 
   // ---- 已确认：只允许改备注；VIP 课时修正需 vip.delete_confirmed ----
@@ -176,6 +184,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
     if (!t) throw badRequest('老师不存在')
   }
 
+  let clearedCheckin: { teacherId: number | null; checkInAt: Date | null; checkOutAt: Date | null } | undefined
   const tzCache = new Map<number, string>()
   const tzOf = async (cid: number) => tzCache.get(cid) ?? (tzCache.set(cid, await campusTz(tx, cid)), tzCache.get(cid)!)
   const timeTouched = b.date !== undefined || b.startTime !== undefined || b.endTime !== undefined
@@ -190,8 +199,12 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
       const tz = await tzOf(campusId)
       const s0 = localParts(t.startAt, tz), e0 = localParts(t.endAt, tz)
       const date = scope === 'one' && b.date ? b.date : s0.date
-      startAt = zoned(date, b.startTime ?? s0.time, tz)
-      endAt = zoned(date, b.endTime ?? e0.time, tz)
+      const start = b.startTime ?? s0.time, end = b.endTime ?? e0.time
+      // 表单只显示到分钟，未改时间时保留旧课次的秒数。
+      if (date !== s0.date || start !== s0.time || end !== e0.time) {
+        startAt = zoned(date, start, tz)
+        endAt = zoned(date, end, tz)
+      }
       assertRange(startAt, endAt)
     }
     const roomId = b.roomId !== undefined ? b.roomId : t.roomId
@@ -199,12 +212,23 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
     const hours = t.kind === 'OTHER' ? 0 : round2(b.hours ?? t.hours)
     if (t.kind === 'VIP' && hours <= 0) throw badRequest('VIP 课时必须大于 0')
     // 规则「排课必须选择教室」：把教室清空，或移动一节没有教室的课次时都要求补上教室（只改标题 / 备注不受影响）
-    if (RULES.sessionRoomRequired && !roomId && (b.roomId !== undefined || timeTouched || (b.teacherId !== undefined && b.teacherId !== t.teacherId)))
+    if (RULES.sessionRoomRequired && !roomId && (roomId !== t.roomId || +startAt !== +t.startAt || +endAt !== +t.endAt))
       throw badRequest('请选择教室')
     const moved = startAt.getTime() !== t.startAt.getTime() || endAt.getTime() !== t.endAt.getTime() || roomId !== t.roomId || teacherId !== t.teacherId
+    const clear = (t.checkInAt || t.checkOutAt) && (teacherId !== t.teacherId ||
+      (timeTouched && localParts(startAt, await tzOf(campusId)).date !== localParts(t.startAt, await tzOf(campusId)).date))
+    if (clear && !b.clearCheckin) throw conflict('换老师或跨日调课前，请先确认清除教师签到和签退记录')
+    if (clear) clearedCheckin = { teacherId: t.teacherId, checkInAt: t.checkInAt, checkOutAt: t.checkOutAt }
+    if (moved && startAt > new Date() && t.classGroupId && !await tx.classGroup.count({ where: { id: t.classGroupId, deletedAt: null } })) throw badRequest('班课不存在')
+    if (t.kind === 'CLASS' && (+startAt !== +t.startAt || +endAt !== +t.endAt)) {
+      const clash = await tx.trialBooking.findFirst({ where: { sessionId: t.id, status: 'BOOKED', customer: { trials: { some: {
+        sessionId: { not: t.id }, status: 'BOOKED', session: { status: { not: 'CANCELLED' }, startAt: { lt: endAt }, endAt: { gt: startAt } },
+      } } } }, select: { customer: { select: { name: true } } } })
+      if (clash) throw conflict(`试听时间冲突：${clash.customer.name}`)
+    }
     plans.push({
       t, startAt, endAt, roomId, teacherId, hours, moved,
-      data: { detached: scope === 'one' && t.seriesId && moved ? true : undefined, title: group ? undefined : b.title, roomId, teacherId, campusId, startAt, endAt, hours, note: b.note === undefined ? undefined : b.note || null },
+      data: { ...(clear ? { checkInAt: null, checkOutAt: null } : {}), detached: scope === 'one' && t.seriesId && moved ? true : undefined, title: group ? undefined : b.title, roomId, teacherId, campusId, startAt, endAt, hours, note: b.note === undefined ? undefined : b.note || null },
     })
   }
 
@@ -230,6 +254,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
   await recordChanges(tx, movedPlans.map(p => ({ id: p.t.id, before: p.t })), { id: me.id, notify: b.notify })
   let hoursDelta = 0
   for (const [pkgId, d] of delta) {
+    if (plans.some(p => p.t.vipPackageId === pkgId && (p.moved || p.hours !== p.t.hours))) await guardBooking(tx, pkgId)
     await adjustHours(tx, pkgId, round2(d), 'pending')
     hoursDelta += d
   }
@@ -244,7 +269,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
       await endSeries(tx, group.rule, startDate)
     }
   }
-  return { updated: plans.length, skipped: group?.kept ?? 0, hoursDelta: round2(hoursDelta), forced: bad.length > 0 }
+  return { updated: plans.length, clearedCheckin, skipped: group?.kept ?? 0, hoursDelta: round2(hoursDelta), forced: bad.length > 0 }
 }
 
 const dateField = z.iso.date()
@@ -267,7 +292,7 @@ export const zPlan = zSessionBase.extend({ ...localTime, ...recurrence, scope: z
 export const zCreate = zSessionBase.extend({ ...localTime, ...recurrence, scope: zScope, startAt: z.coerce.date(), endAt: z.coerce.date() })
   .partial({ date: true, startTime: true, endTime: true, startAt: true, endAt: true })
 export const zUpdate = zSessionBase.omit({ kind: true, campusId: true, classGroupId: true, vipPackageId: true }).extend({
-  ...recurrence, scope: zScope, date: dateField.optional(), startTime: clock.optional(), endTime: clock.optional(),
+  ...recurrence, updatedAt: zVersion, clearCheckin: z.boolean().optional(), scope: zScope, date: dateField.optional(), startTime: clock.optional(), endTime: clock.optional(),
   title: z.string().trim().min(1, '标题不能为空').max(100).optional(), hours: zHours.optional(),
 })
 type Input = z.infer<typeof zCreate> | z.infer<typeof zUpdate> | z.infer<typeof zPlan>
@@ -280,36 +305,52 @@ async function endSeries(tx: Tx, rule: { id: number; startDate: string; timezone
   await tx.sessionSeries.update({ where: { id: rule.id }, data: { endDate, ended: true } })
 }
 
+const protection = { _count: true, lessonRecord: { select: { id: true } }, checkin: { select: { sessionId: true } },
+  makeupPack: { select: { note: true, links: true } } } as const
+function hasRecords(s: Prisma.SessionGetPayload<{ include: typeof protection }>) {
+  return !!(s.checkInAt || s.checkOutAt || s.checkin || s.makeupPack?.note?.trim() || parseLinks(s.makeupPack?.links).length
+    || s.lessonRecord || Object.values(s._count).some(Boolean))
+}
+
 /** 先取全组，再区分可移动课次与必须保留的日期。 */
 async function editableGroup(tx: Tx, me: StaffPrincipal, target: Session, scope: 'following' | 'all') {
   const rule = await tx.sessionSeries.findUniqueOrThrow({ where: { id: target.seriesId! } })
   const rows = await tx.session.findMany({
     where: { seriesId: rule.id, ...(scope === 'following' ? { startAt: { gte: target.startAt } } : {}) },
     orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
-    include: { _count: true, lessonRecord: { select: { id: true } }, checkin: { select: { sessionId: true } }, makeupPack: { select: { sessionId: true } } },
+    include: protection,
   })
   // 旧版本批量改时间后没有更新规则：以规则或所选课次的时段为准，避免整组被当成「单独改过」
   const own = localParts(target.startAt, rule.timezone), ownEnd = localParts(target.endAt, rule.timezone).time
   const regular = (weekday: number, from: string, to: string) => [...rule.weekdays.split(','), String(own.weekday)].includes(String(weekday))
     && ((from === rule.startTime && to === rule.endTime) || (from === own.time && to === ownEnd))
   const locked = new Set<string>()
+  const retained: { date: string; reason: string }[] = []
   const targets = rows.filter(s => {
     const start = localParts(s.startAt, rule.timezone)
-    const keep = s.status !== 'SCHEDULED' || s.startAt <= new Date() || (s.detached && s.id !== target.id) || s.termSlot != null || !canEditSession(me, s)
-      || s.checkInAt || s.checkOutAt || s.checkin || s.makeupPack || s.lessonRecord || Object.values(s._count).some(Boolean)
-      || !regular(start.weekday, start.time, localParts(s.endAt, rule.timezone).time)
+    const keep = s.status !== 'SCHEDULED' ? 'status' : s.startAt <= new Date() ? 'started'
+      : s.termSlot != null ? 'term' : !canEditSession(me, s) ? 'permission' : hasRecords(s) ? 'records'
+      : (s.detached && s.id !== target.id) || !regular(start.weekday, start.time, localParts(s.endAt, rule.timezone).time) ? 'changed' : null
+    if (keep && s.status !== 'CANCELLED') retained.push({ date: start.date, reason: keep })
     // 所选课次当天只看它自己，不因同一天的其他课次被锁住
     if (keep && (s.id === target.id || start.date !== own.date)) locked.add(start.date)
     return !keep
   })
-  return { rule, targets, locked, kept: rows.filter(s => s.status !== 'CANCELLED').length - targets.length }
+  return { rule, targets, locked, retained, kept: retained.length }
+}
+
+function expiryDay(d: Date) {
+  const iso = d.toISOString()
+  return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : fmtZoned(d, 'YYYY-MM-DD')
 }
 
 export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, saving = false) {
-  const target = id ? await tx.session.findUnique({ where: { id } }) : null
+  const target = id ? await tx.session.findUnique({ where: { id }, include: protection }) : null
   if (id && !target) throw notFound('课次不存在')
   if (target && !canEditSession(me, target)) throw forbidden('只能修改自己的课次')
   const rep = b.repeat
+  if (target && 'updatedAt' in b && b.updatedAt && +target.updatedAt !== Date.parse(b.updatedAt)) throw stale()
+  if (target && rep && !target.seriesId && (target.startAt <= new Date() || hasRecords(target))) throw badRequest('这节课不能设置重复')
   if (target && (target.status !== 'SCHEDULED' || (rep && (target.termSlot != null || (target.seriesId ? b.scope !== 'following' : b.scope !== 'one')))))
     throw badRequest('这节课不能设置重复')
   const group = target?.seriesId && b.scope !== 'one' ? await editableGroup(tx, me, target, b.scope) : null
@@ -326,6 +367,10 @@ export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, sa
   const base = target ? { ...target, ...b, kind: zKind.parse(target.kind), campusId: target.campusId, classGroupId: target.classGroupId,
     vipPackageId: target.vipPackageId, title: group ? target.title : b.title || target.title } : b as SessionBase
   const r = await resolveInput(tx, me, base, durationHours(a, e), !saving, !!target && !rep)
+  if (target && !rep && zoned(date, startTime, r.tz) > new Date() && (+zoned(date, startTime, r.tz) !== +target.startAt || group)) {
+    if (r.classGroupId && !await tx.classGroup.count({ where: { id: r.classGroupId, deletedAt: null } })) throw badRequest('班课不存在')
+    if (r.vipPackageId) await loadBookablePackage(tx, r.vipPackageId)
+  }
   const pkg = r.vipPackageId && await tx.vipPackage.findUniqueOrThrow({ where: { id: r.vipPackageId } })
   const available = pkg ? round2(remainingOf(pkg) + old.reduce((sum, s) => sum + s.hours, 0)) : undefined
   const end = rep?.end
@@ -347,7 +392,7 @@ export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, sa
   const monday = dayjs.utc(expanded[0]?.date ?? date).startOf('isoWeek')
   const candidates = fixed ? old.map(s => localParts(s.startAt, r.tz)) : rep ? expanded
     .filter(d => dayjs.utc(d.date).diff(monday, 'week') % rep.interval === 0 && !group?.locked.has(d.date)
-      && (!group || zoned(d.date, startTime, r.tz) > new Date()))
+      && (!target || zoned(d.date, startTime, r.tz) > new Date()))
     : [{ date, weekday: dayjs.utc(date).isoWeekday() }]
   const slots = candidates.map(({ date, weekday }) => {
     const startAt = zoned(date, startTime, r.tz), endAt = zoned(date, endTime, r.tz)
@@ -378,7 +423,7 @@ export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, sa
     if (included) selected.push(slot)
     if (end && end.mode !== 'UNTIL' && selected.length === limit) break
   }
-  const count = selected.length, hours = round2(r.hours * count)
+  const count = selected.length
   if (count > 200 && rep) throw badRequest(`一次最多生成 200 节课次（当前 ${count} 节），请缩短日期区间`)
   const rooms = saving ? [] : await tx.room.findMany({
     where: { campusId: r.campusId, active: true, allowVip: r.kind === 'VIP' ? true : undefined },
@@ -397,11 +442,16 @@ export async function plan(tx: Tx, me: StaffPrincipal, b: Input, id?: number, sa
   })
   const surplus = [...free.values()]
   for (const p of pairs) p.source ??= surplus.shift()
+  const priced = pairs.map(p => ({ ...p, hours: end?.mode !== 'HOURS' && b.hours == null && p.source ? p.source.hours : r.hours }))
+  const hours = round2(priced.reduce((sum, p) => sum + p.hours, 0))
   const changes = target ? { moved: pairs.filter(p => p.source && (+p.source.startAt !== +p.startAt || +p.source.endAt !== +p.endAt)).length,
     created: pairs.filter(p => !p.source).length, cancelled: surplus.length, kept: group?.kept ?? 0 } : undefined
-  const result = { items, count, hours, remaining: available == null ? undefined : round2(available - hours), endDate: selected.at(-1)?.date ?? null,
+  const expiry = pkg && pkg.expireAt ? expiryDay(pkg.expireAt) : undefined
+  const late = expiry ? selected.map(s => s.date).filter(date => date > expiry) : []
+  const result = { items, count, hours, retained: group?.retained, remaining: available == null ? undefined : round2(available - hours), endDate: selected.at(-1)?.date ?? null,
+    expiryWarning: late.length ? { until: expiry, dates: late } : undefined,
     short: end?.mode === 'COUNT' && count < limit ? count : undefined, rooms: availability, changes, day: { date: focus, busy }, timezone: r.tz }
-  return { result, pairs, surplus, r, date, startTime, endTime, weekdays, group, sameRule, old }
+  return { result, pairs: priced, surplus, r, date, startTime, endTime, weekdays, group, sameRule, old }
 }
 
 async function saveRepeat(tx: Tx, me: StaffPrincipal, b: Input, id?: number) {
@@ -421,8 +471,8 @@ async function saveRepeat(tx: Tx, me: StaffPrincipal, b: Input, id?: number) {
   }
   const fresh: Prisma.SessionCreateManyInput[] = []
   let previous = 0
-  for (const { startAt, endAt, source } of pairs) {
-    const row = { ...data, startAt, endAt, seriesId: rule.id, detached: false }
+  for (const { startAt, endAt, source, hours } of pairs) {
+    const row = { ...data, hours, startAt, endAt, seriesId: rule.id, detached: false }
     if (!source) fresh.push({ ...row, createdById: me.id })
     else {
       previous += source.hours
@@ -439,7 +489,10 @@ async function saveRepeat(tx: Tx, me: StaffPrincipal, b: Input, id?: number) {
   await recordChanges(tx, [...changed, ...added.map(s => ({ id: s.id, before: null }))], by)
   if (group && !reuse) await endSeries(tx, group.rule, date)
   if (r.vipPackageId) {
-    if (id) await adjustHours(tx, r.vipPackageId, round2(result.hours - previous), 'pending')
+    if (id) {
+      await guardBooking(tx, r.vipPackageId)
+      await adjustHours(tx, r.vipPackageId, round2(result.hours - previous), 'pending')
+    }
     else await reserveHours(tx, r.vipPackageId, result.hours)
   }
   return { created: fresh.length, seriesId: rule.id, totalHours: result.hours, endDate: result.endDate, changes: result.changes,

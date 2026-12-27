@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useIsMobile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import type { Issue, Snapshot } from '../api'
 
 const props = defineProps<{ data: Snapshot; issue?: Issue }>()
 const { t, locale } = useI18n()
+const mobile = useIsMobile()
 const lang = computed(() => props.issue?.lang ?? locale.value)
 const tr = (key: string) => t(key, {}, { locale: lang.value })
 const title = (row: { name: string; nameEn?: string | null }) => (lang.value === 'en' && row.nameEn) || row.name
@@ -21,13 +23,16 @@ const progress = computed(() => {
   const g = props.data.graduation
   return g ? [{ ...g, category: tr('transcript.earned') }, ...g.byCategory] : []
 })
+function repeated(category: string, credits: number) {
+  return props.data.graduation?.byCategory.some(r => r.category === category && r.earned === credits)
+}
 const printPage = () => window.print()
 </script>
 
 <template>
-  <div class="transcript-wrap">
+  <div class="transcript-wrap" :class="{ compact: mobile && !issue }">
     <div class="toolbar">
-      <el-button v-if="!issue?.voidedAt" icon="Printer" @click="printPage">{{ t('transcript.print') }}</el-button>
+      <el-button v-if="!issue?.voidedAt" icon="Printer" @click="printPage">{{ t(issue ? 'transcript.printOfficial' : 'transcript.printCopy') }}</el-button>
     </div>
     <article class="grade-sheet" :lang="lang">
       <header>
@@ -50,6 +55,12 @@ const printPage = () => window.print()
       <p v-if="!terms.length">{{ tr('transcript.empty') }}</p>
       <section v-for="term in terms" :key="term.id ?? 'transfer'">
         <h3>{{ term.name || tr('transcript.transfer') }} <small v-if="term.id">{{ tr('transcript.termGpa') }}: {{ data.termGpa[term.id]?.toFixed(2) ?? '—' }}</small></h3>
+        <div v-if="mobile && !issue" class="phone">
+          <div v-for="g in term.rows" :key="g.id" class="line">
+            <div><b>{{ title(g.course) }}</b><br>{{ g.course.code }} · {{ g.course.category }} · {{ g.credits }} {{ tr('academic.credits') }}</div>
+            <div><b>{{ g.kind === 'TRANSFER' ? tr('transcript.transfer') : g.mark ? tr('reg.'+g.mark) : g.letter }}</b><br>{{ tr('transcript.score') }} {{ g.score ?? '—' }} · GP {{ g.countsInGpa ? g.gp ?? '—' : '—' }}</div>
+          </div>
+        </div>
         <div class="scroll"><table>
           <thead><tr>
             <th>{{ tr('academic.code') }}</th><th>{{ tr('academic.name') }}</th><th>{{ tr('academic.category') }}</th>
@@ -63,17 +74,31 @@ const printPage = () => window.print()
       </section>
       <section v-if="progress.length && !issue">
         <h3>{{ tr('transcript.requirements') }}</h3>
+        <div v-if="mobile" class="phone">
+          <div v-for="(r,i) in progress" :key="i" class="line"><span>{{ r.category }} · {{ r.earned }} / {{ r.required }}</span><b>{{ tr('transcript.remaining') }} {{ r.remaining }}</b></div>
+        </div>
         <div class="scroll"><table>
           <thead><tr><th>{{ tr('academic.category') }}</th><th>{{ tr('transcript.earned') }}</th><th>{{ tr('transcript.required') }}</th><th>{{ tr('transcript.remaining') }}</th></tr></thead>
           <tbody><tr v-for="(r, i) in progress" :key="i"><td>{{ r.category }}</td><td>{{ r.earned }}</td><td>{{ r.required }}</td><td>{{ r.remaining }}</td></tr></tbody>
         </table></div>
       </section>
-      <p v-if="data.byCategory.length && !issue" class="facts"><span v-for="c in data.byCategory" :key="c.category">{{ c.category }}: {{ c.credits }} {{ tr('academic.credits') }}</span></p>
+      <p v-if="!issue && data.byCategory.length" class="facts"><span v-for="c in data.byCategory" :class="{ duplicate: repeated(c.category, c.credits) }" :key="c.category">{{ c.category }}: {{ c.credits }} {{ tr('academic.credits') }}</span></p>
     </article>
   </div>
 </template>
 
 <style scoped>
+.phone { display:none }
+@media screen {
+  .compact { display:flex; flex-direction:column; overflow-wrap:anywhere }
+  .compact .toolbar { order:1; margin-top:16px }
+  .compact .grade-sheet { margin:0; min-width:0 }
+  .compact .summary { gap:8px; padding:10px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .compact .scroll, .compact .duplicate { display:none }
+  .compact .phone { display:block }
+  .line { display:grid; grid-template-columns:3fr 2fr; gap:8px; padding:10px 0; border-bottom:1px solid var(--xh-border) }
+  .line > :last-child { text-align:right }
+}
 .grade-sheet { color: var(--el-text-color-primary); margin: 0 auto; max-width: 960px; font-size: 14px; line-height: 1.55; }
 header { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-bottom: 2px solid currentColor; padding-bottom: 10px; }
 h2, h3 { margin: 0; } h3 { font-size: 16px; margin: 22px 0 9px; display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }

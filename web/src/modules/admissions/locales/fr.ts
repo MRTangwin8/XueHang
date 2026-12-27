@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "Choisir un élève",
+    planHint: "Choisissez un élève pour voir ses vœux, ses candidatures et les notes de suivi.",
+    targetCount: "Vœux : {n}",
+    addTarget: "Ajouter un vœu",
+    emptyPlan: "Cet élève n’a pas encore de projet d’études.",
     active: "Non archivé",
     limit: "Affichage limité à 500 résultats. Affinez les filtres.",
     title: "Admissions universitaires",

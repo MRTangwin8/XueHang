@@ -11,6 +11,8 @@ export interface Counts { total: number; submitted: number; toGrade: number; gra
 
 export interface Assignment {
   id: number
+  updatedAt?: string
+  editDigest?: string
   title: string
   body: string | null
   attachments: FileRef[]
@@ -37,6 +39,8 @@ export interface Assignment {
 }
 
 export interface AssignmentForm {
+  updatedAt?: string
+  editDigest?: string
   title: string
   body: string | null
   attachments: string[]
@@ -64,6 +68,7 @@ export interface AssignmentDetail extends Assignment {
 }
 
 export interface Submission {
+  updatedAt?: string
   id: number
   version: number
   text: string | null
@@ -116,6 +121,7 @@ export interface PortalRow {
 }
 export interface PortalDetail {
   id: number
+  updatedAt?: string
   title: string
   body: string | null
   attachments: FileRef[]
@@ -140,25 +146,25 @@ export const homeworkApi = {
   list: (params: object) => api.get<Paged<Assignment>>('/homework/assignments', params),
   ofSession: (sessionId: number) => api.get<{ canCreate: boolean; items: Assignment[] }>(`/homework/sessions/${sessionId}`),
   create: (b: AssignmentForm & { sessionId?: number; classGroupId?: number; publish: boolean }) => api.post<{ id: number }>('/homework/assignments', b),
-  update: (id: number, b: AssignmentForm) => api.put(`/homework/assignments/${id}`, b),
+  update: (id: number, b: AssignmentForm) => api.put<{ updatedAt: string; editDigest: string }>(`/homework/assignments/${id}`, b),
   setStatus: (id: number, status: 'PUBLISHED' | 'CLOSED') => api.post(`/homework/assignments/${id}/status`, { status }),
   remove: (id: number) => api.delete(`/homework/assignments/${id}`),
   detail: (id: number) => api.get<AssignmentDetail>(`/homework/assignments/${id}`),
   addTargets: (id: number, studentIds: number[]) => api.post<{ added: number }>(`/homework/assignments/${id}/targets`, { studentIds }),
   setTarget: (id: number, studentId: number, b: { exempt?: boolean; dueAt?: string | null }) => api.put(`/homework/assignments/${id}/targets/${studentId}`, b),
   studentWork: (id: number, studentId: number) => api.get<StudentWork>(`/homework/assignments/${id}/students/${studentId}`),
-  grade: (subId: number, b: { action: 'grade' | 'return'; score?: number | null; feedback?: string | null; feedbackFiles: string[] }) =>
+  grade: (subId: number, b: { updatedAt?: string; action: 'grade' | 'return'; score?: number | null; feedback?: string | null; feedbackFiles: string[] }) =>
     api.post(`/homework/submissions/${subId}/grade`, b),
   remind: (id: number) => api.post<{ count: number }>(`/homework/assignments/${id}/remind`),
   todo: () => api.get<TodoData>('/homework/todo'),
   gradeTargets: (id: number) => api.get<GradeTargets>(`/homework/assignments/${id}/grade-targets`),
-  toGrades: (id: number, b: { mode: 'new' | 'append'; assessmentId?: number | null; kind: string; examDate: string; publish: boolean }) =>
+  toGrades: (id: number, b: { mode: 'new' | 'append'; expectedTargetId?: number | null; assessmentId?: number | null; kind: string; examDate: string; publish: boolean }) =>
     api.post<{ assessmentId: number; students: number; created: boolean }>(`/homework/assignments/${id}/to-grades`, b),
 
   portalList: () => api.get<{ todo: PortalRow[]; done: PortalRow[] }>('/homework/portal/list'),
   portalDue: () => api.get<{ total: number; items: PortalRow[] }>('/homework/portal/due'),
   portalDetail: (id: number) => api.get<PortalDetail>(`/homework/portal/${id}`),
-  submit: (id: number, b: { text: string | null; files: string[] }) => api.post<{ id: number; version: number; late: boolean }>(`/homework/portal/${id}/submit`, b),
+  submit: (id: number, b: { updatedAt?: string; text: string | null; files: string[] }) => api.post<{ id: number; version: number; late: boolean }>(`/homework/portal/${id}/submit`, b),
 }
 
 /** 上传地址：教职工 / 学生 */

@@ -1,24 +1,29 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { prisma, type Tx } from '../../lib/prisma'
+import type { Tx } from '../../lib/prisma'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { dayjs } from '../../lib/time'
 import { perm, staff, student, studentOnly, scopeWhere } from '../../plugins/auth'
-import { lock, policy, recompute } from './alerts'
-import { calculate, collision, plus, split, type Shift } from './service'
+import { load, policy, recompute, withStudent } from './alerts'
+import { stale, zVersion } from '../../lib/version-guard'
+import { calculate, collision, holiday, plus, split, type Policy, type Shift } from './service'
 
 export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 const date = z.iso.date()
 const text = z.string().trim().max(500).nullish()
-const job = z.object({ employer: z.string().trim().min(1).max(150), workplace: text, phone: text, content: text, note: text, startedOn: date, endedOn: date.nullish() })
+const job = z.object({ employer: z.string().trim().min(1).max(191), workplace: text, phone: text, content: text, note: text, startedOn: date, endedOn: date.nullish() })
 const minute = z.number().int().nonnegative().multipleOf(5)
 const times = z.object({ jobId: zId, startMin: minute.max(1439), endMin: minute.max(2879), breakMinutes: minute.default(0), breakNext: minute.default(0), preview: z.boolean().default(false) })
-const single = times.extend({ date })
+const single = times.extend({ date, updatedAt: zVersion })
 const batch = times.extend({ fromOn: date, toOn: date, weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7) })
 const within = (j: z.infer<typeof job>, s: Shift) => s.date >= j.startedOn && (!j.endedOn || s.date <= j.endedOn)
-function editable(s: Shift, today: string, closed: { fromOn: string; toOn: string }[]) {
-  if (s.date < plus(today, -60) || closed.some(c => c.fromOn <= (s.endMin > 1440 ? plus(s.date, 1) : s.date) && c.toOn >= s.date)) throw forbidden('已由老师处理，请联系老师更正')
+function editable(s: Shift, p: Policy, closed: { kind: string; fromOn: string; toOn: string }[]) {
+  const worked = split(s).flatMap((minutes, i) => minutes > 0 ? [plus(s.date, i)] : [])
+  if (s.date < plus(p.today, -60) || closed.some(c => {
+    const from = c.kind === 'WEEK' || c.kind === 'CHECK' ? plus(c.fromOn, -6) : c.fromOn
+    return worked.some(d => from <= d && d <= c.toOn && (c.kind !== 'WEEK' || !holiday(p, d)))
+  })) throw forbidden('已由老师处理，请联系老师更正')
 }
 function dates(b: z.infer<typeof batch>) {
   if (b.fromOn > b.toOn || b.toOn >= dayjs.utc(b.fromOn).add(3, 'month').format('YYYY-MM-DD')) throw badRequest('批量登记最多三个月')
@@ -31,10 +36,10 @@ export function registerWrites(app: FastifyInstance, portal: boolean) {
   const base = portal ? '/portal' : '/students/:studentId', guard = { preHandler: portal ? studentOnly : perm('residence.manage') }
   async function mutate(req: FastifyRequest, fn: (ctx: { tx: Tx; studentId: number; today: string; check: (s: Shift) => void; p: ReturnType<typeof policy> }) => Promise<{ result: object; detail?: object; changed?: boolean }>) {
     const studentId = portal ? student(req).id : parse(z.object({ studentId: zId }), req.params).studentId
-    return prisma.$transaction(async tx => {
-      const s = await lock(tx, studentId, portal ? {} : scopeWhere(staff(req))), p = policy(s)
-      const closed = portal ? await tx.partTimeAlert.findMany({ where: { studentId, status: 'CLOSED', toOn: { gte: plus(p.today, -60) } } }) : []
-      const out = await fn({ tx, studentId, today: p.today, p, check: shift => { if (portal) editable(shift, p.today, closed) } })
+    return withStudent(studentId, portal ? {} : scopeWhere(staff(req)), async tx => {
+      const s = await load(tx, studentId), p = policy(s)
+      const closed = portal ? await tx.partTimeAlert.findMany({ where: { studentId, status: 'CLOSED', handledById: { not: null }, toOn: { gte: plus(p.today, -60) } } }) : []
+      const out = await fn({ tx, studentId, today: p.today, p, check: shift => { if (portal) editable(shift, p, closed) } })
       if (out.changed !== false) {
         if (!portal) {
           const path = req.routeOptions.url ?? ''
@@ -58,7 +63,11 @@ export function registerWrites(app: FastifyInstance, portal: boolean) {
           await tx.partTimeJob.delete({ where: { id } })
           return { result: { ok: true }, detail: { before } }
         }
-        const data = parse(job, req.body)
+        const { updatedAt, ...data } = parse(job.extend({ updatedAt: zVersion }), req.body)
+        if (before && updatedAt && +before.updatedAt !== Date.parse(updatedAt)) throw stale()
+        for (const key of ['workplace', 'phone', 'content'] as const) {
+          if ((data[key]?.length ?? 0) > 191 && data[key] !== before?.[key]) throw badRequest('输入内容不能超过 191 个字符')
+        }
         // 改单位名称会影响已处理的记录；只补离职日期、电话等不受限制
         if (before && data.employer !== before.employer) before.shifts.forEach(check)
         if ((data.endedOn && data.endedOn < data.startedOn) || before?.shifts.some(s => !within(data, s))) throw badRequest('请检查工作起止日期和已有班次')
@@ -77,6 +86,7 @@ export function registerWrites(app: FastifyInstance, portal: boolean) {
           return { result: { ok: true }, detail: { before } }
         }
         const input = repeat ? parse(batch, req.body) : parse(single, req.body)
+        if (before && 'updatedAt' in input && input.updatedAt && +before.updatedAt !== Date.parse(input.updatedAt)) throw stale()
         const list = 'date' in input ? [input.date] : dates(input)
         const { jobId, startMin, endMin, breakMinutes, breakNext } = input
         const employer = await tx.partTimeJob.findFirst({ where: { id: jobId, studentId } })
@@ -100,7 +110,10 @@ export function registerWrites(app: FastifyInstance, portal: boolean) {
         if (input.preview) {
           const days = calculate([...existing, ...add], p, from, plus(to, 7))
           const warnings = days.flatMap(d => d.flags.filter(f => add.some(s => {
-            if (f.kind === 'PERMIT') return s.date === d.date
+            if (f.kind === 'PERMIT') {
+              const [first, second] = split(s)
+              return (first > 0 && s.date === d.date) || (second > 0 && plus(s.date, 1) === d.date)
+            }
             const last = split(s)[1] > 0 ? plus(s.date, 1) : s.date
             return s.date <= d.date && d.date <= plus(last, f.kind === 'DAY' ? 0 : 6)
           })).map(f => ({ ...f, date: d.date })))

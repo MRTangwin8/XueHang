@@ -7,6 +7,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors'
 import { startOfZonedDay } from '../../lib/time'
 import { student, studentOnly } from '../../plugins/auth'
 import { DICTS } from '../../dict'
+import { phoneKey, phoneMatches } from '../crm/phone'
 import { checkChallenge, newChallenge, rateLimit } from '../quiz/service'
 import { answerBody, assertOpen, checkAnswers, dto, questions, state } from './service'
 
@@ -45,13 +46,14 @@ const guestBody = answerBody.extend({
 async function lead(tx: Tx, s: Survey, b: z.infer<typeof guestBody>) {
   if (s.anonymous || !s.publicToLead || !s.campusId || !s.createdById || !(b.name || b.phone || b.email || b.wechat)) return {}
   if (!b.consent) throw badRequest('请先阅读并同意个人信息的使用说明')
-  const phone = b.phone?.replace(/[\s\-()+]/g, '') || null
+  const phone = b.phone || null
   const email = b.email?.toLowerCase() || null
   const wechat = b.wechat || null
-  if ((!phone && !email && !wechat) || (phone && !/^\d{6,20}$/.test(phone)) || (email && !z.email().safeParse(email).success)) throw badRequest('请填写联系方式')
+  if ((!phone && !email && !wechat) || (phone && !/^\d{6,20}$/.test(phoneKey(phone))) || (email && !z.email().safeParse(email).success)) throw badRequest('请填写联系方式')
+  const scope = { campusId: s.campusId, deletedAt: null }
   const found = await tx.customer.findFirst({
-    where: { campusId: s.campusId, deletedAt: null, OR: [
-      ...(phone ? [{ phone }, { phone: b.phone! }] : []), ...(email ? [{ email }, { email: b.email! }] : []), ...(wechat ? [{ wechat }] : []),
+    where: { ...scope, OR: [
+      ...(phone ? [await phoneMatches(tx, phone, scope, 'asc', 1)] : []), ...(email ? [{ email }, { email: b.email! }] : []), ...(wechat ? [{ wechat }] : []),
     ] }, orderBy: { id: 'asc' }, select: { id: true },
   })
   const content = `来自公开问卷「${s.title}」`
@@ -90,7 +92,10 @@ export function registerRespond(app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const studentId = student(req).id
     const b = parse(answerBody, req.body)
+    const recipient = await prisma.surveyRecipient.findFirst({ where: { id, studentId }, select: { surveyId: true } })
+    if (!recipient) throw notFound()
     return prisma.$transaction(async tx => {
+      await tx.survey.updateMany({ where: { id: recipient.surveyId, status: 'OPEN' }, data: { status: 'OPEN' } })
       const r = await tx.surveyRecipient.findFirst({ where: { id, ...assigned(studentId) }, include: { survey: { include: { questions } } } })
       if (!r) throw notFound()
       const s = r.survey
@@ -124,6 +129,7 @@ export function registerRespond(app: FastifyInstance) {
     if (b.website) throw badRequest('验证失败')
     checkChallenge(b.challengeToken, b.challengeAnswer)
     return prisma.$transaction(async tx => {
+      await tx.survey.updateMany({ where: { ...byToken(token), status: 'OPEN' }, data: { status: 'OPEN' } })
       const s = await tx.survey.findFirst({ where: byToken(token), include: { questions } })
       if (!s) throw notFound()
       assertOpen(s)

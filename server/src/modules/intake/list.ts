@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma'
 import { dayjs, fmtZoned } from '../../lib/time'
 import type { StaffPrincipal } from '../../plugins/auth'
 import { parse } from './parse'
-import { closed, name, scope, stages } from './service'
+import { closed, linkStages, name, scope, stages } from './service'
 
 const groups = {
   prepare: stages.slice(0, 3), coe: stages.slice(3, 6), arrival: stages.slice(6, 9),
@@ -47,7 +47,7 @@ function deadline(a: Dates, today: number): [Date | null, string | null] {
   return [a.expiresAt, a.expiresAt ? 'expiresAt' : null]
 }
 
-export async function applicants(me: StaffPrincipal, input: unknown) {
+export async function applicants(me: StaffPrincipal, input: unknown, allPages = false) {
   const q = parse(query, input)
   const search = q.q && { contains: q.q }
   const rows = await prisma.applicant.findMany({
@@ -60,6 +60,7 @@ export async function applicants(me: StaffPrincipal, input: unknown) {
       ...summary, campus: { select: { timezone: true } }, submittedAt: true, issuedAt: true,
       tuitionAt: true, expiresAt: true, expectedAt: true,
       docs: { where: { status: { not: 'NOT_NEEDED' } }, select: { status: true, required: true } },
+      _count: { select: { docs: { where: { required: true, status: 'SUBMITTED', files: '[]' } } } },
     },
   })
   // 同一入学期属于同一校区。日期字段按日历日保存，不对 UTC 零点再次换时区。
@@ -67,13 +68,19 @@ export async function applicants(me: StaffPrincipal, input: unknown) {
   const days = (d: Date) => (today - +d) / 86400000
   const counts: Record<string, number> = {}
   const filtered = rows.map(row => {
-    const { docs, campus, submittedAt, issuedAt, tuitionAt, expiresAt, expectedAt, ...a } = row
+    const { docs, _count, campus, submittedAt, issuedAt, tuitionAt, expiresAt, expectedAt, ...a } = row
     const [due, dueKind] = deadline(row, today)
     const rank = stages.indexOf(a.status)
     const confirmed = docs.filter(d => d.status === 'CONFIRMED').length
     const missingRequired = docs.filter(d => d.required && d.status !== 'CONFIRMED').length
+    const countRequired = (status: string) => docs.filter(d => d.required && d.status === status).length
+    // 与学生上传页一致：旧数据中已提交但文件已清空的材料仍可补交。
+    const empty = linkStages.includes(a.status) ? _count.docs : 0
     const waitingDays = a.status === 'COE_SUBMITTED' && submittedAt ? Math.max(0, days(submittedAt)) : null
     return {
+      coeDue: a.status === 'VISA_ISSUED' && expectedAt && expiresAt && expectedAt > expiresAt ? expiresAt : null,
+      pendingReview: countRequired('SUBMITTED') - empty, needsFix: countRequired('NEEDS_FIX'), notSubmitted: countRequired('MISSING') + empty,
+      requiredTotal: docs.filter(d => d.required).length,
       ...a, due, dueKind, overdueDays: due ? days(due) : null, waitingDays, missingRequired,
       nextStatus: rank < 0 ? null : stages[rank + 1] ?? null,
       confirmed, docTotal: docs.length, progress: `${confirmed}/${docs.length}`,
@@ -82,7 +89,7 @@ export async function applicants(me: StaffPrincipal, input: unknown) {
     if (q.todo === 'true' || q.todo === '1') {
       // 提交入管之后再缺材料已无法补交，不再算待办
       const missing = a.missingRequired > 0 && stages.indexOf(a.status) < stages.indexOf('COE_SUBMITTED')
-      if (!a.nextStatus || (!missing && (a.overdueDays ?? -Infinity) < -7)) return false
+      if (!a.nextStatus || (!missing && !(a.coeDue && days(a.coeDue) >= -7) && (a.overdueDays ?? -Infinity) < -7)) return false
     }
     counts[a.status] = (counts[a.status] ?? 0) + 1
     return q.status ? a.status === q.status : groups[q.phase].includes(a.status)
@@ -92,5 +99,5 @@ export async function applicants(me: StaffPrincipal, input: unknown) {
   // 在整期候选集上排序后分页，相同日期以 id 稳定排序。
   filtered.sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity) || b.id - a.id)
   const { skip, take } = pageArgs(q)
-  return { ...paged(filtered.slice(skip, skip + take), filtered.length, q), counts, phaseCounts }
+  return { ...paged(allPages ? filtered : filtered.slice(skip, skip + take), filtered.length, q), counts, phaseCounts }
 }

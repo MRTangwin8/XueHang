@@ -3,7 +3,7 @@
  * 班课的课程内容：单元（一般一节课一个）→ 预习 / 课堂 / 复习三栏 → 文件、链接、文字、测验、作业。
  * 新建、生成、复制的单元都是草稿，检查后再公开（可定时）；公开后几分钟内通知班里的学员。
  */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -23,6 +23,8 @@ const router = useRouter()
 const id = computed(() => Number(route.params.id))
 const data = ref<ClassDetail | null>(null)
 const loading = ref(false)
+const error = ref('')
+const courseList = computed(() => ({ path: '/teacher/course', query: { q: route.query.q, status: route.query.status } }))
 const expanded = ref(new Set<number>())
 const selected = ref<number[]>([])
 const studentView = ref(false)
@@ -43,12 +45,20 @@ const KINDS: { kind: ItemKind; icon: string }[] = [
   { kind: 'HOMEWORK', icon: 'EditPen' },
 ]
 
+let request = 0
 async function load(first = false) {
+  const seq = ++request
   loading.value = true
   try {
-    data.value = await courseApi.detail(id.value)
+    const detail = await courseApi.detail(id.value)
+    if (seq !== request) return
+    data.value = detail
+    error.value = ''
+  } catch (e: any) {
+    if (seq === request) error.value = e.response?.data?.message || t('course.loadFailed')
+    return
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
   const units = data.value.units
   selected.value = selected.value.filter((x) => units.some((u) => u.id === x))
@@ -65,7 +75,17 @@ async function load(first = false) {
     }
   }
 }
-onMounted(() => load(true))
+watch(id, () => {
+  error.value = ''
+  data.value = null
+  selected.value = []
+  expanded.value.clear()
+  studentView.value = genDlg.value = copyDlg.value = noticeDlg.value = false
+  unitDlg.value.show = itemDlg.value.show = viewsDlg.value.show = schedDlg.value.show = false
+  unitDlg.value.editing = itemDlg.value.unit = null
+  itemDlg.value.editing = viewsDlg.value.item = null
+  load(true)
+}, { immediate: true })
 
 const units = computed(() => (data.value?.units ?? []).filter((u) => !studentView.value || (u.state === 'PUBLISHED' && u.items.length)))
 const publishedCount = computed(() => (data.value?.units ?? []).filter((u) => u.state === 'PUBLISHED').length)
@@ -94,8 +114,8 @@ function showViews(u: Unit, i: Item) {
 }
 
 async function quickPublish(u: Unit) {
-  if (u.state === 'PUBLISHED') await courseApi.updateUnit(u.id, { hidden: true })
-  else await courseApi.updateUnit(u.id, { hidden: false, publishAt: null })
+  if (u.state === 'PUBLISHED') await courseApi.updateUnit(u.id, { hidden: true, updatedAt: u.updatedAt })
+  else await courseApi.updateUnit(u.id, { hidden: false, publishAt: null, updatedAt: u.updatedAt })
   ElMessage.success(u.state === 'PUBLISHED' ? t('course.unit.hiddenDone') : t('course.unit.publishedDone'))
   load()
 }
@@ -154,10 +174,13 @@ async function copied(targetId: number) {
 
 <template>
   <div v-loading="loading && !data" class="page">
-    <template v-if="data">
+    <el-result v-if="error" icon="warning" :title="error">
+      <template #extra><el-button @click="router.push(courseList)">{{ t('course.menu.list') }}</el-button><el-button type="primary" :loading="loading" @click="load(true)">{{ t('common.refresh') }}</el-button></template>
+    </el-result>
+    <template v-else-if="data">
       <div class="page-card head">
         <div class="head-main">
-          <el-button link icon="ArrowLeft" @click="router.push('/teacher/course')">{{ t('course.menu.list') }}</el-button>
+          <el-button link icon="ArrowLeft" @click="router.push(courseList)">{{ t('course.menu.list') }}</el-button>
           <h2><span class="dot" :style="{ background: data.class.color || 'var(--xh-primary)' }" />{{ data.class.name }}</h2>
           <div class="muted">
             {{ data.class.teacherName ?? '—' }} · {{ t('course.space.students', { n: data.class.studentCount }) }} ·

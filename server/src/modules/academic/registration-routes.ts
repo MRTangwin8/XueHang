@@ -7,13 +7,15 @@ import { AppError, badRequest, forbidden } from '../../lib/errors'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { notifyStudent } from '../../lib/notify'
 import { prisma } from '../../lib/prisma'
+import { zVersion } from '../../lib/version-guard'
 import { perm, staff, student, studentOnly } from '../../plugins/auth'
 import { label, slotsOf, termFor } from './shared'
-import { active, apply, cap, drop, lottery, phase, promote, sectionFor, studentFields, transaction, type Alert } from './registration'
+import { active, apply, cap, drop, lottery, phase, fillSeats, sectionFor, studentFields, transaction, type Alert } from './registration'
 
 const manage = { preHandler: perm('academic.register') }
 const portal = { preHandler: studentOnly }
 const termQuery = z.object({ termId: zId })
+const dropQuery = z.object({ expectedStatus: z.enum(['CONFIRMED', 'APPLIED', 'WAITLIST']).optional(), updatedAt: zVersion })
 const filters = z.object({ programId: zId.optional(), academicYear: zId.optional() })
 const body = filters.extend({ studentIds: z.array(zId).max(500).optional(), force: z.boolean().default(false), reason: z.string().trim().max(500).optional() })
 const priority = z.object({ kind: z.enum(['RANDOM', 'YEAR', 'PROGRAM']).default('RANDOM'), programId: zId.optional() })
@@ -48,7 +50,7 @@ async function summary(req: FastifyRequest, studentId: number) {
   const who = await prisma.student.findFirst({ where: { id: studentId, ...(!registered && { campusId: term.campusId }), deletedAt: null }, select: { ...studentFields, status: true } })
   if (!who) throw forbidden()
   const entries = await prisma.courseRegistration.findMany({ where: { studentId, termId, section: { classGroup: { deletedAt: null } } },
-    select: { id: true, sectionId: true, status: true, createdAt: true, section: { select: { slots: true, classGroup: { select: { name: true } },
+    select: { id: true, sectionId: true, status: true, createdAt: true, updatedAt: true, section: { select: { slots: true, classGroup: { select: { name: true } },
       course: { select: { code: true, name: true, credits: true } } } } }, orderBy: { createdAt: 'desc' } })
   const queue = await queuePositions(entries.filter(r => r.status === 'WAITLIST').map(r => r.sectionId))
   const rows = entries.map(({ id, section, ...entry }) => ({ ...entry, ...section.classGroup, course: section.course,
@@ -78,7 +80,8 @@ export function registerRegistration(app: FastifyInstance) {
   })
   app.delete('/portal/registration/:id', portal, async req => {
     const me = student(req), { id } = parse(zIdParam, req.params)
-    const alert = await transaction(tx => drop(tx, me, id, me.id))
+    const expected = parse(dropQuery, req.query)
+    const alert = await transaction(tx => drop(tx, me, id, me.id, false, expected))
     await audit(req, 'drop', 'AcademicSection', id, { studentId: me.id })
     if (alert) await notify(req, [alert])
     return { ok: true }
@@ -104,7 +107,7 @@ export function registerRegistration(app: FastifyInstance) {
     const s = await sectionFor(prisma, staff(req), sectionId)
     const [rows, logs, queue] = await Promise.all([
       prisma.courseRegistration.findMany({ where: { sectionId, student: { deletedAt: null } },
-        select: { studentId: true, status: true, rank: true, id: true, createdAt: true, student: { select: studentFields } },
+        select: { studentId: true, status: true, rank: true, id: true, createdAt: true, updatedAt: true, student: { select: studentFields } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
       prisma.registrationLog.findMany({ where: { sectionId }, orderBy: { id: 'desc' } }), queuePositions([sectionId]),
     ])
@@ -152,15 +155,23 @@ export function registerRegistration(app: FastifyInstance) {
   })
   app.post('/registration/:id/promote', manage, async req => {
     const me = staff(req), { id } = parse(zIdParam, req.params)
-    const alert = await transaction(async tx => promote(tx, me, await sectionFor(tx, me, id)))
-    if (!alert) throw badRequest('无空余名额或没有符合条件的候补学员')
-    await audit(req, 'promote', 'AcademicSection', id, { studentId: alert.studentId })
-    await notify(req, [alert])
-    return { ok: true }
+    const { alert, skipped } = await transaction(async tx => {
+      const skipped: { studentId: number; reason: string }[] = []
+      const [alert] = await fillSeats(tx, me, await sectionFor(tx, me, id), 1, skipped)
+      return { alert, skipped }
+    })
+    if (!alert && !skipped.length) throw badRequest('无空余名额或没有符合条件的候补学员')
+    if (alert) {
+      await audit(req, 'promote', 'AcademicSection', id, { studentId: alert.studentId })
+      await notify(req, [alert])
+    }
+    const lang = pickLang(req.headers['accept-language'])
+    return { ok: !!alert, studentId: alert?.studentId, skipped: skipped.map(r => ({ ...r, reason: translate(r.reason, lang) })) }
   })
   app.delete('/registration/:id/students/:studentId', manage, async req => {
     const me = staff(req), { id, studentId } = parse(zIdParam.extend({ studentId: zId }), req.params)
-    const alert = await transaction(tx => drop(tx, me, id, studentId))
+    const expected = parse(dropQuery, req.query)
+    const alert = await transaction(tx => drop(tx, me, id, studentId, false, expected))
     await audit(req, 'drop', 'AcademicSection', id, { studentId })
     if (alert) await notify(req, [alert])
     return { ok: true }

@@ -28,10 +28,18 @@ const num = (v: unknown) => (v ? Number(v) : null)
 const range = (a: unknown, b: unknown): [string, string] | null => (a && b ? [String(a), String(b)] : null)
 
 // ---------------- 点名 ----------------
+function defaultRange(progress: string) {
+  const today = tz()
+  return progress === 'future' ? [today.format('YYYY-MM-DD'), today.add(7, 'day').format('YYYY-MM-DD')]
+    : [today.subtract(14, 'day').format('YYYY-MM-DD'), today.format('YYYY-MM-DD')]
+}
+const initial = ['all', 'pending', 'future'].includes(String(route.query.progress)) ? String(route.query.progress)
+  : route.query.from || route.query.to || route.query.session ? 'all' : 'pending'
 const rq = reactive({
+  progress: initial,
   classGroupId: num(route.query.classGroupId),
   teacherId: num(route.query.teacherId),
-  range: range(route.query.from, route.query.to) ?? [tz().subtract(14, 'day').format('YYYY-MM-DD'), tz().add(7, 'day').format('YYYY-MM-DD')],
+  range: route.query.unbounded ? null : range(route.query.from || route.query.to, route.query.to || route.query.from) ?? defaultRange(initial),
   page: Number(route.query.page) || 1,
   pageSize: 20,
 })
@@ -41,10 +49,15 @@ const loading = ref(false)
 const sheetId = ref<number | null>(num(route.query.session))
 const rosterId = ref<number | null>(null)
 
+const failed = ref(false)
+let request = 0
 async function loadSessions() {
+  const id = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await attendanceApi.sessions({
+      progress: rq.progress,
       classGroupId: rq.classGroupId || undefined,
       teacherId: rq.teacherId || undefined,
       from: rq.range?.[0] ? toApi(rq.range[0]) : undefined,
@@ -52,16 +65,24 @@ async function loadSessions() {
       page: rq.page,
       pageSize: rq.pageSize,
     })
+    if (id !== request) return
+    if (!r.items.length && rq.page > 1) {
+      rq.page = Math.max(1, Math.ceil(r.total / rq.pageSize))
+      return syncRoll()
+    }
     sessions.value = r.items
     total.value = r.total
+  } catch {
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 function syncRoll() {
   router.replace({
     query: {
-      tab: undefined,
+      progress: rq.progress,
+      unbounded: rq.range ? undefined : '1',
       classGroupId: rq.classGroupId || undefined,
       teacherId: rq.teacherId || undefined,
       from: rq.range?.[0],
@@ -74,6 +95,16 @@ function syncRoll() {
 function searchRoll() {
   rq.page = 1
   syncRoll()
+}
+function switchProgress(value: string) {
+  if (value === 'future' && rq.range && rq.range[1] <= tz().format('YYYY-MM-DD')) rq.range = defaultRange(value)
+  if (value === 'pending' && rq.progress === 'future') rq.range = defaultRange(value)
+  rq.progress = value
+  searchRoll()
+}
+function showToday() {
+  rq.range = [tz().format('YYYY-MM-DD'), tz().format('YYYY-MM-DD')]
+  switchProgress('all')
 }
 function openRoster() {
   if (!rq.classGroupId) return ElMessage.warning(tr('service.text.selectAClassInTheFiltersFirst'))
@@ -98,12 +129,19 @@ const statParams = () => ({
   from: sq.range?.[0] ? toApi(sq.range[0]) : undefined,
   to: sq.range?.[1] ? toApi(sq.range[1]) : undefined,
 })
+let statsRequest = 0
+const statsFailed = ref(false)
 async function loadStats() {
+  const id = ++statsRequest
+  statsFailed.value = false
   statsLoading.value = true
   try {
-    stats.value = await attendanceApi.stats(statParams())
+    const result = await attendanceApi.stats(statParams())
+    if (id === statsRequest) stats.value = result
+  } catch {
+    if (id === statsRequest) statsFailed.value = true
   } finally {
-    statsLoading.value = false
+    if (id === statsRequest) statsLoading.value = false
   }
 }
 function searchStats() {
@@ -160,9 +198,15 @@ onMounted(async () => {
     <!-- 点名 -->
     <div v-if="tab === 'roll'" class="page-card">
       <div class="toolbar">
-        <el-select v-model="rq.classGroupId" :placeholder="tr('service.text.allGroupClasses')" clearable filterable @change="searchRoll">
-          <el-option v-for="c in classGroups" :key="c.id" :value="c.id" :label="c.name" />
-        </el-select>
+        <div class="progress">
+          <el-button v-for="v in ['pending', 'all', 'future']" :key="v" :type="rq.progress === v ? 'primary' : 'default'" plain @click="switchProgress(v)">{{ tr('service.svc.' + v) }}</el-button>
+        </div>
+        <div class="group-filter">
+          <el-select v-model="rq.classGroupId" :placeholder="tr('service.text.allGroupClasses')" clearable filterable @change="searchRoll">
+            <el-option v-for="c in classGroups" :key="c.id" :value="c.id" :label="c.name" />
+          </el-select>
+          <el-button link icon="User" @click="openRoster">{{ tr('service.text.classRoster2') }}</el-button>
+        </div>
         <UserSelect v-if="canAll" v-model="rq.teacherId" identity="TEACHER" :placeholder="tr('service.text.allTeachers')" @change="searchRoll" />
         <el-date-picker
           v-model="rq.range"
@@ -173,13 +217,18 @@ onMounted(async () => {
           :end-placeholder="tr('service.text.end')"
           style="width: 260px"
           @change="searchRoll" />
-        <span class="spacer" />
-        <el-button icon="User" @click="openRoster">{{ tr('service.text.classRoster2') }}</el-button>
       </div>
 
-      <el-table v-if="!isMobile" v-loading="loading" :data="sessions">
+      <el-alert v-if="failed" type="error" :closable="false" :title="tr('service.text.couldNotLoadTheListPleaseTryAgain')">
+        <el-button link @click="loadSessions">{{ tr('service.text.retry') }}</el-button>
+      </el-alert>
+      <el-empty v-else-if="!loading && !sessions.length" :image-size="isMobile ? 72 : 96" :description="tr(rq.progress === 'pending' ? 'service.svc.noPending' : 'service.svc.noSessions')">
+        <el-button v-if="rq.progress === 'pending'" @click="switchProgress('all')">{{ tr('service.svc.all') }}</el-button>
+        <el-button v-else @click="showToday">{{ tr('common.today') }}</el-button>
+      </el-empty>
+      <el-table v-else-if="!isMobile" v-loading="loading" :data="sessions">
         <el-table-column :label="tr('service.text.classTime')" width="190">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <div>
               {{ fmtDate(row.startAt) }}
               {{ tz(row.startAt).format('ddd') }}
@@ -189,59 +238,63 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <el-table-column :label="tr('service.text.groupClass')" min-width="180">
-          <template #default="{ row }">{{ row.classGroup?.name ?? row.title }}</template>
+          <template #default="{ row }: any">{{ row.classGroup?.name ?? row.title }}</template>
         </el-table-column>
-        <el-table-column :label="tr('service.text.room')" width="110"><template #default="{ row }">{{ row.room?.name }}</template></el-table-column>
-        <el-table-column :label="tr('service.text.teacher')" width="100"><template #default="{ row }">{{ row.teacher?.name }}</template></el-table-column>
-        <el-table-column :label="tr('service.text.expected')" width="70" align="center" prop="expected" />
-        <el-table-column :label="tr('service.text.recorded')" width="80" align="center">
-          <template #default="{ row }">
-            <span :class="{ 'text-danger': !isFuture(row as AttSession) && row.recorded < row.expected }">{{ row.recorded }}</span>
+        <el-table-column :label="tr('service.text.room')" width="110"><template #default="{ row }: any">{{ row.room?.name }}</template></el-table-column>
+        <el-table-column :label="tr('service.text.teacher')" width="100"><template #default="{ row }: any">{{ row.teacher?.name }}</template></el-table-column>
+        <el-table-column :label="tr('service.svc.progress')" min-width="150">
+          <template #default="{ row }: any">
+            <span v-if="isFuture(row)">{{ tr('service.svc.notStarted') }}</span>
+            <span v-else-if="!row.expected">—</span>
+            <span v-else-if="!row.recorded">{{ tr('service.text.notMarked') }}</span>
+            <span v-else-if="row.recorded < row.expected" class="text-danger">{{ tr('service.text.remainingRollCall', { n: row.expected - row.recorded }) }}</span>
+            <span v-else>{{ tr('service.text.completed') }}</span>
+            {{ row.recorded }}/{{ row.expected }}
           </template>
         </el-table-column>
         <el-table-column :label="tr('service.text.presentAbsentOnLeave')" width="140" align="center">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <template v-if="row.recorded">
               <span class="text-success">{{ row.attended }}</span> /
               <span class="text-danger">{{ row.absent }}</span> /
               {{ row.leave }}
             </template>
-            <span v-else class="muted">{{ tr('service.text.notMarked') }}</span>
+            <span v-else class="muted">—</span>
           </template>
         </el-table-column>
         <el-table-column :label="tr('common.operation')" width="110" fixed="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <el-button link type="primary" @click="sheetId = row.id">
-              {{ row.recorded ? tr('service.text.editAttendance') : tr('service.text.takeAttendance') }}
+              {{ row.recorded && row.recorded < row.expected && !isFuture(row) ? tr('service.svc.resume') : row.recorded ? tr('service.text.editAttendance') : tr('service.text.takeAttendance') }}
             </el-button>
           </template>
         </el-table-column>
-        <template #empty><el-empty :description="tr('service.text.noGroupClassSessionsInThisRange')" /></template>
+        <template #empty><span /></template>
       </el-table>
       <div v-else v-loading="loading" class="m-list">
-        <el-empty v-if="!sessions.length" :description="tr('service.text.noGroupClassSessionsInThisRange')" />
         <div v-for="s in sessions" :key="s.id" class="m-item" @click="sheetId = s.id">
           <div class="m-top">
-            <b>{{ s.classGroup?.name ?? s.title }}</b>
-            <el-tag v-if="s.recorded" size="small" type="success">{{ tr('service.text.marked') }} {{ s.recorded }}/{{ s.expected }}</el-tag>
-            <el-tag v-else size="small" type="info">{{ tr('service.text.notMarked') }}</el-tag>
+            <b>{{ fmtDate(s.startAt) }} {{ tz(s.startAt).format('ddd') }} {{ fmtTime(s.startAt) }}–{{ fmtTime(s.endAt) }}</b>
+            <el-tag v-if="isFuture(s)" type="info">{{ tr('service.svc.notStarted') }}</el-tag>
+            <span v-else-if="!s.expected">—</span>
+            <el-tag v-else-if="!s.recorded" size="small" type="info">{{ tr('service.text.notMarked') }}</el-tag>
+            <el-tag v-else-if="s.recorded < s.expected" size="small" type="warning">{{ tr('service.text.remainingRollCall', { n: s.expected - s.recorded }) }}</el-tag>
+            <el-tag v-else size="small" type="success">{{ tr('service.text.completed') }}</el-tag>
           </div>
+          <div>{{ s.classGroup?.name ?? s.title }}</div>
           <div class="muted">
-            {{ fmtDate(s.startAt) }}
-            {{ tz(s.startAt).format('ddd') }}
-            {{ fmtTime(s.startAt) }}-
-            {{ fmtTime(s.endAt) }} ·
             {{ s.room?.name }} ·
             {{ s.teacher?.name }}
           </div>
         </div>
       </div>
-      <div class="pager">
+      <div v-if="!failed && total > rq.pageSize" class="pager">
         <el-pagination
           v-model:current-page="rq.page"
           :page-size="rq.pageSize"
           :total="total"
-          layout="total, prev, pager, next"
+          :layout="isMobile ? 'prev, pager, next' : 'total, prev, pager, next'"
+          :pager-count="5"
           background
           @current-change="syncRoll" />
       </div>
@@ -272,7 +325,8 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-loading="statsLoading">
+      <el-button v-if="statsFailed" @click="loadStats">{{ tr('service.text.couldNotLoadTheListPleaseTryAgain') }}</el-button>
+      <div v-else v-loading="statsLoading">
         <h2 class="print-only">{{ printTitle }}</h2>
         <div v-if="stats" class="stat-grid">
           <div class="stat"><div class="stat-label">{{ tr('service.text.classes') }}</div><div class="stat-value">{{ stats.summary.classes }}</div></div>
@@ -300,19 +354,19 @@ onMounted(async () => {
             <el-table-column :label="tr('auth.studentNo')" prop="studentNo" width="110" />
             <el-table-column :label="tr('profile.name')" prop="name" width="90" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.class')" min-width="160">
-              <template #default="{ row }">{{ row.classNames.join('、') }}</template>
+              <template #default="{ row }: any">{{ row.classNames.join('、') }}</template>
             </el-table-column>
             <el-table-column :label="tr('service.text.totalSessions')" prop="total" width="70" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.present')" prop="present" width="60" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.late')" prop="late" width="60" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.leftEarly')" prop="earlyLeave" width="60" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.absent')" width="60" align="center">
-              <template #default="{ row }"><span :class="{ 'text-danger': row.absent }">{{ row.absent }}</span></template>
+              <template #default="{ row }: any"><span :class="{ 'text-danger': row.absent }">{{ row.absent }}</span></template>
             </el-table-column>
             <el-table-column v-if="!isMobile" :label="tr('service.text.onLeave')" prop="leave" width="60" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.unrecorded')" prop="unrecorded" width="70" align="center" />
             <el-table-column :label="tr('service.text.attendanceRate')" min-width="150">
-              <template #default="{ row }">
+              <template #default="{ row }: any">
                 <div class="rate">
                   <el-progress :percentage="row.rate ?? 0" :color="rateColor(row.rate)" :show-text="false" :stroke-width="8" style="flex: 1" />
                   <b :style="{ color: rateColor(row.rate) }">{{ row.rate == null ? '—' : row.rate + '%' }}</b>
@@ -335,7 +389,7 @@ onMounted(async () => {
             <el-table-column v-if="!isMobile" :label="tr('service.text.absent')" prop="absent" width="70" align="center" />
             <el-table-column v-if="!isMobile" :label="tr('service.text.onLeave')" prop="leave" width="70" align="center" />
             <el-table-column :label="tr('service.text.attendanceRate')" width="100" align="center">
-              <template #default="{ row }"><b :style="{ color: rateColor(row.rate) }">{{ row.rate == null ? '—' : row.rate + '%' }}</b></template>
+              <template #default="{ row }: any"><b :style="{ color: rateColor(row.rate) }">{{ row.rate == null ? '—' : row.rate + '%' }}</b></template>
             </el-table-column>
             <template #empty><el-empty :description="tr('common.noData')" /></template>
           </el-table>
@@ -349,9 +403,17 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.progress { display: flex; flex-wrap: wrap; gap: 4px; }
+.progress .el-button { margin: 0; }
+.group-filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+@media (max-width: 767px) {
+  .progress .el-button { min-height: 44px; padding: 6px 10px; }
+  .group-filter .el-select { flex: 1; min-width: 0; }
+  .group-filter .el-button { min-height: 44px; white-space: normal; max-width: 45%; }
+}
 .m-list { display: flex; flex-direction: column; gap: 8px; }
-.m-item { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; }
-.m-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.m-item { overflow-wrap: anywhere; border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; }
+.m-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .rate { display: flex; align-items: center; gap: 8px; }
 .formula { margin-bottom: 12px; }
 .print-only { display: none; }

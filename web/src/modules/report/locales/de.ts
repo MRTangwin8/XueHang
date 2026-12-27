@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "Statistiken oder Gesprächsinhalte haben sich geändert. Entwurf gespeichert. Bitte vor der Veröffentlichung die Vorschau prüfen.",
     menu: {
       list: "Lernberichte",
       edit: "Lernbericht bearbeiten",
@@ -10,10 +11,10 @@ export default {
     title: "Lernbericht",
     create: "Lernbericht erstellen",
     batchCreate: "Berichte für eine Klasse erstellen",
-    batchDone: "Erstellte Entwürfe: {c}. Übersprungene Lernende: {s}.",
-    batchSkipped: "Für folgende Lernende dürfen Sie keine Berichte erstellen:",
+    batchDone: "Erstellte Entwürfe: {c}. Übersprungene Schüler: {s}.",
+    batchSkipped: "Für folgende Schüler dürfen Sie keine Berichte erstellen:",
     selectClass: "Klasse auswählen",
-    selectStudent: "Lernende auswählen",
+    selectStudent: "Schüler auswählen",
     period: "Berichtszeitraum",
     fromDate: "Startdatum",
     toDate: "Enddatum",
@@ -38,7 +39,7 @@ export default {
     publishConfirm: "Bei der Veröffentlichung wird der Bericht gesperrt und die betreffende Person benachrichtigt. Jetzt veröffentlichen?",
     published: "Bericht veröffentlicht und Benachrichtigung versendet",
     unpublish: "Auf Entwurf zurücksetzen",
-    unpublishConfirm: "Der Bericht ist für Lernende erst nach erneuter Veröffentlichung sichtbar. Auf Entwurf zurücksetzen?",
+    unpublishConfirm: "Der Bericht ist für Schüler erst nach erneuter Veröffentlichung sichtbar. Auf Entwurf zurücksetzen?",
     unpublished: "Auf Entwurf zurückgesetzt",
     deleteConfirm: "Diesen Berichtsentwurf löschen?",
     print: "Drucken / PDF",

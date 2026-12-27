@@ -23,6 +23,16 @@ export function hiddenNotices(type: 'staff' | 'student'): string[] {
   ]
 }
 
-export function noticeText<T extends { title: string; content: string | null }>(n: T, lang: Lang): T {
+export const noticePrefix = '/portal/notices'
+export function visibleNotifications(p: { type: 'staff' | 'student'; id: number }) {
+  const hidden = hiddenNotices(p.type)
+  return {
+    ...(p.type === 'staff' ? { userId: p.id } : { studentId: p.id }),
+    ...(hidden.length && { OR: [{ title: { notIn: hidden } }, { link: { startsWith: noticePrefix } }] }),
+  }
+}
+
+export function noticeText<T extends { title: string; content: string | null; link?: string | null }>(n: T, lang: Lang): T {
+  if (n.link?.startsWith(noticePrefix)) return n
   return TRANSLATED.has(n.title) ? { ...n, title: translate(n.title, lang) } : localizeNotice(n, lang)
 }

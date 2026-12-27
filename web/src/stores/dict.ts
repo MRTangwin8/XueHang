@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { setBusinessTimezone } from '@/utils/time'
 import { api } from '@/api/http'
 import { dictLabels, i18n } from '@/i18n'
 import type { EduConfig } from '@/utils/edu'
@@ -12,6 +13,7 @@ export interface DictOption {
 
 /** 业务规则常量（与 server/src/dict.ts RULES 一致） */
 export interface Rules {
+  timezone: string
   intakeEnabled: boolean
   intakeLinkDays: number
   intakeUploadMB: number
@@ -127,6 +129,7 @@ export interface Rules {
 export const useDict = defineStore('dict', () => {
   const raw = ref<Record<string, (string | DictOption)[]>>({})
   const rules = ref<Rules | null>(null)
+  watch(() => rules.value?.timezone, setBusinessTimezone, { flush: 'sync', immediate: true })
   /** 考试类型 / 成绩模板 / 档案字段（成绩与档案设置） */
   const edu = ref<EduConfig | null>(null)
   /** 已隐藏的选项：历史数据仍按标签显示，但新表单不再提供 */

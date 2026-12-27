@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma'
 import { getSmtp } from '../../lib/mail'
 import { pickLang } from '../../i18n'
 import { portalAllowed } from '../../plugins/auth'
-import { hiddenNotices } from '../common/notices'
+import { hiddenNotices, noticePrefix } from '../common/notices'
 import { category, change, push, settings, textFor, type Settings } from './service'
 
 const minute = 60000, hour = 60 * minute
@@ -21,7 +21,8 @@ function active(b: { user: { status: string; deletedAt: Date | null; roles: { ro
 function eligible(s: Settings, b: LineBinding, n: Notification, now: Date) {
   // 停发期间（额度用完、密钥失效）积压超过一天的不再补发
   return b.userId === n.userId && b.studentId === n.studentId && n.createdAt >= b.boundAt && !n.readAt && +n.createdAt > +now - 24 * hour &&
-    !hiddenNotices(b.userId ? 'staff' : 'student').includes(n.title) && s.kinds.includes(category(n))
+    (!s.enabledSince || n.createdAt >= new Date(s.enabledSince)) &&
+    (n.link?.startsWith(noticePrefix) || !hiddenNotices(b.userId ? 'staff' : 'student').includes(n.title)) && s.kinds.includes(category(n))
 }
 export async function enqueue(now = new Date()) {
   const s = await settings()
@@ -84,6 +85,11 @@ async function send(p: LinePush, now: Date) {
   const [b, n, s, smtp] = await Promise.all([prisma.lineBinding.findUnique({ where: { id: p.bindingId }, include: account }),
     prisma.notification.findUnique({ where: { id: notificationId } }), settings(), getSmtp()])
   if (!b || !n || !active(b) || !eligible(s, b, n, now)) return finish('SKIPPED')
+  const source = n.studentId && n.link?.match(/^\/portal\/(?:notices(?:\/|\?id=)|academic\/timetable\?termId=\d+&noticeId=)(\d+)(?:[&#]|$)/)
+  if (source && !await prisma.notice.count({ where: {
+    id: Number(source[1]), deletedAt: null, publishedAt: { lte: now },
+    classGroup: { deletedAt: null, students: { some: { studentId: n.studentId! } } },
+  } })) return finish('SKIPPED')
   if (blocked(s, now) || !smtp.siteUrl) return finish('PENDING', p.error, p.nextAt)
   // 首次实际发送才起算重试窗口；进程中断也保留首次时间及同一个 retryKey。
   if (p.attempts >= 6 || (p.attempts && +now - +p.createdAt >= 23 * hour)) return finish('FAILED', 'EXPIRED')

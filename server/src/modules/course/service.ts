@@ -58,6 +58,25 @@ export function unitState(u: UnitVis, now = new Date()): 'DRAFT' | 'SCHEDULED' |
 /** 「新内容」的起算时间：单元首次公开时间（定时任务没跑到时用定时时间 / 最近修改时间） */
 export const unitPublishedTime = (u: { publishedAt: Date | null; publishAt: Date | null; updatedAt: Date }) => u.publishedAt ?? u.publishAt ?? u.updatedAt
 
+type PortalRef = { kind: string; paperId: number | null; assignmentId: number | null }
+
+/** 课程列表和解锁通知与详情一致：作业只对发布名单里的学员可见。 */
+export async function visibleContent(items: PortalRef[], studentId?: number) {
+  const paperIds = RULES.portalModules.includes('quiz') ? items.flatMap((i) => i.paperId ? [i.paperId] : []) : []
+  const asgIds = RULES.portalModules.includes('homework') ? items.flatMap((i) => i.assignmentId ? [i.assignmentId] : []) : []
+  const [papers, targets] = await Promise.all([
+    paperIds.length ? prisma.paper.findMany({ where: { id: { in: paperIds }, deletedAt: null, status: { in: ['PUBLISHED', 'CLOSED'] } }, select: { id: true } }) : [],
+    asgIds.length ? prisma.assignmentTarget.findMany({
+      where: { studentId, assignmentId: { in: asgIds }, assignment: { deletedAt: null, status: { not: 'DRAFT' } } },
+      select: { studentId: true, assignmentId: true },
+    }) : [],
+  ])
+  const quizzes = new Set(papers.map((p) => p.id))
+  const homework = new Set(targets.map((t) => t.assignmentId + ':' + t.studentId))
+  return (unit: { items: PortalRef[] }, sid: number) => unit.items.some((i) => MATERIAL_KINDS.includes(i.kind) ||
+    (i.kind === 'QUIZ' && i.paperId && quizzes.has(i.paperId)) || (i.kind === 'HOMEWORK' && homework.has(i.assignmentId + ':' + sid)))
+}
+
 /** 当前在班的学员 */
 export async function memberIds(classGroupId: number): Promise<number[]> {
   const rows = await prisma.classGroupStudent.findMany({ where: { classGroupId, student: { deletedAt: null } }, select: { studentId: true } })

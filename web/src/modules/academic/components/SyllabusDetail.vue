@@ -26,7 +26,7 @@ const fields = ['evaluation', 'textbooks', 'notes'] as const
       <span v-if="!row.syllabus.plan.length">—</span>
       <template v-for="k in fields" :key="k"><h4>{{ t('academic.' + k) }}</h4><p>{{ row.syllabus[k] || '—' }}</p></template>
     </article>
-    <template #footer><slot name="actions" :row="row" /><el-button @click="$emit('close')">{{ t('common.close') }}</el-button></template>
+    <template #footer><el-button @click="$emit('close')">{{ t('common.close') }}</el-button> <slot name="actions" :row="row" /></template>
   </el-dialog>
 </template>
 <style scoped>

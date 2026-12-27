@@ -47,7 +47,7 @@ export default async function(app: FastifyInstance) {
       const grades = v.grades ? (await tx.assessmentScore.findMany({ where: { studentId, assessment: { published: true, deletedAt: null } }, select: { total: true, absent: true, scores: true, assessment: { select: { name: true, examDate: true, subjects: true } } }, orderBy: { assessment: { examDate: 'desc' } } })).map(g => {
         const scores = parseScores(g.scores)
         return {
-          name: safe(g.assessment.name), date: fmtZoned(g.assessment.examDate, 'YYYY-MM-DD', tz), total: g.total, absent: g.absent,
+          name: safe(g.assessment.name), date: fmtZoned(g.assessment.examDate, 'YYYY-MM-DD'), total: g.total, absent: g.absent,
           subjects: readSubjects(g.assessment.subjects).subjects.map(a => ({ name: safe(a.name), score: numeric(scores[a.key]), max: numeric(a.max) }))
         }
       }) : undefined

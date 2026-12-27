@@ -6,16 +6,20 @@ import { portalApi, type PortalPackage } from '@/modules/schedule/api'
 
 const { t } = useI18n()
 const packages = ref<PortalPackage[]>([])
-const loaded = ref(false)
-onMounted(async () => {
+const loading = ref(false)
+const failed = ref(false)
+async function load() {
+  loading.value = true
+  failed.value = false
   try {
     packages.value = (await portalApi.vip()).packages
   } catch {
-    packages.value = []
+    failed.value = true
   } finally {
-    loaded.value = true
+    loading.value = false
   }
-})
+}
+onMounted(load)
 const active = computed(() => packages.value.filter((p) => p.status === 'ACTIVE').slice(0, 3))
 const num = (n: number) => Math.round(n * 100) / 100
 </script>
@@ -34,7 +38,9 @@ const num = (n: number) => Math.round(n * 100) / 100
       <el-progress :percentage="p.totalHours ? Math.min(100, Math.round((p.usedHours / p.totalHours) * 100)) : 0" :show-text="false" :stroke-width="6" />
       <div v-if="p.pendingHours" class="meta">{{ t('service.text.homePending', { n: num(p.pendingHours) }) }}</div>
     </div>
-    <p v-if="loaded && !active.length" class="meta empty">{{ t('service.text.homeNoVip') }}</p>
+    <p v-if="loading" class="meta">{{ t('common.loading') }}</p>
+    <el-button v-else-if="failed" link type="primary" @click="load">{{ t('service.text.sectionRetry') }}</el-button>
+    <p v-else-if="!active.length" class="meta empty">{{ t('service.text.homeNoVip') }}</p>
   </section>
 </template>
 

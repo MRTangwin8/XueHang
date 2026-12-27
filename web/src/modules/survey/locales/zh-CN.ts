@@ -53,6 +53,7 @@ export default {
     pending: "未提交",
     mineHint: "这里只显示已结束、允许分享且本班答卷数达到要求的授课评价。",
     portal: {
+      renewed: '验证题已过期，已为你更换。填写的内容已保留，请回答新验证题后再次提交。',
       homeTitle: "待填问卷",
       empty: "暂无待填问卷",
       fill: "填写",

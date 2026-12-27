@@ -13,7 +13,7 @@ import KindLegend from '../components/KindLegend.vue'
 
 const { t } = useI18n()
 
-const { q, canCreate, list, loading, sessions } = useScheduleFilters('board')
+const { q, canCreate, list, loading, failed, sessions } = useScheduleFilters('board')
 const toolbar = ref<InstanceType<typeof ScheduleToolbar>>()
 const rooms = ref<Room[]>([])
 
@@ -32,12 +32,29 @@ const counts = computed(() => {
 })
 
 const load = sessions(() => range.value)
-watch(() => q.campusId, async campus => {
-  const result = await scheduleApi.rooms(campus)
-  if (campus !== q.campusId) return
-  rooms.value = result
-  if (q.building && !buildings.value.includes(q.building)) q.building = ''
-}, { immediate: true })
+const roomFailed = ref(false)
+const roomLoading = ref(false)
+let roomRequest = 0
+async function loadRooms() {
+  const seq = ++roomRequest
+  roomLoading.value = true
+  roomFailed.value = false
+  try {
+    const result = await scheduleApi.rooms(q.campusId)
+    if (seq !== roomRequest) return
+    rooms.value = result
+    if (q.building && !buildings.value.includes(q.building)) q.building = ''
+  } catch {
+    if (seq === roomRequest) roomFailed.value = true
+  } finally {
+    if (seq === roomRequest) roomLoading.value = false
+  }
+}
+watch(() => q.campusId, loadRooms, { immediate: true })
+const filtered = computed(() => !!(q.teacherId || q.classGroupId || q.kinds.length))
+function clearFilters() {
+  Object.assign(q, { campusId: null, building: '', roomId: null, teacherId: null, classGroupId: null, kinds: [] })
+}
 const dateLabel = computed(() => {
   if (q.view === 'day') return `${q.date} ${weekdayLabel(dayjs(q.date).isoWeekday())}`
   const m = mondayOf(q.date)
@@ -58,7 +75,9 @@ function open(id: number) {
   <div class="page">
     <div class="page-card board-card">
       <ScheduleToolbar ref="toolbar" page="board" :q="q" :can-create="canCreate" :buildings="buildings"
-        :empty="!loading && !shownSessions.length" @saved="load" />
+        :empty="!failed && !roomFailed && !roomLoading && !loading && !shownSessions.length" @saved="load" />
+      <div v-if="failed || roomFailed" class="summary">{{ t('schedule.loadFailed') }} <el-button @click="load(); loadRooms()">{{ t('common.refresh') }}</el-button></div>
+      <template v-else>
       <div class="summary">
         <span class="date-label">{{ dateLabel }}</span>
         <span class="muted">{{ t('schedule.sessionsGroupVipOther', { p0: shownSessions.length, p1: counts.CLASS, p2: counts.VIP, p3: counts.OTHER }) }}</span>
@@ -67,8 +86,12 @@ function open(id: number) {
         <span v-if="canCreate" class="muted hint">{{ t('schedule.clickAnEmptySlotToBook') }}</span>
       </div>
 
-      <div v-loading="loading">
-        <RoomBoard
+      <div v-loading="loading || roomLoading">
+        <div v-if="filtered" class="muted">{{ t('schedule.filteredHint') }} <el-button link @click="clearFilters">{{ t('schedule.clearFilters') }}</el-button></div>
+        <el-empty v-if="!roomLoading && !loading && !shownRooms.length && !shownSessions.length" :description="t('schedule.noRoomsAtThisCampus')">
+          <el-button v-if="q.campusId || q.roomId || q.building" @click="clearFilters">{{ t('schedule.clearFilters') }}</el-button>
+        </el-empty>
+        <RoomBoard v-else :filtered="filtered" :pending="loading || roomLoading"
           :rooms="shownRooms"
           :sessions="shownSessions"
           :mode="q.view"
@@ -78,6 +101,7 @@ function open(id: number) {
           @open="open"
         />
       </div>
+      </template>
     </div>
 
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="load" />

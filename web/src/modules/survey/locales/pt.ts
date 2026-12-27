@@ -53,6 +53,7 @@ export default {
     pending: "Pendente",
     mineHint: "Só aparecem avaliações encerradas e compartilhadas com respostas suficientes por turma.",
     portal: {
+      renewed: "A pergunta de verificação expirou e foi substituída. Suas respostas foram mantidas. Responda à nova pergunta e envie o formulário novamente.",
       homeTitle: "Pesquisas pendentes",
       empty: "Nenhuma pesquisa pendente",
       fill: "Responder",

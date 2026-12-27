@@ -11,7 +11,7 @@ import { DICTS, type EditableDictKey } from '../dict'
 import type { Tx } from './prisma'
 import { prisma } from './prisma'
 import { badRequest } from './errors'
-import { EDU, eduSchema, examCodesInUse, writeEdu, type EduConfig } from './educonfig'
+import { eduSchema, examCodesInUse, updateEdu } from './educonfig'
 import { applyDictConfig, dictSchema, readDictConfig } from './rules'
 import { PRESET_PARTS, exam, findPreset, type PresetPart } from './presets-data'
 
@@ -38,15 +38,27 @@ export async function applyPreset(id: string, parts: readonly PresetPart[] = PRE
   if (!p) throw badRequest('行业模板不存在')
   const result = { examTypes: 0, gradeTemplates: 0, dicts: 0, subjects: 0 }
 
-  const next: EduConfig | null = parts.some((k) => k === 'exams' || k === 'grades' || k === 'profile') ? structuredClone(EDU) : null
-  if (next) {
+  const importEdu = parts.some(k => k === 'exams' || k === 'grades' || k === 'profile')
+
+  const all = parts.includes('dicts') ? await readDictConfig() : null
+  if (all) {
+    for (const [k, values] of Object.entries(p.dicts) as [EditableDictKey, string[]][]) {
+      const current = [...(DICTS[k] as readonly string[])]
+      const extra = current.filter((v) => !values.includes(v))
+      all[k] = { values: [...values, ...extra], hidden: extra }
+      if (!dictSchema.safeParse(all[k]).success) throw badRequest(`合并历史选项后下拉选项不符合要求：${k}`)
+      result.dicts++
+    }
+  }
+
+  if (importEdu) await updateEdu(async (next, tx) => {
     next.preset = p.id
     if (parts.includes('exams')) {
-      const used = await examCodesInUse()
+      const used = await examCodesInUse(tx)
       const types = structuredClone(p.edu.examTypes)
       // 已有学员成绩的类型沿用现在的设置：换成模板的回数、科目或等级会让旧成绩丢失、档案无法保存。模板里没有的设为隐藏
       for (const c of used) {
-        const old = EDU.examTypes.find((t) => t.code === c) ?? exam({ code: c, name: c })
+        const old = next.examTypes.find((t) => t.code === c) ?? exam({ code: c, name: c })
         const i = types.findIndex((t) => t.code.toUpperCase() === c.toUpperCase())
         if (i < 0) types.push({ ...old, hidden: true })
         else types[i] = { ...old, hidden: types[i].hidden }
@@ -61,20 +73,8 @@ export async function applyPreset(id: string, parts: readonly PresetPart[] = PRE
     if (parts.includes('profile')) next.profileFields = structuredClone(p.edu.profileFields)
     const parsed = eduSchema.safeParse(next)
     if (!parsed.success) throw badRequest('合并历史考试后教学配置不符合要求', parsed.error.issues)
-  }
-
-  const all = parts.includes('dicts') ? await readDictConfig() : null
-  if (all) {
-    for (const [k, values] of Object.entries(p.dicts) as [EditableDictKey, string[]][]) {
-      const current = [...(DICTS[k] as readonly string[])]
-      const extra = current.filter((v) => !values.includes(v))
-      all[k] = { values: [...values, ...extra], hidden: extra }
-      if (!dictSchema.safeParse(all[k]).success) throw badRequest(`合并历史选项后下拉选项不符合要求：${k}`)
-      result.dicts++
-    }
-  }
-
-  if (next) await writeEdu(next)
+    return parsed.data
+  })
   if (all) await applyDictConfig(all)
   if (parts.includes('subjects')) result.subjects = await addPresetSubjects(prisma, p.subjects)
   return result

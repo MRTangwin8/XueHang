@@ -10,6 +10,8 @@ import { digest } from '../guardian/service'
 import { event, linkStages } from '../intake/service'
 import { files, stage } from '../intake/files'
 const active = () => ({ revokedAt: null, expiresAt: { gt: new Date() }, applicant: { deletedAt: null, status: { in: linkStages } } })
+// 旧记录在最后一个文件被删除或清理后，可能仍标为已提交。
+const uploadable = { OR: [{ status: { in: ['MISSING', 'NEEDS_FIX'] } }, { status: 'SUBMITTED', files: '[]' }] }
 const safe = (s: string | null) => s?.replace(/(?:https?:\/\/|\/uploads\/|www\.)\S*/gi, '…') ?? ''
 
 async function authenticate(req: FastifyRequest) {
@@ -41,7 +43,8 @@ export default async function (app: FastifyInstance) {
     return {
       name: a.name.split(/\s+/).map(w => Array.from(w)[0] + '***').join(' '), term: a.term.name, language: a.language,
       docs: docs.map(d => ({
-        id: d.id, name: d.name, category: d.category, required: d.required, translation: d.translation, status: d.status, feedback: safe(d.feedback), count: files(d.files).length
+        id: d.id, name: d.name, category: d.category, required: d.required, translation: d.translation,
+        status: d.status === 'SUBMITTED' && d.files === '[]' ? 'MISSING' : d.status, feedback: safe(d.feedback), count: files(d.files).length
       }))
     }
   })
@@ -58,7 +61,7 @@ export default async function (app: FastifyInstance) {
       const docId = Number((req.params as { docId: string }).docId)
       if (!Number.isSafeInteger(docId) || docId < 1) throw notFound()
       const { id, applicantId } = link
-      const doc = await prisma.applicantDoc.findFirst({ where: { id: docId, applicantId, status: { in: ['MISSING', 'NEEDS_FIX'] } } })
+      const doc = await prisma.applicantDoc.findFirst({ where: { id: docId, applicantId, ...uploadable } })
       if (!doc || files(doc.files).length >= 5 || !req.isMultipart())
         throw notFound()
       const day = fmtZoned(new Date(), 'YYYY-MM-DD', link.applicant.campus.timezone)
@@ -78,7 +81,7 @@ export default async function (app: FastifyInstance) {
           throw notFound()
         if (!(await tx.intakeLink.updateMany({ where: { id, ...active() }, data: { lastUsedAt: new Date(), uploadCount: { increment: 1 } } })).count)
           throw notFound()
-        const doc = await tx.applicantDoc.findFirst({ where: { id: docId, applicantId, status: { in: ['MISSING', 'NEEDS_FIX'] } } })
+        const doc = await tx.applicantDoc.findFirst({ where: { id: docId, applicantId, ...uploadable } })
         if (!doc || files(doc.files).length >= 5)
           throw notFound()
         await tx.applicantDoc.update({ where: { id: docId }, data: { status: 'SUBMITTED', files: JSON.stringify([...files(doc.files), file]) } })

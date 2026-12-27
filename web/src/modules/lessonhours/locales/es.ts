@@ -1,10 +1,11 @@
 export default {
   lh: {
+    exportHint: "Selecciona una clase para exportar",
     from: "Fecha de inicio",
     to: "Fecha de fin",
     jump: "Ver semanas por debajo del objetivo y diferencias",
     title: "Horas lectivas",
-    note: "Para revisar horarios. En informes oficiales, usa las cifras validadas por la escuela.",
+    note: "«Finalizadas» indica que ha pasado la hora de fin prevista, aunque el docente no haya confirmado la clase. Para informes oficiales, usa las cifras verificadas por el centro.",
     april: "Desde abril",
     october: "Desde octubre",
     custom: "Personalizado",
@@ -14,7 +15,7 @@ export default {
     campus: "Campus",
     all: "Total de clases",
     total: "Unidades lectivas",
-    done: "Impartidas",
+    done: "Finalizadas",
     planned: "Programadas",
     weekCount: "Semanas lectivas",
     average: "Media semanal",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 我的日报：今日（或补写某天）日报表单 + 历史列表 */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
@@ -44,10 +44,20 @@ const disabledDate = (d: Date) => {
   return s > today() || s < tz().subtract(30, 'day').format('YYYY-MM-DD')
 }
 
+const top = ref<HTMLElement>()
+const failed = ref(false)
+const extras = ref(false)
+let loaded = '', baseline = '', request = 0
+const drafts = new Map<string, { values: ReturnType<typeof blank>; report: DailyReport | null }>()
 async function loadForm() {
+  if (loaded && JSON.stringify(form) !== baseline) drafts.set(loaded, { values: { ...form }, report: current.value })
+  loaded = ''
+  const seq = ++request, target = date.value
+  failed.value = false
   loadingForm.value = true
   try {
-    const r = await crmApi.dailyToday(date.value)
+    const r = await crmApi.dailyToday(target)
+    if (seq !== request || date.value !== target) return
     current.value = r.report
     stats.value = r.stats
     Object.assign(form, blank())
@@ -61,9 +71,20 @@ async function loadForm() {
       form.newCustomers = r.stats.newCustomers
       form.visits = r.stats.visits
     }
+    baseline = JSON.stringify(form)
+    const draft = drafts.get(target)
+    if (draft) {
+      Object.assign(form, draft.values)
+      current.value = draft.report
+      drafts.delete(target)
+    }
+    loaded = target
+    extras.value = !!(form.issues || form.proposal || form.selfReview)
     formRef.value?.clearValidate()
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loadingForm.value = false
+    if (seq === request) loadingForm.value = false
   }
 }
 watch(date, loadForm, { immediate: true })
@@ -75,9 +96,11 @@ function fillStats() {
 
 async function save() {
   if (!(await formRef.value?.validate().catch(() => false))) return
+  if (saving.value || loaded !== date.value) return
   saving.value = true
   try {
-    current.value = await crmApi.saveDaily({ reportDate: date.value, ...form })
+    current.value = await crmApi.saveDaily({ reportDate: loaded, ...form, updatedAt: current.value?.updatedAt ?? null })
+    baseline = JSON.stringify(form)
     ElMessage.success(isToday.value ? t('crm.messages.todayReportSubmitted') : t('crm.messages.reportSavedForDate', { v1: date.value }))
     loadList()
   } finally {
@@ -94,14 +117,21 @@ const loadingList = ref(false)
 const viewing = ref<DailyReport | null>(null)
 const viewOpen = ref(false)
 
+let historySeq = 0
+const historyFailed = ref(false)
 async function loadList() {
+  const seq = ++historySeq
+  historyFailed.value = false
   loadingList.value = true
   try {
     const r = await crmApi.dailyMine({ from: range.value?.[0], to: range.value?.[1], page: page.value, pageSize: 10 })
+    if (seq !== historySeq) return
     list.value = r.items
     total.value = r.total
+  } catch {
+    if (seq === historySeq) historyFailed.value = true
   } finally {
-    loadingList.value = false
+    if (seq === historySeq) loadingList.value = false
   }
 }
 watch(
@@ -134,33 +164,34 @@ function view(d: DailyReport) {
   viewOpen.value = true
 }
 function edit(d: DailyReport) {
+  if (saving.value) return
   date.value = fmtDate(d.reportDate)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  nextTick(() => top.value?.scrollIntoView())
 }
 const editable = (d: DailyReport) => fmtDate(d.reportDate) >= tz().subtract(30, 'day').format('YYYY-MM-DD')
 const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
 </script>
 
 <template>
-  <div class="page">
+  <div ref="top" class="page">
     <div class="layout" :class="{ mobile: isMobile }">
       <!-- 日报表单 -->
       <div v-loading="loadingForm" class="page-card form-card">
         <div class="form-head">
           <h3 class="page-title" style="margin: 0">{{ isToday ? t('crm.messages.todayDailyReport') : t('crm.messages.backdatedDailyReport') }}</h3>
           <span class="muted">{{ weekday }}</span>
+          <el-tag v-if="!failed && !loadingForm && !current" type="warning" size="small">{{ t('crm.messages.notSubmitted') }}</el-tag>
           <span class="spacer" />
-          <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" :clearable="false" :disabled-date="disabledDate" style="width: 150px" />
+          <el-date-picker v-model="date" :disabled="saving" type="date" value-format="YYYY-MM-DD" :clearable="false" :disabled-date="disabledDate" style="width: 150px" />
         </div>
-        <div class="status-row">
-          <el-tag v-if="!current" type="warning" size="small">{{ t('crm.messages.notSubmitted') }}</el-tag>
-          <template v-else>
+        <el-button v-if="failed" @click="loadForm">{{ t('crm.messages.retryLoad') }}</el-button>
+        <template v-else-if="!loadingForm">
+        <div v-if="current" class="status-row">
             <el-tag type="success" size="small">{{ t('crm.messages.submitted') }}</el-tag>
             <span class="muted">{{ t('crm.messages.updatedText', { v1: fmtDateTime(current.updatedAt) }) }}</span>
             <el-tag v-if="current.readAt" size="small" type="info">{{
                 t('crm.messages.readBy', { v1: current.readByName ?? t('crm.messages.supervisor') })
             }}</el-tag>
-          </template>
         </div>
         <div v-if="isSales" class="hint">
           <el-icon><DataAnalysis /></el-icon>
@@ -173,10 +204,10 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
           }}</b> {{
               t('crm.messages.times')
           }}</span>
-          <el-button link type="primary" size="small" @click="fillStats">{{ t('crm.messages.fillIn') }}</el-button>
+          <el-button v-if="form.newCustomers !== stats.newCustomers || form.visits !== stats.visits" link type="primary" @click="fillStats">{{ t('crm.messages.fillIn') }}</el-button>
         </div>
 
-        <el-form ref="formRef" :model="form" label-position="top">
+        <el-form ref="formRef" :disabled="saving" :model="form" label-position="top">
           <el-form-item
             :label="t('crm.messages.todayWork')"
             prop="works"
@@ -186,7 +217,7 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
               v-model="form.works"
               type="textarea"
               class="big-box"
-              :autosize="{ minRows: isMobile ? 10 : 14, maxRows: 60 }"
+              :autosize="{ minRows: isMobile ? 4 : 5, maxRows: 60 }"
               maxlength="20000"
               show-word-limit
               :placeholder="worksPlaceholder"
@@ -203,14 +234,16 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
               <el-input
                 v-model="form.contacts"
                 type="textarea"
-                :autosize="{ minRows: 4, maxRows: 30 }"
+                :autosize="{ minRows: 3, maxRows: 30 }"
                 :placeholder="t('crm.messages.customersContactedAndProgressMade')"
               />
             </el-form-item>
           </template>
           <el-form-item :label="t('crm.messages.unfinishedAndTomorrow')">
-            <el-input v-model="form.unfinished" type="textarea" :autosize="{ minRows: 4, maxRows: 30 }" />
+            <el-input v-model="form.unfinished" type="textarea" :autosize="{ minRows: 3, maxRows: 30 }" />
           </el-form-item>
+          <details :open="extras">
+            <summary>{{ t('crm.messages.questions') }} · {{ t('crm.messages.suggestions') }} · {{ t('crm.messages.selfAssessment') }}</summary>
           <div class="two">
             <el-form-item :label="t('crm.messages.questions')">
               <el-input v-model="form.issues" type="textarea" :autosize="{ minRows: 4, maxRows: 20 }" />
@@ -222,6 +255,7 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
           <el-form-item :label="t('crm.messages.selfAssessment')">
             <el-input v-model="form.selfReview" type="textarea" :autosize="{ minRows: 3, maxRows: 20 }" />
           </el-form-item>
+          </details>
           <div class="foot">
             <span class="muted">{{ t('crm.messages.dailyReportHint') }}</span>
             <el-button type="primary" :loading="saving" icon="Check" @click="save">{{
@@ -229,6 +263,7 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
             }}</el-button>
           </div>
         </el-form>
+        </template>
       </div>
 
       <!-- 历史 -->
@@ -246,7 +281,8 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
             @change="onRange"
           />
         </div>
-        <div v-loading="loadingList" class="history">
+        <el-button v-if="historyFailed" @click="loadList">{{ t('crm.messages.retryLoad') }}</el-button>
+        <div v-else v-loading="loadingList" class="history">
           <el-empty v-if="!list.length && !loadingList" :description="t('crm.messages.noDailyReports')" :image-size="72" />
           <div v-for="d in list" :key="d.id" class="item" :class="{ active: fmtDate(d.reportDate) === date }">
             <div class="item-head">
@@ -297,13 +333,16 @@ const snippet = (s: string) => (s.length > 80 ? s.slice(0, 80) + '…' : s)
 .hint b { color: var(--xh-primary); }
 .nums, .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .nums :deep(.el-input-number) { width: 100%; }
-.foot { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+summary { cursor: pointer; padding: 12px 0; }
+.foot { position: sticky; bottom: 0; z-index: 2; background: white; padding: 10px 0; display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
 .history { display: flex; flex-direction: column; gap: 10px; min-height: 80px; }
 .item { border: 1px solid var(--xh-border); border-radius: 10px; padding: 10px 12px; transition: border-color 0.15s; }
 .item.active { border-color: var(--xh-primary); background: var(--xh-primary-soft); }
 .item-head { display: flex; align-items: center; gap: 6px; }
 .item-body { margin: 6px 0 4px; white-space: pre-wrap; line-height: 1.6; color: var(--xh-text); }
 @media (max-width: 767px) {
-  .nums, .two { grid-template-columns: 1fr; }
+  .two { grid-template-columns: 1fr; }
+  .nums { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .foot .el-button { width: 100%; min-height: 44px; }
 }
 </style>

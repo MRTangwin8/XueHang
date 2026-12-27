@@ -1,10 +1,11 @@
 export default {
   lh: {
+    exportHint: "Zum Exportieren eine Klasse auswählen",
     from: "Startdatum",
     to: "Enddatum",
     jump: "Wochen unter Soll und Fehlbeträge anzeigen",
     title: "Unterrichtsumfang",
-    note: "Zur Stundenplanprüfung. Für offizielle Berichte gelten die von der Schule bestätigten Zahlen.",
+    note: "„Beendet“ richtet sich nach dem geplanten Unterrichtsende und setzt keine Bestätigung der Lehrkraft voraus. Verwenden Sie für offizielle Berichte die von der Schule geprüften Zahlen.",
     april: "Ab April",
     october: "Ab Oktober",
     custom: "Eigener Zeitraum",
@@ -14,7 +15,7 @@ export default {
     campus: "Standort",
     all: "Alle Klassen zusammen",
     total: "Unterrichtseinheiten",
-    done: "Abgehalten",
+    done: "Beendet",
     planned: "Geplant",
     weekCount: "Unterrichtswochen",
     average: "Wochenschnitt",

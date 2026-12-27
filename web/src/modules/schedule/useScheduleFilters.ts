@@ -58,6 +58,7 @@ export function useScheduleFilters(page: ScheduleView) {
 
   const list = ref<SessionItem[]>([])
   const loading = ref(true)
+  const failed = ref(false)
   let version = 0
   function sessions(range: () => { from: string; to: string }) {
     const request = computed(() => {
@@ -67,9 +68,12 @@ export function useScheduleFilters(page: ScheduleView) {
     async function load() {
       const current = ++version
       loading.value = true
+      failed.value = false
       try {
         const result = await scheduleApi.sessions(request.value)
         if (current === version) list.value = result
+      } catch {
+        if (current === version) failed.value = true
       } finally {
         if (current === version) loading.value = false
       }
@@ -77,6 +81,6 @@ export function useScheduleFilters(page: ScheduleView) {
     watch(() => JSON.stringify(request.value), load, { immediate: true })
     return load
   }
-  return { q, canCreate, list, loading, sessions }
+  return { q, canCreate, list, loading, failed, sessions }
 }
 export type ScheduleFilters = ReturnType<typeof useScheduleFilters>['q']

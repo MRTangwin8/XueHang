@@ -18,8 +18,13 @@
  */
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
-import { prisma } from '../../lib/prisma'
-import { DEFAULT_TZ, fmtZoned } from '../../lib/time'
+import { withLock } from '../../lib/lock'
+import { ATTENDED_STATUSES } from '../../lib/attslots'
+import { digest, stale } from '../../lib/version-guard'
+import { badRequest } from '../../lib/errors'
+import { parse } from '../../lib/http'
+import { prisma, type Tx } from '../../lib/prisma'
+import { DEFAULT_TZ, fmtZoned, zonedDateTime } from '../../lib/time'
 import { DICTS } from '../../dict'
 
 export const KINDS = ['CLASS', 'VIP', 'OTHER'] as const
@@ -56,7 +61,7 @@ export type WageRule = z.infer<typeof wageRuleSchema>
 export const wageConfigSchema = z.object({
   /** 上课（课次确认）后自动生成工资申报 */
   autoEnabled: z.boolean().default(false),
-  /** 按人数计费时：enrolled 班级名单人数 | present 实际出勤（出勤 / 迟到；未点名时按名单） */
+  /** 按人数计费时：enrolled 班级名单人数 | present 实际出勤（出勤 / 迟到 / 早退；未点名时按名单） */
   studentBasis: z.enum(['enrolled', 'present']).default('enrolled'),
   /** 每天有课时自动加一次老师的默认交通费 */
   transportEnabled: z.boolean().default(true),
@@ -72,17 +77,57 @@ export const wageConfigSchema = z.object({
 })
 export type WageConfig = z.infer<typeof wageConfigSchema>
 
-export async function getWageConfig(): Promise<WageConfig> {
-  const row = await prisma.setting.findUnique({ where: { key: 'wage' } })
+export async function getWageConfig(tx: Tx = prisma): Promise<WageConfig> {
+  const row = await tx.setting.findUnique({ where: { key: 'wage' } })
   try {
     return wageConfigSchema.parse(row ? JSON.parse(row.value) : {})
   } catch {
     return wageConfigSchema.parse({})
   }
 }
-export async function saveWageConfig(c: WageConfig) {
-  const value = JSON.stringify(c)
-  await prisma.setting.upsert({ where: { key: 'wage' }, create: { key: 'wage', value }, update: { value } })
+const configPatch = z.object({
+  changes: z.record(z.string(), z.unknown()),
+  before: z.record(z.string(), z.unknown()),
+  edits: z.array(z.object({ id: z.string(), changes: z.record(z.string(), z.unknown()), before: z.record(z.string(), z.unknown()) })).default([]),
+})
+
+export async function saveWageConfig(body: unknown) {
+  return withLock('setting', async (tx) => {
+    const current = await getWageConfig(tx)
+    const next = { ...current }
+    if (body && typeof body === 'object' && 'changes' in body) {
+      const patch = parse(configPatch, body)
+      const merge = (row: Record<string, unknown>, { changes, before }: Pick<typeof patch, 'changes' | 'before'>) => {
+        for (const [key, value] of Object.entries(changes)) {
+          if (!Object.hasOwn(row, key) || key === 'rules' || key === 'id') throw stale()
+          if (digest(row[key]) !== digest(before[key]) && digest(row[key]) !== digest(value)) throw stale()
+          row[key] = value
+        }
+      }
+      const rules = new Map(current.rules.map(r => [r.id, r]))
+      const order = current.rules.map(r => r.id)
+      const fields = { ...next, order }
+      merge(fields, patch)
+      for (const edit of patch.edits) {
+        const rule = rules.get(edit.id)
+        if (!rule) {
+          if (Object.keys(edit.before).length) throw stale()
+          rules.set(edit.id, parse(wageRuleSchema, { ...edit.changes, id: edit.id }))
+        } else if (!Object.keys(edit.changes).length) {
+          if (digest(rule) !== digest(edit.before)) throw stale()
+          rules.delete(edit.id)
+        } else merge(rule, edit)
+      }
+      const ids = parse(z.array(z.string()).max(100), fields.order)
+      if (ids.length !== rules.size || ids.some(id => !rules.has(id))) throw stale()
+      Object.assign(next, fields, { rules: ids.map(id => rules.get(id)) })
+    } else Object.assign(next, parse(wageConfigSchema, body))
+    const c = parse(wageConfigSchema, next)
+    if (new Set(c.rules.map((r) => r.id)).size !== c.rules.length) throw badRequest('规则编号重复')
+    const value = JSON.stringify(c)
+    await tx.setting.upsert({ where: { key: 'wage' }, create: { key: 'wage', value }, update: { value } })
+    return c
+  })
 }
 
 // ------------------------------------------------------------------
@@ -93,7 +138,7 @@ const sessionInclude = {
   campus: { select: { timezone: true } },
   teacher: { select: { id: true, name: true, hourlyWage: true, transportFee: true } },
   classGroup: { select: { id: true, name: true, _count: { select: { students: true } } } },
-  attendances: { select: { status: true } },
+  attendances: { select: { studentId: true, status: true, recordedAt: true } },
 } satisfies Prisma.SessionInclude
 type SessionForWage = Prisma.SessionGetPayload<{ include: typeof sessionInclude }>
 
@@ -113,17 +158,19 @@ export interface WageCalc {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const KIND_LABEL: Record<string, string> = { CLASS: '班课', VIP: 'VIP', OTHER: '其他' }
 
-/** 排课时长：VIP 按扣除的课时，其他按课次时长 */
-const scheduledHours = (s: { kind: string; hours: number; startAt: Date; endAt: Date }) =>
+export const scheduledHours = (s: { kind: string; hours: number; startAt: Date; endAt: Date }) =>
   r2(s.kind === 'VIP' && s.hours > 0 ? s.hours : (s.endAt.getTime() - s.startAt.getTime()) / 3_600_000)
 
 /** 计薪时长与说明（按签到签退时，按 N 分钟向下取整） */
-function payHours(c: WageConfig, s: SessionForWage, tz: string): { hours: number; basisNote: string } {
+function payHours(c: WageConfig, s: SessionForWage, tz: string, legacy: boolean) {
   if (c.hoursBasis === 'actual' && s.checkInAt && s.checkOutAt && s.checkOutAt > s.checkInAt) {
     const min = Math.floor((s.checkOutAt.getTime() - s.checkInAt.getTime()) / 60_000 / c.actualRoundMin) * c.actualRoundMin
-    return { hours: r2(min / 60), basisNote: `实际授课 ${fmtZoned(s.checkInAt, 'HH:mm', tz)}–${fmtZoned(s.checkOutAt, 'HH:mm', tz)}${c.actualRoundMin > 1 ? `（按 ${c.actualRoundMin} 分钟取整）` : ''}` }
+    return { hours: r2(min / 60), minutes: min, basisNote: `实际授课 ${fmtZoned(s.checkInAt, 'HH:mm', tz)}–${fmtZoned(s.checkOutAt, 'HH:mm', tz)}${c.actualRoundMin > 1 ? `（按 ${c.actualRoundMin} 分钟取整）` : ''}` }
   }
-  return { hours: scheduledHours(s), basisNote: c.hoursBasis === 'actual' ? '未签到签退，按排课时长' : '' }
+  const min = Math.round((+s.endAt - +s.startAt) / 60_000)
+  const hours = scheduledHours(s)
+  const custom = s.kind === 'VIP' && s.hours > 0 && hours !== r2(min / 60)
+  return { hours: legacy || custom ? hours : r2(min / 60), minutes: custom ? null : min, basisNote: c.hoursBasis === 'actual' ? '未签到签退，按排课时长' : '' }
 }
 
 interface Ctx { students: number; day: string; dow: number; hhmm: string; holiday: boolean }
@@ -152,7 +199,7 @@ function ruleMatches(r: WageRule, s: SessionForWage, x: Ctx) {
 function studentCount(s: SessionForWage, basis: WageConfig['studentBasis']) {
   if (s.kind === 'VIP') return 1
   if (s.kind !== 'CLASS') return 0
-  if (basis === 'present' && s.attendances.length) return s.attendances.filter((a) => a.status === 'PRESENT' || a.status === 'LATE').length
+  if (basis === 'present' && s.attendances.length) return s.attendances.filter((a) => ATTENDED_STATUSES.has(a.status)).length
   return s.classGroup?._count.students ?? 0
 }
 
@@ -165,34 +212,65 @@ export function matchRule(c: WageConfig, s: SessionForWage, x: Ctx): WageRule | 
 }
 
 const yen = (n: number) => Math.round(n).toLocaleString('en-US')
-/** 按一条规则（按小时 / 节 / 人数 × 小时）算金额 */
-function ruleAmount(rule: WageRule, own: number | null, hours: number, students: number, round: (n: number) => number) {
-  const unit = rule.rateType === 'teacher' ? (own ?? 0) * rule.rate : rule.rate
-  const unitText = rule.rateType === 'teacher' ? `个人时薪 ${yen(own ?? 0)} × ${rule.rate}` : yen(unit)
-  if (rule.mode === 'lesson') return { unit, amount: round(unit), formula: `按节 ${unitText}` }
-  if (rule.mode === 'studentHour') return { unit, amount: round(unit * students * hours), formula: `${students} 人 × ${hours} 小时 × ${unitText}` }
-  return { unit, amount: round(unit * hours), formula: `${hours} 小时 × ${unitText}` }
+
+/** 每笔金额的十进制因子分别放大，最后才按取整单位四舍五入。 */
+export function wageAmount(factors: number[], divisor = 1, rounding = 1) {
+  let numerator = 1n, denominator = BigInt(divisor) * BigInt(rounding)
+  for (const factor of factors) {
+    const [mantissa, exponent = '0'] = String(factor).split('e')
+    const [whole, fraction = ''] = mantissa.split('.')
+    const scale = fraction.length - Number(exponent)
+    numerator *= BigInt(whole + fraction)
+    if (scale > 0) denominator *= 10n ** BigInt(scale)
+    else if (scale < 0) numerator *= 10n ** BigInt(-scale)
+  }
+  return Number((numerator * 2n + denominator) / (2n * denominator)) * rounding
 }
 
-export function calcWage(c: WageConfig, s: SessionForWage): WageCalc {
+/** 按一条规则（按小时 / 节 / 人数 × 小时）算金额 */
+function ruleAmount(rule: WageRule, own: number | null, duration: string, students: number, round: (n: number) => number, timed: (rate: number) => number, exact?: number) {
+  const unit = rule.rateType === 'teacher' ? (own ?? 0) * rule.rate : rule.rate
+  const unitText = rule.rateType === 'teacher' ? `个人时薪 ${yen(own ?? 0)} × ${rule.rate}` : yen(unit)
+  if (rule.mode === 'lesson') return { unit, amount: exact ?? round(unit), formula: `按节 ${unitText}` }
+  if (rule.mode === 'studentHour') return { unit, amount: exact ?? timed(unit * students), formula: `${students} 人 × ${duration} × ${unitText}` }
+  return { unit, amount: exact ?? timed(unit), formula: `${duration} × ${unitText}` }
+}
+
+export function calcWage(c: WageConfig, s: SessionForWage, legacy = false): WageCalc {
   const tz = s.campus.timezone || DEFAULT_TZ
   const x = ctxOf(c, s, tz)
-  const { hours, basisNote } = payHours(c, s, tz)
+  const { hours, minutes, basisNote } = payHours(c, s, tz, legacy)
+  const byAttendance = s.kind === 'CLASS' && c.studentBasis === 'present'
+  const present = byAttendance && s.attendances.length > 0
+  if (legacy && present) x.students = s.attendances.filter(a => a.status === 'PRESENT' || a.status === 'LATE').length
   const students = x.students
   const rule = matchRule(c, s, x)
   const own = s.teacher?.hourlyWage ?? null
   const round = (n: number) => Math.round(n / c.rounding) * c.rounding
-  const prefix = basisNote ? `${basisNote}；` : ''
+  // 说明可以写小时；只有旧算法和自定 VIP 课时直接乘小时。
+  const byMinute = !legacy && minutes != null && Math.round(hours * 100) * 60 !== minutes * 100
+  const timed = (rate: number) => legacy ? round(rate * hours) : wageAmount([rate, minutes ?? hours], minutes == null ? 1 : 60, c.rounding)
+  function calculate(r: WageRule) {
+    if (legacy) return ruleAmount(r, own, duration, students, round, timed)
+    const factors = r.rateType === 'teacher' ? [own ?? 0, r.rate] : [r.rate]
+    if (r.mode === 'studentHour') factors.push(students)
+    if (r.mode !== 'lesson') factors.push(minutes ?? hours)
+    const amount = wageAmount(factors, r.mode !== 'lesson' && minutes != null ? 60 : 1, c.rounding)
+    return ruleAmount(r, own, duration, students, round, timed, amount)
+  }
+  const duration = byMinute ? `(${minutes} 分钟 ÷ 60)` : `${hours} 小时`
+  const prefix = (basisNote ? `${basisNote}；` : '') + (!legacy && (byMinute || basisNote.startsWith('实际授课')) ? `计薪 ${minutes} 分钟；` : '')
+    + (byAttendance && !legacy ? (present ? `实际出勤 ${students} 人（出勤、迟到、早退）；` : `未点名，按名单 ${students} 人；`) : '')
 
   let base: number
   let unitRate: number
   let note: string
   if (!rule) {
-    base = own != null ? round(hours * own) : 0
+    base = own != null ? timed(own) : 0
     unitRate = own ?? 0
-    note = own != null ? `未命中规则，按个人时薪：${hours} 小时 × ${yen(own)} = ${yen(base)}` : '未命中任何工资规则，且该老师未设置个人时薪，金额为 0，请审核时处理'
+    note = own != null ? `未命中规则，按个人时薪：${duration} × ${yen(own)} = ${yen(base)}` : '未命中任何工资规则，且该老师未设置个人时薪，金额为 0，请审核时处理'
   } else {
-    const r = ruleAmount(rule, own, hours, students, round)
+    const r = calculate(rule)
     base = r.amount
     unitRate = r2(r.unit)
     const warn = rule.rateType === 'teacher' && own == null ? '（该老师未设置个人时薪，按 0 计算）' : ''
@@ -203,11 +281,11 @@ export function calcWage(c: WageConfig, s: SessionForWage): WageCalc {
   const bonuses: WageCalc['bonuses'] = []
   for (const b of c.rules.filter((r) => r.role === 'bonus' && ruleMatches(r, s, x))) {
     if (b.bonusType === 'percent') {
-      const amount = round((base * b.rate) / 100)
+      const amount = legacy ? round((base * b.rate) / 100) : wageAmount([base, b.rate], 100, c.rounding)
       bonuses.push({ name: b.name, amount })
       note += `；加价「${b.name}」：${yen(base)} × ${b.rate}% = ${yen(amount)}`
     } else {
-      const r = ruleAmount(b, own, hours, students, round)
+      const r = calculate(b)
       bonuses.push({ name: b.name, amount: r.amount })
       note += `；加价「${b.name}」：${r.formula} = ${yen(r.amount)}`
     }
@@ -216,7 +294,7 @@ export function calcWage(c: WageConfig, s: SessionForWage): WageCalc {
   if (bonuses.length) note += `；合计 ${yen(amount)}`
   return {
     ruleName: rule?.name ?? null, hours, students, unitRate, amount, bonuses,
-    hourlyRate: Math.round(!bonuses.length && (!rule || rule.mode === 'hour') ? unitRate : hours ? amount / hours : 0),
+    hourlyRate: Math.round(!bonuses.length && (!rule || rule.mode === 'hour') ? unitRate : byMinute && minutes ? amount * 60 / minutes : hours ? amount / hours : 0),
     note: prefix + note,
   }
 }
@@ -239,34 +317,64 @@ const sessionKey = (sessionId: number, teacherId: number) => `session:${sessionI
 const transportKey = (teacherId: number, day: string) => `transport:${teacherId}:${day}`
 const ACTIVE: Prisma.WageClaimWhereInput = { deletedAt: null, status: { not: 'REJECTED' } }
 
-/** 已通过的记录 + 之前的差额记录 = 当前实际计入的金额；与新算出的金额不同时补一条差额 */
-async function adjustApproved(base: { id: number; userId: number; workDate: Date; sessionId: number | null; autoKey: string | null; category: string }, target: { amount: number; hours: number; transportFee: number }, reason: string) {
-  const adjustments = await prisma.wageClaim.findMany({ where: { ...ACTIVE, source: 'ADJUST', calcNote: { contains: `记录 #${base.id}：` } }, select: { amount: true, hours: true, transportFee: true } })
-  const approved = await prisma.wageClaim.findUniqueOrThrow({ where: { id: base.id }, select: { amount: true, hours: true, transportFee: true, hourlyRate: true } })
-  const net = (k: 'amount' | 'hours' | 'transportFee') => approved[k] + adjustments.reduce((s, a) => s + a[k], 0)
-  const dAmount = target.amount - net('amount')
-  const dHours = r2(target.hours - net('hours'))
+/** 用相同出勤口径比较审核前后，避免把原有早退或改备注当成新增人数。 */
+async function countAtReview(tx: Tx, s: SessionForWage, at: Date, basis: WageConfig['studentBasis']) {
+  if (basis === 'present') {
+    const before = new Map(s.attendances.filter(a => a.recordedAt <= at).map(a => [a.studentId, a.status]))
+    if (before.size) {
+      const changes = await tx.attendanceChange.findMany({
+        where: { sessionId: s.id, at: { gt: at } }, select: { studentId: true, fromStatus: true }, orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      })
+      for (const change of changes) if (before.has(change.studentId)) before.set(change.studentId, change.fromStatus)
+      return [...before.values()].filter(status => ATTENDED_STATUSES.has(status)).length
+    }
+  }
+  // 审核时整节未点名，按当时的名单回退，不能把补点人数再加一遍。
+  return s.classGroupId ? tx.classGroupStudent.count({ where: { classGroupId: s.classGroupId, joinedAt: { lte: at } } }) : 0
+}
+
+/** 只扣已通过净额，待审核差额始终只保留最新目标。 */
+async function adjustApproved(tx: Tx, base: Prisma.WageClaimGetPayload<{}>, target: { amount: number; hours: number; transportFee: number; note?: string }, reason: string, legacy?: { config: WageConfig; session: SessionForWage; students: number }) {
+  const adjustments = await tx.wageClaim.findMany({ where: { ...ACTIVE, source: 'ADJUST', calcNote: { startsWith: `针对已通过的记录 #${base.id}：` } }, orderBy: { id: 'desc' } })
+  const approved = adjustments.filter(a => a.status === 'APPROVED')
+  const pending = adjustments.filter(a => a.status === 'PENDING')
+  const net = (k: 'amount' | 'hours' | 'transportFee') => base[k] + approved.reduce((s, a) => s + a[k], 0)
+  let dAmount = target.amount - net('amount')
+  let dHours = r2(target.hours - net('hours'))
   const dFee = target.transportFee - net('transportFee')
+  // 老单没有计薪分钟和出勤口径。用旧算法核对已通过净额，仍走下面的待审差额清理。
+  const last = approved[0] ?? base
+  if (legacy && (dAmount || dHours) && !dFee && !/计薪 \d+ 分钟；|实际出勤 \d+ 人（出勤、迟到、早退）|未点名，按名单 \d+ 人；/.test(last.calcNote ?? '')) {
+    const { config, session, students } = legacy
+    const old = calcWage(config, session, true)
+    if (old.amount === net('amount') && old.hours === r2(net('hours'))) {
+      if (session.kind !== 'CLASS' || students === await countAtReview(tx, session, last.reviewedAt ?? last.updatedAt, config.studentBasis)) dAmount = dHours = 0
+    }
+  }
+  const keep = dAmount || dHours || dFee ? pending.shift() : undefined
+  if (pending.length) await tx.wageClaim.updateMany({ where: { id: { in: pending.map(a => a.id) } }, data: { deletedAt: new Date() } })
   if (!dAmount && !dHours && !dFee) return
-  await prisma.wageClaim.create({
-    data: {
-      userId: base.userId, workDate: base.workDate, category: base.category, hours: dHours, hourlyRate: approved.hourlyRate, amount: dAmount,
-      transportFee: dFee, content: `差额调整：${reason}`, sessionId: base.sessionId, source: 'ADJUST',
-      calcNote: `针对已通过的记录 #${base.id}：${reason}`,
-    },
-  })
+  const data = { hours: dHours, amount: dAmount, transportFee: dFee, content: `差额调整：${reason}`, calcNote: `针对已通过的记录 #${base.id}：${reason}${target.note ? `；${target.note}` : ''}` }
+  if (keep) {
+    if (keep.amount !== dAmount || keep.hours !== dHours || keep.transportFee !== dFee || keep.calcNote !== data.calcNote)
+      await tx.wageClaim.update({ where: { id: keep.id }, data: { ...data, updatedAt: new Date(Math.max(Date.now(), +keep.updatedAt + 1)) } })
+  } else await tx.wageClaim.create({ data: { ...data, userId: base.userId, workDate: base.workDate, category: base.category, hourlyRate: base.hourlyRate, sessionId: base.sessionId, source: 'ADJUST' } })
 }
 
 /** 课次确认 / 取消 / 改课时 / 点名后调用（失败只记日志，不影响业务） */
 export async function syncSessionWage(sessionId: number): Promise<void> {
-  const config = await getWageConfig()
-  if (!config.autoEnabled) return
-  const s = await prisma.session.findUnique({ where: { id: sessionId }, include: sessionInclude })
+  return withLock('wage', (tx) => syncSession(tx, sessionId))
+}
+
+async function syncSession(tx: Tx, sessionId: number, backfill = false) {
+  const config = await getWageConfig(tx)
+  const s = await tx.session.findUnique({ where: { id: sessionId }, include: sessionInclude })
   if (!s) return
+  if (backfill && (!config.autoEnabled || s.status !== 'CONFIRMED' || !s.teacherId || await tx.wageClaim.findFirst({ where: { sessionId, deletedAt: null } }))) return
   const tz = s.campus.timezone || DEFAULT_TZ
   const day = fmtZoned(s.startAt, 'YYYY-MM-DD', tz)
   // 这个课次上已有的自动记录（可能换过老师）
-  const autos = await prisma.wageClaim.findMany({ where: { sessionId, source: 'AUTO', deletedAt: null } })
+  const autos = await tx.wageClaim.findMany({ where: { sessionId, source: 'AUTO', deletedAt: null } })
   const touchedTeachers = new Set<number>(autos.map((a) => a.userId))
   const payable = s.status === 'CONFIRMED' && !!s.teacherId
 
@@ -275,8 +383,8 @@ export async function syncSessionWage(sessionId: number): Promise<void> {
     if (stillValid) continue
     // 课次取消 / 不再是这位老师的课：待审核的作废，已通过的冲回
     const reason = s.status === 'CANCELLED' ? '课次已取消' : '课次已不由该老师授课'
-    if (a.status === 'PENDING') await prisma.wageClaim.update({ where: { id: a.id }, data: { deletedAt: new Date(), reviewNote: reason } })
-    else if (a.status === 'APPROVED') await adjustApproved(a, { amount: 0, hours: 0, transportFee: 0 }, reason)
+    if (a.status === 'PENDING') await tx.wageClaim.update({ where: { id: a.id }, data: { deletedAt: new Date(), reviewNote: reason } })
+    else if (a.status === 'APPROVED') await adjustApproved(tx, a, { amount: 0, hours: 0, transportFee: 0 }, reason)
   }
 
   if (payable) {
@@ -284,61 +392,68 @@ export async function syncSessionWage(sessionId: number): Promise<void> {
     touchedTeachers.add(teacherId)
     const calc = calcWage(config, s)
     const key = sessionKey(sessionId, teacherId)
-    const existing = await prisma.wageClaim.findUnique({ where: { autoKey: key } })
+    const existing = await tx.wageClaim.findUnique({ where: { autoKey: key } })
     const content = `${s.title}（${fmtZoned(s.startAt, 'HH:mm', tz)}-${fmtZoned(s.endAt, 'HH:mm', tz)}）`
     const category = (DICTS.wageCategories as readonly string[]).includes('授课') ? '授课' : (DICTS.wageCategories[0] ?? '授课')
-    if (!existing) {
+    if (!existing && config.autoEnabled) {
       // 本人已手动申报过这节课：不再自动生成
-      const manual = await prisma.wageClaim.findFirst({ where: { ...ACTIVE, sessionId, userId: teacherId, source: 'MANUAL' } })
+      const manual = await tx.wageClaim.findFirst({ where: { ...ACTIVE, sessionId, userId: teacherId, source: 'MANUAL' } })
       if (!manual)
-        await prisma.wageClaim.create({
+        await tx.wageClaim.create({
           data: {
             userId: teacherId, workDate: s.startAt, startAt: s.startAt, endAt: s.endAt, category, hours: calc.hours, hourlyRate: calc.hourlyRate,
             amount: calc.amount, transportFee: 0, content, sessionId, source: 'AUTO', autoKey: key, calcNote: calc.note,
           },
         })
-    } else if (!existing.deletedAt && existing.status === 'PENDING') {
+    } else if (existing && !existing.deletedAt && existing.status === 'PENDING') {
       if (existing.amount !== calc.amount || existing.hours !== calc.hours || existing.calcNote !== calc.note)
-        await prisma.wageClaim.update({ where: { id: existing.id }, data: { hours: calc.hours, hourlyRate: calc.hourlyRate, amount: calc.amount, calcNote: calc.note, content } })
-    } else if (!existing.deletedAt && existing.status === 'APPROVED') {
-      await adjustApproved(existing, { amount: calc.amount, hours: calc.hours, transportFee: 0 }, '课次课时或人数变化，重新计算')
+        await tx.wageClaim.update({ where: { id: existing.id }, data: { hours: calc.hours, hourlyRate: calc.hourlyRate, amount: calc.amount, calcNote: calc.note, content } })
+    } else if (existing && !existing.deletedAt && existing.status === 'APPROVED') {
+      await adjustApproved(tx, existing, { amount: calc.amount, hours: calc.hours, transportFee: 0, note: calc.note }, '课次课时或人数变化，重新计算', { config, session: s, students: calc.students })
     }
     // existing 已被驳回或作废：不再自动生成
   }
 
-  if (config.transportEnabled) for (const t of touchedTeachers) await syncTransport(t, day, tz)
+  if (s.teacherId) touchedTeachers.add(s.teacherId)
+  for (const t of touchedTeachers) await syncTransport(tx, t, day, tz, config.autoEnabled && config.transportEnabled, backfill)
 }
 
 /** 某老师某天的交通费：当天有已确认的课（自动或本人申报）→ 一条交通费；没有了 → 作废 / 冲回 */
-async function syncTransport(teacherId: number, day: string, tz: string) {
-  const teacher = await prisma.user.findUnique({ where: { id: teacherId }, select: { transportFee: true } })
+async function syncTransport(tx: Tx, teacherId: number, day: string, tz: string, create: boolean, backfill: boolean) {
+  const teacher = await tx.user.findUnique({ where: { id: teacherId }, select: { transportFee: true } })
   const fee = teacher?.transportFee ?? 0
   const key = transportKey(teacherId, day)
-  const existing = await prisma.wageClaim.findUnique({ where: { autoKey: key } })
+  const existing = await tx.wageClaim.findUnique({ where: { autoKey: key } })
+  if (backfill && existing && !existing.deletedAt) return
+  // 已有的记录按当时的金额，不随个人默认交通费的修改追溯
+  const target = existing && !existing.deletedAt ? existing.transportFee : fee
+  if (!create && (!existing || existing.deletedAt)) return
   // 当天（老师所在时区按课次校区计）还有没有有效的授课记录
   const start = new Date(`${day}T00:00:00Z`)
-  const lessons = await prisma.wageClaim.findMany({
+  const lessons = await tx.wageClaim.findMany({
     // 已取消的课次不算（已通过的记录会另有冲回的差额）
-    where: { ...ACTIVE, userId: teacherId, sessionId: { not: null }, session: { status: { not: 'CANCELLED' } }, source: { in: ['AUTO', 'MANUAL'] }, workDate: { gte: new Date(start.getTime() - 86_400_000), lt: new Date(start.getTime() + 2 * 86_400_000) } },
+    where: { ...ACTIVE, userId: teacherId, OR: [{ source: 'MANUAL', transportFee: { gt: 0 } }, { session: { status: 'CONFIRMED', teacherId }, source: { in: ['AUTO', 'MANUAL'] } }], workDate: { gte: new Date(start.getTime() - 86_400_000), lt: new Date(start.getTime() + 2 * 86_400_000) } },
     select: { workDate: true, transportFee: true, source: true, session: { select: { campus: { select: { timezone: true } } } } },
   })
-  const sameDay = lessons.filter((l) => fmtZoned(l.workDate, 'YYYY-MM-DD', l.session?.campus.timezone || tz) === day)
+  const sameDay = lessons.filter((l) => fmtZoned(l.workDate, 'YYYY-MM-DD', l.session?.campus.timezone) === day)
   // 本人手动申报时已经填了交通费的，不再重复
   const manualFee = sameDay.some((l) => l.source === 'MANUAL' && l.transportFee > 0)
-  const want = sameDay.length > 0 && !manualFee && fee > 0
+  const want = sameDay.length > 0 && !manualFee && target > 0
   if (want && !existing) {
-    await prisma.wageClaim.create({
+    await tx.wageClaim.create({
       data: {
-        userId: teacherId, workDate: new Date(`${day}T03:00:00Z`), category: '交通费', hours: 0, hourlyRate: 0, amount: 0, transportFee: fee,
+        userId: teacherId, workDate: zonedDateTime(day, '12:00', tz), category: '交通费', hours: 0, hourlyRate: 0, amount: 0, transportFee: fee,
         content: `交通费（${day} 有课）`, source: 'AUTO', autoKey: key, calcNote: `当天有已确认的课次，按个人默认交通费 ${fee}`,
       },
     })
   } else if (!want && existing && !existing.deletedAt) {
-    if (existing.status === 'PENDING') await prisma.wageClaim.update({ where: { id: existing.id }, data: { deletedAt: new Date(), reviewNote: '当天已没有有效课次' } })
-    else if (existing.status === 'APPROVED') await adjustApproved(existing, { amount: 0, hours: 0, transportFee: 0 }, '当天已没有有效课次，交通费冲回')
+    if (existing.status === 'PENDING') await tx.wageClaim.update({ where: { id: existing.id }, data: { deletedAt: new Date(), reviewNote: '当天已没有有效课次' } })
+    else if (existing.status === 'APPROVED') await adjustApproved(tx, existing, { amount: 0, hours: 0, transportFee: 0 }, '当天已没有有效课次，交通费冲回')
+  } else if (create && want && existing && !existing.deletedAt && existing.status === 'APPROVED') {
+    await adjustApproved(tx, existing, { amount: 0, hours: 0, transportFee: target }, '当天有有效课次，恢复交通费')
   } else if (want && existing && existing.deletedAt && existing.status === 'PENDING') {
     // 之前作废过、当天又有课了：恢复
-    await prisma.wageClaim.update({ where: { id: existing.id }, data: { deletedAt: null, reviewNote: null, transportFee: fee } })
+    await tx.wageClaim.update({ where: { id: existing.id }, data: { deletedAt: null, reviewNote: null, transportFee: fee } })
   }
 }
 
@@ -362,7 +477,7 @@ export async function backfillMonth(start: Date, end: Date): Promise<number> {
     select: { id: true },
     orderBy: { startAt: 'asc' },
   })
-  for (const s of sessions) await syncSessionWage(s.id)
+  for (const s of sessions) await withLock('wage', tx => syncSession(tx, s.id, true))
   return sessions.length
 }
 

@@ -1,10 +1,14 @@
 export default {
   pt: {
+    monthFlags: "Auffälligkeiten im Monat",
+    allOpen: "Offene Warnungen aller Monate",
+    saveAlert: "Beratung speichern und Warnung schließen",
+    monthShare: "Diesen Monat: {part} Std.; gesamte Schicht: {total} Std.",
     title: "Nebenjobzeiten",
     portal: {
       title: "Nebenjobzeiten"
     },
-    students: "Studierende",
+    students: "Schüler",
     alerts: "Warnungen",
     vacations: "Längere Ferien",
     hint: "Nur Frühjahrs-, Sommer- und Winterferien laut Schulordnung eintragen. Golden Week und normale Feiertage zählen nicht.",

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { prisma, type Tx } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { digest, stale } from '../../lib/version-guard'
 import { parse } from '../../lib/http'
 import { audit } from '../../lib/audit'
 import { perm } from '../../plugins/auth'
@@ -50,8 +52,8 @@ const defaults: z.infer<typeof siteSchema> = {
   ],
 }
 
-export async function readConfig() {
-  const row = await prisma.setting.findUnique({ where: { key: 'site' } })
+export async function readConfig(db: Tx = prisma) {
+  const row = await db.setting.findUnique({ where: { key: 'site' } })
   if (!row) return { ...defaults }
   try {
     return siteSchema.parse({ ...defaults, ...JSON.parse(row.value) })
@@ -60,18 +62,35 @@ export async function readConfig() {
   }
 }
 
+const originalSchema = z.object({ original: siteSchema.partial().optional() })
+type Config = z.infer<typeof siteSchema>
+function checkSite(current: Config, patch: Partial<Config>, original?: Partial<Config>) {
+  for (const key of Object.keys(patch) as (keyof Config)[]) {
+    if (original && Object.hasOwn(original, key) && digest(original[key]) !== digest(current[key]) && digest(patch[key]) !== digest(current[key])) throw stale()
+  }
+}
+
 export default async function (app: FastifyInstance) {
   app.get('/', async () => readConfig())
   app.put('/', { preHandler: perm('system.site') }, async (req) => {
-    const patch = parse(siteSchema.partial().strict(), req.body)
-    const body = parse(siteSchema, { ...await readConfig(), ...patch })
-    const value = JSON.stringify(body)
-    await prisma.setting.upsert({ where: { key: 'site' }, create: { key: 'site', value }, update: { value } })
+    const { original, ...patch } = parse(siteSchema.partial().extend(originalSchema.shape), req.body)
+    const body = await withLock('setting', async tx => {
+      const current = await readConfig(tx)
+      checkSite(current, patch, original)
+      const next = parse(siteSchema, { ...current, ...patch })
+      const value = JSON.stringify(next)
+      await tx.setting.upsert({ where: { key: 'site' }, create: { key: 'site', value }, update: { value } })
+      return next
+    })
     await audit(req, 'update', 'Site', 'site', body)
     return body
   })
   app.post('/reset', { preHandler: perm('system.site') }, async (req) => {
-    await prisma.setting.deleteMany({ where: { key: 'site' } })
+    const { original } = parse(originalSchema, req.body ?? {})
+    await withLock('setting', async tx => {
+      checkSite(await readConfig(tx), defaults, original)
+      await tx.setting.deleteMany({ where: { key: 'site' } })
+    })
     await audit(req, 'reset', 'Site', 'site')
     return { ...defaults }
   })

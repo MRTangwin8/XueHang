@@ -1,5 +1,9 @@
 export default {
   gradebook: {
+    incomplete: '一部未入力', unsaved: '変更が競合したため未保存です', latest: '現在の値：{value}', accept: '最新の値を採用', retry: '確認して再試行',
+    denied: "このクラスの成績簿を閲覧する権限がありません。",
+    missingBook: "クラスまたは成績簿が見つかりません。",
+    unpublished: "次の小テストは未公開のため総合評価に含まれません：{names}",
     title: "成績簿", portal: "クラス成績", group: "クラス", search: "クラス、校舎、担当教員で検索", finished: "授業終了",
     new: "未作成", published: "公開中", draft: "未公開", publish: "学生に公開", empty: "公開されたクラス成績はありません",
     start: "分類、配点比率、採点ルールを設定して保存すると、評価項目を追加できます。", setup: "成績簿を作成", settings: "成績簿の設定",

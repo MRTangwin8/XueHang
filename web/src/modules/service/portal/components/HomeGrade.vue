@@ -9,27 +9,33 @@ import { gradesApi, type HistoryRow } from '@/modules/grades/api'
 const { t } = useI18n()
 const dict = useDict()
 const rows = ref<HistoryRow[]>([])
-const loaded = ref(false)
-onMounted(async () => {
+const loading = ref(false)
+const failed = ref(false)
+async function load() {
+  loading.value = true
+  failed.value = false
   try {
     rows.value = await gradesApi.mine()
   } catch {
-    rows.value = []
+    failed.value = true
   } finally {
-    loaded.value = true
+    loading.value = false
   }
-})
+}
+onMounted(load)
 const latest = computed(() => [...rows.value].reverse().find((r) => !r.absent && r.total != null) ?? null)
 const showRank = computed(() => dict.rules?.portalGradeShowRank !== false)
 </script>
 
 <template>
-  <section class="page-card">
+  <section class="page-card grade-card">
     <div class="section-head">
       <h3 class="page-title">{{ t('service.text.homeLatestGrade') }}</h3>
-      <router-link to="/portal/grades">{{ t('service.text.more') }}</router-link>
+      <router-link class="more" to="/portal/grades" :aria-label="t('service.text.homeLatestGrade')">{{ t('service.text.more') }}</router-link>
     </div>
-    <div v-if="latest" class="g">
+    <p v-if="loading" class="meta">{{ t('common.loading') }}</p>
+    <el-button v-else-if="failed" class="retry" link type="primary" @click="load">{{ t('service.text.sectionRetry') }}</el-button>
+    <div v-else-if="latest" class="g">
       <div class="score"><b>{{ latest.total }}</b><span class="meta"> / {{ latest.fullMark }}</span></div>
       <div>{{ latest.name }}</div>
       <div class="meta">
@@ -37,11 +43,14 @@ const showRank = computed(() => dict.rules?.portalGradeShowRank !== false)
         <template v-if="showRank && latest.rank"> · {{ t('grades.student.rankOf', { p1: latest.rank, p2: latest.ranked }) }}</template>
       </div>
     </div>
-    <p v-else-if="loaded" class="meta empty">{{ t('service.text.homeNoGrades') }}</p>
+    <p v-else class="meta empty">{{ t('service.text.homeNoGrades') }}</p>
   </section>
 </template>
 
 <style scoped>
+.grade-card { position: relative; }
+.more::after { content: ''; position: absolute; inset: 0; }
+.retry { position: relative; z-index: 1; min-height: 44px; }
 .score { font-size: 28px; color: var(--xh-primary); line-height: 1.3; }
 .g > div { margin-top: 2px; }
 .empty { margin: 4px 0; }

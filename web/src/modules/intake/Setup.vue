@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
-import { useDialogWidth } from '@/utils/format'
+import { useDialogWidth, useIsMobile } from '@/utils/format'
 import CampusSelect from '@/components/CampusSelect.vue'
 import Fields from './Fields.vue'
 import { categories, normalize, newItem } from './model'
@@ -13,14 +13,21 @@ import { categories, normalize, newItem } from './model'
 const props = defineProps<{ mode: 'terms' | 'templates' }>()
 const route = useRoute(), router = useRouter()
 const { t } = useI18n(), auth = useAuth(), width = useDialogWidth('900px')
+const mobile = useIsMobile(), failed = ref(false), loading = ref(true)
+let seq = 0
 const rows = ref<any[]>([]), f = ref<any>(), open = ref(false), busy = ref(false)
 const admin = computed(() => auth.can('intake.manage') && !auth.me?.readOnly)
 const keys = ['docsDue', 'submissionDue', 'startsAt', 'capacity', 'status']
 const tr = (key: string) => t('intake.' + key)
 async function load() {
   const mode = props.mode
-  const data = await api.get<any[]>('/intake/' + mode)
-  if (props.mode === mode) rows.value = data
+  const key = ++seq
+  loading.value = true; failed.value = false
+  try {
+    const data = await api.get<any[]>('/intake/' + mode)
+    if (key === seq && props.mode === mode) rows.value = data
+  } catch { if (key === seq) failed.value = true }
+  finally { if (key === seq) loading.value = false }
 }
 watch(() => props.mode, () => { rows.value = []; open.value = false; void load() }, { immediate: true })
 function edit(row?: any) {
@@ -67,9 +74,22 @@ function move(i: number, by: number) {
   <div class="page">
     <div class="page-card">
       <div v-if="admin" class="toolbar">
-        <el-button type="primary" @click="edit()">＋ {{ t('common.add') }}</el-button>
+        <el-button type="primary" @click="edit()">＋ {{ mode === 'templates' ? tr('addTemplate') : t('common.add') }}</el-button>
       </div>
-      <el-table :data="rows">
+      <p v-if="mode === 'templates'">{{ tr('templateRule') }}</p>
+      <el-button v-if="failed" @click="load">{{ t('service.text.couldNotLoadTheListPleaseTryAgain') }}</el-button>
+      <p v-else-if="loading">{{ t('common.loading') }}</p>
+      <template v-else-if="mobile && mode === 'templates'">
+        <article v-for="row in rows" :key="row.id" class="page-card">
+          <strong>{{ row.name }}</strong> · {{ t('intake.itemCount', { n: row.items.length }) }}
+          <p>{{ tr('appliesTo') }} · {{ row.countries.join('、') || tr('otherCountries') }}</p>
+          <template v-if="admin">
+            <el-button size="large" type="primary" plain @click="edit(row)">{{ t('common.edit') }}</el-button>
+            <el-button v-if="row.countries.length" size="large" text @click="remove(row)">{{ t('common.delete') }}</el-button>
+          </template>
+        </article>
+      </template>
+      <el-table v-else :data="rows">
         <el-table-column prop="name" :label="tr(mode)" min-width="150" />
         <template v-if="mode === 'terms'">
           <el-table-column prop="campus.name" :label="t('common.campus')" />
@@ -78,10 +98,10 @@ function move(i: number, by: number) {
           </el-table-column>
         </template>
         <template v-else>
-          <el-table-column :label="tr('nationality')">
-            <template #default="{ row }: any">{{ row.countries.join('、') || t('common.all') }}</template>
+          <el-table-column :label="tr('appliesTo')">
+            <template #default="{ row }: any">{{ row.countries.join('、') || tr('otherCountries') }}</template>
           </el-table-column>
-          <el-table-column prop="items.length" :label="tr('docs')" />
+          <el-table-column :label="tr('docs')"><template #default="{ row }: any">{{ t('intake.itemCount', { n: row.items.length }) }}</template></el-table-column>
         </template>
         <el-table-column v-if="admin" :label="t('common.operation')" width="145">
           <template #default="{ row }: any">

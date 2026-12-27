@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "Couldn’t load the data. Refresh to try again.",
+    go: "Start catch-up",
+    backTodo: "Back to pending lessons",
     menu: {
       portal: "Catch-up lessons",
       portalDetail: "Catch-up details"

@@ -5,7 +5,7 @@ export default {
   intakeDurations: {"1年":"1 ano","1年3个月":"15 meses","1年6个月":"18 meses","1年9个月":"21 meses","2年":"2 anos"},
   intakeBureaus: {"東京出入国在留管理局":"Tóquio","大阪出入国在留管理局":"Osaka","名古屋出入国在留管理局":"Nagoia","福岡出入国在留管理局":"Fukuoka","札幌出入国在留管理局":"Sapporo","仙台出入国在留管理局":"Sendai","広島出入国在留管理局":"Hiroshima","高松出入国在留管理局":"Takamatsu"},
   guardianRelations: {"FATHER":"Pai","MOTHER":"Mãe","OTHER":"Outro"},
-  residenceStatuses: {"留学":"Estudante","家族滞在":"Dependente","定住者":"Residente de longa duração","永住者":"Residente permanente","日本人の配偶者等":"Cônjuge ou filho de japonês","その他":"Outro"},
+  residenceStatuses: {"留学":"Aluno","家族滞在":"Dependente","定住者":"Residente de longa duração","永住者":"Residente permanente","日本人の配偶者等":"Cônjuge ou filho de japonês","その他":"Outro"},
   "genders": {
     "M": "Masculino",
     "F": "Feminino"
@@ -167,7 +167,7 @@ export default {
     "LEFT": "Desligado"
   },
   "visaStatuses": {
-    "留学": "Estudante",
+    "留学": "Aluno",
     "家族滞在": "Dependente",
     "永住": "Residente permanente",
     "定住": "Residente de longa permanência",

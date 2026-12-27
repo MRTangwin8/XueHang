@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "继续录入",
+    viewScores: "查看成绩",
+    examSettings: "考试设置",
     menu: {
       grades: '成绩管理',
       detail: '考试详情',
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: '新建考试',
-      editTitle: '编辑考试',
+      editTitle: "考试设置",
       template: '科目模板',
       name: '考试名称',
       kind: '考试类别',
@@ -76,6 +79,7 @@ export default {
       hidden: '隐藏',
     },
     detail: {
+      pasteDuplicate: "第 {n} 行：{name} 匹配到同名学员或重复录入，请用学号且每人只填一行。",
       entry: '录入成绩',
       scores: '成绩单',
       analysis: '统计分析',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} 名学员未保存',
       nothingToSave: '没有需要保存的修改',
       savedN: '已保存 {p1} 名学员的成绩',
+      saveFirst: '有未保存的成绩，保存后继续吗？',
+      reload: '重新载入',
       leaveConfirm: '有未保存的成绩，确定离开吗？',
       addedN: '已添加 {p1} 名学员',
       removeConfirm: '确定把「{p1}」移出本次考试吗？已录入的成绩会一并删除。',

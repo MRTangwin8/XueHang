@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { prisma, type Tx } from '../../lib/prisma'
 import { audit } from '../../lib/audit'
+import { withLock } from '../../lib/lock'
 import { badRequest, forbidden } from '../../lib/errors'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { assertCampus, staff, type StaffPrincipal } from '../../plugins/auth'
@@ -143,11 +144,11 @@ export function registerSections(app: FastifyInstance) {
   app.put('/sections/:id', manage, async req => save(req, parse(zIdParam, req.params).id))
   app.delete('/sections/:id', manage, async req => {
     const { id } = parse(zIdParam, req.params)
-    const groupId = await atomic(async tx => {
+    const groupId = await withLock('schedule', async tx => {
       const { classGroupId } = await managed(tx, staff(req), id)
       if (await tx.courseRegistration.count({ where: { sectionId: id, status: { in: activeRegistrations } } })) throw badRequest('请先取消已有选课')
       // 与 schedule/routes-base 删除班课一致，保留历史记录及一对一关系以供恢复。
-      const future = await tx.session.count({ where: { classGroupId, status: 'SCHEDULED', startAt: { gte: new Date() } } })
+      const future = await tx.session.count({ where: { classGroupId, status: { not: 'CANCELLED' }, startAt: { gte: new Date() } } })
       if (future) throw badRequest(`该班还有 ${future} 节未上的课次，请先取消后再删除`)
       await tx.classGroup.update({ where: { id: classGroupId }, data: { deletedAt: new Date() } })
       return classGroupId

@@ -1,4 +1,5 @@
 import { RULES } from '../../dict'
+import type { Prisma } from '../../generated/prisma/client'
 import { prisma, type Tx } from '../../lib/prisma'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { dayjs, DEFAULT_TZ } from '../../lib/time'
@@ -45,6 +46,18 @@ export function orderVisible(me: StaffPrincipal, o: OrderLite) {
     if (o.salesId === me.id || o.student?.salesId === me.id) return true
   }
   return false
+}
+
+export function visibleOrders(me: StaffPrincipal): Prisma.OrderWhereInput {
+  const or: Prisma.OrderWhereInput[] = []
+  if (hasPerm(me, 'order.all')) {
+    const scope = scopeWhere(me)
+    if (!Object.keys(scope).length) return {}
+    or.push(scope)
+  }
+  if (hasPerm(me, 'order.view') || hasPerm(me, 'order.pay') || hasPerm(me, 'student.enroll'))
+    or.push({ salesId: me.id }, { student: { salesId: me.id } })
+  return { OR: or }
 }
 
 export async function loadOrderForAccess(me: StaffPrincipal, id: number) {

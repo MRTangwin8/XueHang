@@ -1,5 +1,9 @@
 export default {
   pt: {
+    monthFlags: "Issues this month",
+    allOpen: "Open alerts across all months",
+    saveAlert: "Save guidance and close alert",
+    monthShare: "This month: {part} h; full shift: {total} h",
     title: "Part-time work hours",
     portal: {
       title: "Part-time work hours"

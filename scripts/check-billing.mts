@@ -1,5 +1,7 @@
 /** 项目根目录：node --import tsx scripts/check-billing.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { homeFees } from '../web/src/modules/billing/homeFees.ts'
 
 import { createRequire } from 'node:module'
 import { readdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
@@ -39,10 +41,12 @@ try {
     }
   }
 } finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
   const res = await app.inject({ method, url: '/api/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
@@ -89,7 +93,24 @@ try {
   const logs = await db.operationLog.findMany({where:{entityId:'billing'}})
   assert.ok(JSON.stringify(logs).includes('bankChanged') && !JSON.stringify(logs).includes('secret-account'))
   assert.ok(!JSON.stringify(await get('/settings',reader)).includes('secret-account'))
-  assert.equal((await get('/pending?dueBefore=2027-02-01',sales.token)).total,4)
+  const saveSettings=(body:object,status=200)=>request(admin,'PUT','billing/settings',body,status)
+  const prior={campuses:{[campusId]:{}}}
+  await saveSettings({original:prior,campuses:{[campusId]:{bank:'New'}}})
+  await saveSettings({original:prior,campuses:{[campusId]:{invoiceNote:'Note'}}})
+  await saveSettings({original:prior,campuses:{[campusId]:{bank:'Old'}}},409)
+  assert.equal((await get('/settings')).campuses[campusId].bank,'New')
+  await saveSettings({original:{campuses:{[campusId]:{bank:'New'}}},unset:{[campusId]:['bank']}})
+  const retired=await db.campus.create({data:{name:'Retired',code:'R'}})
+  await saveSettings({campuses:{[retired.id]:{bank:'Archive'}}})
+  await db.campus.update({where:{id:retired.id},data:{deletedAt:new Date()}})
+  assert.equal((await get('/settings')).campuses[retired.id],undefined)
+  await saveSettings({base:{phone:'123'}})
+  await db.campus.update({where:{id:retired.id},data:{deletedAt:null}})
+  assert.equal((await get('/settings')).campuses[retired.id].bank,'Archive')
+  const pending = await get('/pending?dueBefore=2027-02-01',sales.token)
+  assert.equal(pending.total,4)
+  const campusDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
+  for (const item of pending.items) assert.equal(item.state,item.dueOn && item.dueOn<campusDay ? 'OVERDUE':'OPEN')
   for (const who of [peer,remote]) {
     assert.equal((await get('/pending',who)).total,0)
     await inv({},404,who)
@@ -121,7 +142,10 @@ try {
   assert.equal(await waiting(plain.id),0)
   assert.equal((await post('invoices/batch',[{orderId:plain.id,dueOn:null}])).failed.length,1)
   assert.equal((await get('/documents?ids='+dated.id))[0].voidedAt,null)
-  const batch = await post('invoices/batch',[{orderId,dueOn:plan[1].dueDate},{orderId,dueOn:plan[2].dueDate},{orderId,dueOn:'2028-01-01'}])
+  const mismatch=await post('invoices/batch',[{orderId,dueOn:plan[1].dueDate,expectedAmount:99,notifyStudent:true}])
+  assert.deepEqual([mismatch.failed.length,mismatch.success.length,await waiting(orderId)],[1,0,3])
+  assert.equal(await db.notification.count({where:{title:'有新的请求书',studentId:s.id}}),1)
+  const batch = await post('invoices/batch',[{orderId,dueOn:plan[1].dueDate,index:2,expectedAmount:100},{orderId,dueOn:plan[2].dueDate,index:3,expectedAmount:100},{orderId,dueOn:'2028-01-01'}])
   assert.equal(batch.failed.length,1)
   const [second,third] = batch.success
   assert.deepEqual([second.settleAt,third.settleAt],[200,300])
@@ -141,8 +165,12 @@ try {
   assert.equal(await db.billingReminder.count(),3)
   assert.equal(await db.notification.count({where:{userId:sales.id,title:'学费缴纳提醒'}}),1)
   const pay = async (paidAt:string,amount:number)=>request(admin,'POST',`orders/${orderId}/payments`,{paidAt,amount,method:'银行转账'})
-  await pay('2026-03-31T04:00:00Z',200)
+  const paymentBody = { paidAt:'2026-03-31T04:00:00Z',amount:200,method:'银行转账',requestId:randomUUID() }
+  await request(admin,'POST',`orders/${orderId}/payments`,paymentBody)
   const p = await db.payment.findFirstOrThrow({where:{orderId}})
+  const changedDate = await request(admin,'POST',`orders/${orderId}/payments`,{...paymentBody,paidAt:'2026-04-01T04:00:00Z'},409)
+  assert.equal(changedDate.details.originalId,p.id)
+  assert.equal(await db.payment.count({where:{orderId}}),1)
   const docs = await get(`/documents?ids=${second.id},${third.id}`)
   assert.equal(docs[0].state,'SETTLED')
   assert.ok(['OPEN','OVERDUE'].includes(docs[1].state))
@@ -178,6 +206,18 @@ try {
   await del(409)
   await get('',admin,403)
   await get('/portal',token,403)
+  const enroll = await staff('Enroll',campusId,['student.enroll'])
+  const learner = await db.student.create({data:{name:'New',studentNo:'NEW',campusId,salesId:enroll.id}})
+  const draft = {studentId:learner.id,currency:'JPY',items:[{kind:'GENERAL',name:'Math',price:100,quantity:1,amount:100}]}
+  const firstPayment = {method:'现金',amount:50}
+  await request(enroll.token,'POST','orders',{...draft,firstPayment},403)
+  await request(enroll.token,'POST','orders',{...draft,firstPayment,quoteId:1},403)
+  assert.equal(await db.order.count({where:{studentId:learner.id}}),0)
+  assert.equal((await request(enroll.token,'POST','orders',draft)).paidAmount,0)
+  await db.student.update({where:{id:learner.id},data:{salesId:sales.id}})
+  const paid = await request(sales.token,'POST','orders',{...draft,firstPayment})
+  assert.equal(paid.paidAmount,50)
+  assert.equal(await db.payment.count({where:{orderId:paid.id,amount:50}}),1)
   await inv({},403)
   RULES.billingEnabled=true
   await post(`${copy.id}/void`,{reason:'wrong'})
@@ -195,10 +235,149 @@ try {
   RULES.billingEnabled=true
   await run('2027-02-04')
   assert.equal(await db.billingReminder.count(),4)
+  const changed = await db.order.create({ data: { ...data, orderNo: 'CHANGED', installments: { create: plan } } })
+  const original = await inv({ orderId: changed.id, source: 'installment', dueOn: plan[2].dueDate })
+  const saved = await db.billingDocument.findUniqueOrThrow({ where: { id: original.id } })
+  await db.order.update({ where: { id: changed.id }, data: { payableAmount: 200, discountAmount: 110 } })
+  await db.orderInstallment.updateMany({ where: { orderId: changed.id }, data: { amount: 60 } })
+  await db.orderInstallment.updateMany({ where: { orderId: changed.id, dueDate: plan[2].dueDate }, data: { amount: 80 } })
+  assert.equal((await get('?state=OUTDATED')).items[0].id, original.id)
+  const portalDoc = await get('/portal/documents/' + original.id, token)
+  assert.equal(portalDoc.state, 'OUTDATED')
+  assert.equal(portalDoc.snapshot, null)
+  assert.equal(portalDoc.amount, null)
+  assert.equal(portalDoc.dueOn, null)
+  const portal = await get('/portal', token)
+  assert.equal(portal.orders.find((o:any) => o.id === changed.id).next, null)
+  assert.equal(portal.documents.find((d:any) => d.id === original.id).snapshot, null)
+  assert.equal(await waiting(changed.id), 3)
+  await run('2027-02-01')
+  assert.equal(await db.billingReminder.count({ where: { orderId: changed.id } }), 0)
+  await db.order.update({ where: { id: changed.id }, data: { paidAmount: 200, status: 'PAID' } })
+  assert.equal((await get('/portal/documents/' + original.id, token)).state, 'SETTLED')
+  await db.order.update({ where: { id: changed.id }, data: { paidAmount: 0, status: 'UNPAID' } })
+  const replacement = await inv({ orderId: changed.id })
+  assert.equal(replacement.amount, 200)
+  const archived = await db.billingDocument.findUniqueOrThrow({ where: { id: original.id } })
+  assert.ok(archived.voidedAt)
+  assert.equal(archived.snapshot, saved.snapshot)
+  await run('2027-02-01')
+  assert.equal(await db.billingReminder.count({ where: { orderId: changed.id } }), 1)
+  // 降价后旧单的累计金额仍小于新应收，但这一期的金额已经变了
+  const lower = await db.order.create({ data: { ...data, orderNo: 'LOWER', installments: { create: plan } } })
+  const early = await inv({ orderId: lower.id, source: 'installment', dueOn: plan[0].dueDate })
+  const stateOf = async (id: number) => (await get('/documents?ids=' + id))[0].state
+  const before = await stateOf(early.id)
+  assert.notEqual(before, 'OUTDATED')
+  await db.order.update({ where: { id: lower.id }, data: { payableAmount: 240 } })
+  await db.orderInstallment.updateMany({ where: { orderId: lower.id }, data: { amount: 80 } })
+  assert.equal(await stateOf(early.id), 'OUTDATED')
+  assert.equal(await waiting(lower.id), 3)
+  // 只改后面的分期，前面的请求书仍然有效
+  await db.order.update({ where: { id: lower.id }, data: { payableAmount: 260 } })
+  await db.orderInstallment.updateMany({ where: { orderId: lower.id, dueDate: plan[0].dueDate }, data: { amount: 100 } })
+  assert.equal(await stateOf(early.id), before)
+  assert.equal(await waiting(lower.id), 2)
+  const whole = await inv({ orderId: lower.id, lines: [{ name: 'Math', amount: 260, tax: 'NONE' }] })
+  await db.order.update({ where: { id: lower.id }, data: { payableAmount: 300 } })
+  assert.equal(await stateOf(whole.id), 'OUTDATED')
+  // 累计不变、当期变化；旧快照缺字段，但票面不可能超过当前整期。
+  const split=await db.order.create({data:{...data,orderNo:'SPLIT',installments:{create:plan}}})
+  const target=await inv({orderId:split.id,source:'installment',dueOn:plan[1].dueDate})
+  for(const [i,amount] of [150,50].entries()) await db.orderInstallment.updateMany({where:{orderId:split.id,dueDate:plan[i].dueDate},data:{amount}})
+  assert.equal(await stateOf(target.id),'OUTDATED')
+  const reopen = async () => (await get('?orderId='+split.id)).items.find((r:any)=>r.id===target.id).reopenDueOn
+  assert.equal(await reopen(),plan[1].dueDate)
+  await db.orderInstallment.updateMany({where:{orderId:split.id,dueDate:plan[1].dueDate},data:{dueDate:'2027-01-15'}})
+  assert.equal(await reopen(),null)
+  assert.equal((await get('/draft?orderId='+split.id)).amount,300)
+  await db.orderInstallment.updateMany({where:{orderId:split.id,dueDate:'2027-01-15'},data:{dueDate:plan[1].dueDate}})
+  assert.equal(await waiting(split.id),3)
+  assert.equal((await get('/portal/documents/'+target.id,token)).amount,null)
+  delete target.snapshot.installment.amount
+  delete target.snapshot.paidAmount
+  await db.billingDocument.update({where:{id:target.id},data:{snapshot:JSON.stringify(target.snapshot)}})
+  assert.equal(await stateOf(target.id),'OUTDATED')
+  await request(admin,'POST',`orders/${split.id}/payments`,{amount:150,method:'现金'})
+  assert.equal(await reopen(),plan[1].dueDate)
+  assert.equal((await get('/portal/documents/'+target.id,token)).amount,null)
+  assert.equal((await get('/pending?dueBefore=2027-02-01')).items.find((r:any)=>r.orderId===split.id && r.dueOn===plan[1].dueDate).amount,50)
+  assert.equal((await inv({orderId:split.id,source:'installment',dueOn:plan[1].dueDate})).amount,50)
+  async function legacy(doc:any) {
+    delete doc.snapshot.paidAmount
+    if (doc.snapshot.installment) delete doc.snapshot.installment.amount
+    await db.billingDocument.update({where:{id:doc.id},data:{snapshot:JSON.stringify(doc.snapshot)}})
+  }
+  const partialOrder=await db.order.create({data:{...data,orderNo:'OLD-PART',installments:{create:plan}}})
+  const partBody={orderId:partialOrder.id,source:'installment',dueOn:plan[0].dueDate}
+  const oldPart=await inv(partBody)
+  await legacy(oldPart)
+  await request(admin,'POST',`orders/${partialOrder.id}/payments`,{amount:40,method:'现金'})
+  const home=await get('/portal',token)
+  const homeDoc=home.documents.find((d:any)=>d.id===oldPart.id)
+  assert.equal(homeDoc.amount,100)
+  assert.equal(homeDoc.unpaid,60)
+  const homeRows=homeFees({orders:home.orders.filter((o:any)=>o.id===partialOrder.id),documents:[homeDoc]})
+  assert.deepEqual(homeRows.map(r=>[r.amount,r.to]),[[60,`/portal/billing/print/${oldPart.id}`]])
+  const smaller=await inv(partBody)
+  await legacy(smaller)
+  assert.equal(smaller.amount,60)
+  assert.notEqual(await stateOf(smaller.id),'OUTDATED')
+  assert.equal(await waiting(partialOrder.id),2)
+  const backdated=await db.order.create({data:{...data,orderNo:'REVERSE'}})
+  const payment=await request(admin,'POST',`orders/${backdated.id}/payments`,{amount:40,method:'现金'})
+  const remainder=await inv({orderId:backdated.id})
+  assert.equal(remainder.amount,260)
+  const extraPay=await request(admin,'POST',`orders/${backdated.id}/payments`,{amount:20,method:'现金'})
+  assert.equal((await get('/portal/documents/'+remainder.id,token)).unpaid,240)
+  await request(admin,'DELETE','orders/payments/'+extraPay.payment.id)
+  await request(admin,'DELETE','orders/payments/'+payment.payment.id)
+  assert.equal(await stateOf(remainder.id),'OUTDATED')
+  await legacy(remainder)
+  assert.equal(await stateOf(remainder.id),'OUTDATED')
+  assert.equal(await waiting(backdated.id),1)
+  const customOrder=await db.order.create({data:{...data,orderNo:'CUSTOM-REVERSE'}})
+  const deposit=await request(admin,'POST',`orders/${customOrder.id}/payments`,{amount:40,method:'现金'})
+  const custom=await inv({orderId:customOrder.id,source:'custom',amount:60})
+  assert.notEqual(await stateOf(custom.id),'OUTDATED')
+  const partPay=await request(admin,'POST',`orders/${customOrder.id}/payments`,{amount:20,method:'现金'})
+  assert.equal((await get('/portal/documents/'+custom.id,token)).unpaid,40)
+  await request(admin,'DELETE','orders/payments/'+partPay.payment.id)
+  await request(admin,'DELETE','orders/payments/'+deposit.payment.id)
+  assert.equal(await stateOf(custom.id),'OUTDATED')
+  await legacy(custom)
+  assert.equal(await stateOf(custom.id),'OUTDATED')
+  assert.equal(await waiting(customOrder.id),1)
+  // 扫描返回、逐单写提醒之前缴清，不能发出扫描时的旧金额。
+  const race=await db.order.create({data:{...data,orderNo:'RACE',installments:{create:[{dueDate:'2030-03-01',amount:300}]}}})
+  const scan=db.order.findMany
+  let settled=false
+  try {
+    db.order.findMany=(async (args:any)=>{
+      const orders=await scan(args)
+      if (!settled && orders.some(r=>r.id===race.id)) {
+        settled=true
+        await request(admin,'POST',`orders/${race.id}/payments`,{amount:300,method:'现金'})
+      }
+      return orders
+    }) as typeof scan
+    await run('2030-03-01')
+  } finally { db.order.findMany=scan }
+  assert.ok(settled)
+  assert.equal(await db.billingReminder.count({where:{orderId:race.id}}),0)
+  // 学员删除后，仍能核销历史收据，不能再开单。
+  await db.student.update({where:{id:s.id},data:{deletedAt:new Date()}})
+  assert.ok((await get('?orderId='+orderId,local)).items.find((r:any)=>r.id===sameDay.id).student.deletedAt)
+  await get('/documents?ids='+sameDay.id,remote,403)
+  await post(`receipts/${sameDay.id}/reissue`,{},404)
+  await inv({orderId:backdated.id},404)
+  await post(`${sameDay.id}/void`,{reason:'duplicate'})
+  await request(admin,'DELETE','orders/payments/'+next.id)
   RULES.billingPortal=false
   await get('/portal',token,403)
   console.log(`${checks} HTTP checks passed; concurrency and reminder assertions passed`)
 } finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   unlinkSync(file)

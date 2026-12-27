@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: 'Could not load data. Refresh to try again.',
+    noMatch: 'No matching classes',
     menu: { list: "Course content", space: "Course content", portal: "My courses", portalDetail: "Course content" },
     list: {
       active: "In progress", finished: "Completed", searchPh: "Search by class name",

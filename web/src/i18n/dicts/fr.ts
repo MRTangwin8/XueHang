@@ -5,7 +5,7 @@ export default {
   intakeDurations: {"1年":"1 an","1年3个月":"15 mois","1年6个月":"18 mois","1年9个月":"21 mois","2年":"2 ans"},
   intakeBureaus: {"東京出入国在留管理局":"Tokyo","大阪出入国在留管理局":"Osaka","名古屋出入国在留管理局":"Nagoya","福岡出入国在留管理局":"Fukuoka","札幌出入国在留管理局":"Sapporo","仙台出入国在留管理局":"Sendai","広島出入国在留管理局":"Hiroshima","高松出入国在留管理局":"Takamatsu"},
   guardianRelations: {"FATHER":"Père","MOTHER":"Mère","OTHER":"Autre"},
-  residenceStatuses: {"留学":"Étudiant","家族滞在":"Séjour familial","定住者":"Résident de longue durée","永住者":"Résident permanent","日本人の配偶者等":"Conjoint ou enfant de Japonais","その他":"Autre"},
+  residenceStatuses: {"留学":"Élève","家族滞在":"Séjour familial","定住者":"Résident de longue durée","永住者":"Résident permanent","日本人の配偶者等":"Conjoint ou enfant de Japonais","その他":"Autre"},
   "genders": {
     "M": "Homme",
     "F": "Femme"
@@ -116,8 +116,8 @@ export default {
     "学部": "Premier cycle universitaire",
     "专门课程": "Formation professionnelle",
     "大学院": "Cycles supérieurs",
-    "留学生别科": "Cycle préparatoire pour étudiants étrangers",
-    "科目等履修生": "Étudiant hors cursus avec crédits",
+    "留学生别科": "Cycle préparatoire pour élèves étrangers",
+    "科目等履修生": "Élève hors cursus avec crédits",
     "交换留学": "Échange universitaire",
     "语言能力": "Compétences linguistiques",
     "升学考试": "Examens d’admission",
@@ -132,7 +132,7 @@ export default {
   },
   "targetDegrees": {
     "学部": "Premier cycle universitaire",
-    "研究生": "Étudiant chercheur non diplômant",
+    "研究生": "Élève chercheur non diplômant",
     "修士": "Master",
     "博士": "Doctorat",
     "小升初": "Entrée au collège",

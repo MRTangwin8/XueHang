@@ -66,15 +66,22 @@ try {
   await request(other.token, 'GET', path, undefined, 404)
   const { id } = await request(manager.token, 'POST', path, contact)
   const url = path + '/' + id
-  for (const i of [1, 2, 3]) await request(manager.token, 'POST', path, { ...contact, email: `p${i}@example.org` }, i === 3 ? 409 : 200)
+  await Promise.all([1, 2].map(i => request(manager.token, 'POST', path, { ...contact, email: `p${i}@example.org` })))
+  await request(manager.token, 'POST', path, { ...contact, email: 'p3@example.org' }, 409)
+  assert.equal((await db.student.findUniqueOrThrow({ where: { id: a.id } })).updatedAt.getTime(), a.updatedAt.getTime())
   await request(manager.token, 'POST', url + '/send', undefined, 400)
   const { saveSmtp } = await import('../server/src/lib/mail.ts')
   const smtp = { enabled: true, host: 'smtp.invalid', fromAddress: 'school@example.org', fromName: 'School', port: 465, user: '', secure: true, notifyByEmail: false, siteUrl: '' }
   await saveSmtp(smtp)
-  await request(manager.token, 'POST', url + '/send', undefined, 400)
+  assert.match((await request(manager.token, 'POST', url + '/send', undefined, 400)).message, /邮件（SMTP）设置/)
   assert.equal(await db.guardianLink.count(), 0)
   await saveSmtp({ ...smtp, siteUrl: 'https://school.example.org/' })
-  const { deliver, canChoose } = await import('../server/src/modules/guardian/service.ts')
+  const { deliver, canChoose, notifyGuardians } = await import('../server/src/modules/guardian/service.ts')
+  const oldContact = (await request(manager.token, 'GET', path))[0]
+  const disabledContact = await request(manager.token, 'PUT', url, { ...oldContact, email: 'changed@example.org', status: 'DISABLED' })
+  await request(manager.token, 'PUT', url, { ...oldContact, language: 'en' }, 409)
+  assert.equal((await request(manager.token, 'GET', path))[0].status, 'DISABLED')
+  await request(manager.token, 'PUT', url, { ...contact, updatedAt: disabledContact.updatedAt })
   const sent: string[] = []
   const mail = async (to: string, subject: string, text: string) => { assert.equal(to, contact.email); sent.push(text); return true }
   const issue = async () => { await deliver(id, 'manual', new Date(), mail); return sent.at(-1)!.split('#t=')[1] }
@@ -85,11 +92,12 @@ try {
   assert.ok(token && !JSON.stringify(await db.guardianLink.findMany()).includes(token))
   assert.ok(!JSON.stringify(await request(manager.token, 'GET', path)).includes('tokenHash'))
   await view(old, 404)
-  await db.assessment.create({ data: { campusId, name: 'Exam', kind: 'Trial', examDate: new Date(), published: true, createdById: manager.id, subjects: '[]', scores: { create: [{ studentId: a.id, total: 77, comment: 'SECRET' }, { studentId: b.id, total: 99 }] } } })
+  await db.assessment.create({ data: { campusId, name: 'Exam', kind: 'Trial', examDate: new Date('2026-09-30T15:00:00Z'), published: true, createdById: manager.id, subjects: '[]', scores: { create: [{ studentId: a.id, total: 77, comment: 'SECRET' }, { studentId: b.id, total: 99 }] } } })
   await db.learningReport.create({ data: { studentId: a.id, campusId, fromDate: new Date(), toDate: new Date(), langs: 'en,ja', comments: JSON.stringify({ summary: { en: 'English', ja: '日本語 /uploads/x' }, homework: { ja: 'SECRET' } }), data: JSON.stringify({ interviews: ['SECRET'], quiz: { items: ['SECRET'] } }), status: 'PUBLISHED', publishedAt: new Date(), createdById: manager.id } })
   await db.residenceInfo.create({ data: { studentId: a.id, status: '留学', note: 'SECRET', expiresAt: new Date('2030-01-01') } })
   RULES.residenceEnabled = true
   const result = await view(token)
+  assert.equal(result.grades[0].date, '2026-10-01') // 东京业务日期，上海校区仍是前一天
   assert.equal(result.name, 'Alice'); assert.equal(result.grades[0].total, 77); assert.match(result.reports[0].summary, /日本語/)
   assert.equal(result.attendance.length, 3); assert.equal(result.expiresAt, '2030-01-01')
   assert.doesNotMatch(JSON.stringify(result), /SECRET|uploads|studentId|interviews|comment|note|tokenHash|cardLast4/)
@@ -109,9 +117,11 @@ try {
   assert.ok(!('expiresAt' in await view(token)))
   RULES.residenceEnabled = true
   const settings = { attendance: true, grades: false, reports: true, residence: false }
-  await request(portal, 'PUT', privacy, settings)
+  const priorPrivacy = await request(portal, 'GET', privacy)
+  const savedPrivacy = await request(portal, 'PUT', privacy, { ...settings, updatedAt: priorPrivacy.updatedAt })
+  await request(portal, 'PUT', privacy, { ...priorPrivacy.settings, attendance: false, updatedAt: priorPrivacy.updatedAt }, 409)
   assert.deepEqual(Object.keys(await view(token)).sort(), ['attendance', 'classes', 'language', 'name'])
-  await request(portal, 'PUT', privacy, { ...settings, grades: true, attendance: false })
+  await request(portal, 'PUT', privacy, { ...settings, grades: true, attendance: false, updatedAt: savedPrivacy.updatedAt })
   assert.deepEqual(Object.keys(await view(token)).sort(), ['classes', 'grades', 'language', 'name'])
   assert.equal(await deliver(id, 'low', new Date(), mail), false)
   assert.equal(await deliver(id, 'expiry', new Date(), mail), false)
@@ -127,6 +137,13 @@ try {
   await db.student.update({ where: { id: a.id }, data: { birthday: new Date('2019-01-01') } })
   await request(portal, 'PUT', privacy, settings, 403)
   assert.equal(canChoose(new Date('2008-12-01'), 'Asia/Shanghai', first), true)
+  const time = await import('../server/src/lib/time.ts')
+  const prior = time.DEFAULT_TZ
+  time.setBusinessTimezone('Asia/Tokyo')
+  const birthday = time.zonedDateTime('2009-01-02', '00:00')
+  assert.equal(canChoose(birthday, 'Asia/Shanghai', new Date('2027-01-01T15:59Z')), false)
+  assert.equal(canChoose(birthday, 'Asia/Shanghai', new Date('2027-01-01T16:00Z')), true)
+  time.setBusinessTimezone(prior)
   RULES.guardianMinorCanOptOut = true
   await request(portal, 'PUT', privacy, settings)
   const minor = await issue()
@@ -138,9 +155,28 @@ try {
   assert.equal((await request(portal, 'GET', privacy)).settings.residence, false)
   assert.ok(!('expiresAt' in await view(minor)))
   RULES.residenceEnabled = true
-  assert.equal(await deliver(id, 'expiry', new Date(), mail), true)
+  const originalExpiry = new Date('2030-01-01'), originalTick = new Date('2029-11-15T02:00Z')
+  assert.equal(await deliver(id, 'expiry', originalTick, mail, originalExpiry), true)
   RULES.guardianMinorCanOptOut = true
-  assert.equal(await deliver(id, 'expiry', new Date(), mail), false)
+  assert.equal(await deliver(id, 'expiry', originalTick, mail, originalExpiry), false)
+  RULES.guardianMinorCanOptOut = false
+  for (const kind of ['low', 'expiry'] as const) {
+    const attempts: string[] = []
+    const mock = async (to: string) => { attempts.push(to); return to !== contact.email || attempts.length > 3 }
+    const at = new Date('2030-11-15T02:00Z'), renewed = new Date('2031-01-01')
+    if (kind === 'expiry') {
+      await db.residenceInfo.update({ where: { studentId: a.id }, data: { expiresAt: renewed } })
+      await notifyGuardians(kind, originalTick, a.id, mock, originalExpiry)
+      await notifyGuardians(kind, originalTick, a.id, mock, renewed)
+      await notifyGuardians(kind, at, a.id, mock, new Date('2031-01-02'))
+      assert.equal(attempts.length, 0)
+      assert.equal(await db.guardianLink.count({ where: { month: 'expiry:2031-01-01' } }), 0)
+    }
+    assert.deepEqual(await notifyGuardians(kind, at, a.id, async to => { attempts.push(to); return to !== contact.email }, renewed), [id])
+    for (const minutes of [30, 60]) await notifyGuardians(kind, new Date(+at + minutes * 60000), a.id, mock, renewed)
+    assert.equal(attempts.length, 4)
+    assert.equal(attempts.filter(to => to === contact.email).length, 2)
+  }
   const expired = await issue()
   const invalid = await view('unknown', 404)
   await db.guardianLink.updateMany({ data: { expiresAt: new Date(0) } }); assert.deepEqual(await view(expired, 404), invalid)

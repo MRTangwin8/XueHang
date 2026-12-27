@@ -56,6 +56,14 @@ async function submit() {
     if (!confirmed || current !== revision) return
     const r = await surveys.submit(Number(props.id ?? 0), answers.value, props.token, f.challenge && { ...guest, challengeToken: f.challenge.token })
     if (current === revision) receipt.value = r.thanksText ?? ''
+  } catch (err: any) {
+    if (current !== revision || !props.token) return
+    if (err.response?.data?.code !== 'CHALLENGE_EXPIRED') return ElMessage.error(err.response?.data?.message || err.message)
+    const data = await surveys.form(0, props.token)
+    if (current !== revision) return
+    f.challenge = data.challenge
+    guest.challengeAnswer = ''
+    ElMessage.warning(t('survey.portal.renewed'))
   } finally { busy.value = false }
 }
 </script>

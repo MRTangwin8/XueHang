@@ -9,7 +9,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDict } from '@/stores/dict'
 import { useAuth } from '@/stores/auth'
-import { useDialogWidth } from '@/utils/format'
+import { clone, useDialogWidth } from '@/utils/format'
 import { CUSTOM_FIELD_TYPES, FIELD_LABEL_KEYS, NO_REQUIRED, PROFILE_FIELDS, localName, type CustomField, type EduConfig, type ExamTypeDef, type GradeTemplate, type ProfileField } from '@/utils/edu'
 import SubjectEditor from '../components/SubjectEditor.vue'
 import PresetRules from '../components/PresetRules.vue'
@@ -22,6 +22,7 @@ const route = useRoute()
 const tab = ref(String(route.query.tab || 'presets'))
 watch(() => route.query.tab, (v) => v && (tab.value = String(v)))
 const conf = ref<EduConfig | null>(null)
+let original: EduConfig, versions: Record<string, string>
 const defaults = ref<EduConfig | null>(null)
 const inUse = ref<string[]>([])
 const presets = ref<PresetSummary[]>([])
@@ -33,7 +34,9 @@ async function load() {
   loading.value = true
   try {
     const [c, p] = await Promise.all([gradesApi.config(), gradesApi.presets()])
-    conf.value = structuredClone(c.config)
+    original = c.config
+    versions = c.updatedAt
+    conf.value = clone(original)
     defaults.value = c.defaults
     inUse.value = c.inUse
     presets.value = p
@@ -55,7 +58,15 @@ async function save() {
   }
   saving.value = true
   try {
-    conf.value = structuredClone(await gradesApi.saveConfig(conf.value))
+    // 表格渲染会给未配置的档案字段补空对象，不把这些当作用户改动。
+    const profile = (c: EduConfig) => PROFILE_FIELDS.map(k => c.profileFields[k] ?? {})
+    const changes = Object.fromEntries(Object.entries(conf.value).filter(([key, value]) => key === 'profileFields'
+      ? JSON.stringify(profile(conf.value!)) !== JSON.stringify(profile(original))
+      : JSON.stringify(value) !== JSON.stringify(original[key as keyof EduConfig])))
+    const { updatedAt, ...saved } = await gradesApi.saveConfig({ ...changes, updatedAt: versions })
+    versions = updatedAt
+    original = saved
+    conf.value = clone(saved)
     ElMessage.success(t('common.saved'))
     dict.load(true)
   } finally {
@@ -147,8 +158,13 @@ async function removeCustom(i: number, f: CustomField) {
 async function resetDefaults() {
   await ElMessageBox.confirm(t('grades.settings.resetConfirm'), t('common.confirmTitle'), { type: 'warning' })
   if (defaults.value) {
-    const used = conf.value!.examTypes.filter((e) => inUse.value.includes(e.code) && !defaults.value!.examTypes.some((d) => d.code === e.code))
-    conf.value = { ...structuredClone(defaults.value), examTypes: [...structuredClone(defaults.value.examTypes), ...used.map((e) => ({ ...e, hidden: true }))] }
+    const next = clone(defaults.value)
+    for (const e of original.examTypes.filter(e => inUse.value.includes(e.code))) {
+      const i = next.examTypes.findIndex(d => d.code.toUpperCase() === e.code.toUpperCase())
+      if (i < 0) next.examTypes.push({ ...clone(e), hidden: true })
+      else next.examTypes[i] = clone(e)
+    }
+    conf.value = next
   }
 }
 </script>

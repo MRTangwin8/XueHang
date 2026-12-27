@@ -42,11 +42,11 @@ assert.ok(summary)
 const renderSummary = compile(summary)
 for (const loading of [true, false]) {
   const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages })
-  const app = createSSRApp({ render: renderSummary, setup: () => ({ loading, data: { todaySessions: [] }, todoTotal: 3, tr: i18n.global.t }) })
+  const app = createSSRApp({ render: renderSummary, setup: () => ({ loading, data: { todaySessions: [] }, todoKinds: 3, tr: i18n.global.t }) })
   app.use(i18n)
   const html = await renderToString(app)
   if (loading) assert.doesNotMatch(html, /待处理事项/)
-  else assert.match(html, /您有 3 项待处理事项/)
+  else assert.match(html, /您有 3 类待办/)
 }
 const layout = readFileSync(resolve(root, 'src/layouts/AdminLayout.vue'), 'utf8')
 assert.match(layout, /min-width: 768px\) and \(max-width: 1280px\)\s*\{\s*\.uname, .*\.lang-btn \.name\).*display: none/)

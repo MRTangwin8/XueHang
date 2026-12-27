@@ -3,7 +3,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import ExcelJS from 'exceljs'
-import { prisma } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { once, zRequestId } from '../../lib/once'
+import { claimVersion, digest, stale, zVersion } from '../../lib/version-guard'
+import { prisma, type Tx } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zId, zOptStr } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -13,10 +16,31 @@ import { perm, staff } from '../../plugins/auth'
 import { canReviewOwn, reviewableUsers } from './wage-scope'
 import { DICTS } from '../../dict'
 import { currentMonth, monthRange } from './util'
-import { backfillMonth, getWageConfig, previewSession, saveWageConfig, wageConfigSchema } from './wage-rules'
+import { pickLang, translate, type Lang } from '../../i18n'
+import { backfillMonth, getWageConfig, previewSession, saveWageConfig, scheduledHours, wageAmount, wageConfigSchema } from './wage-rules'
 
 const statusLabel = (v: string) => DICTS.wageStatuses.find((o) => o.value === v)?.label ?? v
 const zMonth = z.string().regex(/^\d{4}-\d{2}$/, '月份格式应为 YYYY-MM')
+
+function displayNote(note: string, lang: Lang) {
+  return note.replace(/计薪 \d+ 分钟|实际出勤 \d+ 人（出勤、迟到、早退）|未点名，按名单 \d+ 人|\(\d+ 分钟 ÷ 60\)/g, text => translate(text, lang))
+}
+
+// 从保存的说明读取当时的计薪分钟，不能用后来修改的签到时间反推。
+function wageDetails(lang: Lang) {
+  return <T extends { source: string; calcNote: string | null }>(row: T) => {
+    const note = row.calcNote
+    if (!note || row.source === 'MANUAL') return row
+    const minutes = row.source === 'AUTO' && note.match(/^(?:[^；]+；)?计薪 (\d+) 分钟；/)
+    return { ...row, calcNote: displayNote(note, lang), paidMinutes: minutes ? Number(minutes[1]) : undefined }
+  }
+}
+
+/** 工时栏只有两位小数：起止时间与工时对得上时按分钟算金额（50 分钟不按 0.83 小时算） */
+function claimAmount(hours: number, rate: number, startAt?: Date | null, endAt?: Date | null) {
+  const minutes = startAt && endAt ? Math.round((+endAt - +startAt) / 60_000) : 0
+  return minutes > 0 && Math.round((minutes / 60) * 100) === Math.round(hours * 100) ? wageAmount([rate, minutes], 60) : wageAmount([rate, hours])
+}
 
 const wageBody = z.object({
   workDate: z.coerce.date(),
@@ -30,7 +54,7 @@ const wageBody = z.object({
   toStation: zOptStr,
   content: z.string().trim().min(1, '请填写工作内容').max(1000),
   sessionId: zId.optional().nullable(),
-})
+}).refine(b => !b.startAt || !b.endAt || b.endAt > b.startAt, '结束时间必须晚于开始时间')
 
 const wageInclude = {
   user: { select: { id: true, name: true, staffNo: true, campusId: true } },
@@ -39,7 +63,7 @@ const wageInclude = {
 } satisfies Prisma.WageClaimInclude
 
 /** 已被申报的课次（未删除、未被驳回） */
-const activeClaimWhere: Prisma.WageClaimWhereInput = { deletedAt: null, status: { not: 'REJECTED' } }
+const activeClaimWhere: Prisma.WageClaimWhereInput = { deletedAt: null, status: { not: 'REJECTED' }, source: { not: 'ADJUST' } }
 
 function totals(rows: { hours: number; amount: number; transportFee: number }[]) {
   const hours = Math.round(rows.reduce((s, r) => s + r.hours, 0) * 100) / 100
@@ -48,12 +72,54 @@ function totals(rows: { hours: number; amount: number; transportFee: number }[])
   return { count: rows.length, hours, amount, transport, total: amount + transport }
 }
 
-async function assertSessionClaimable(userId: number, sessionId: number, exceptClaimId?: number) {
-  const s = await prisma.session.findFirst({ where: { id: sessionId, teacherId: userId, status: { not: 'CANCELLED' } } })
+async function assertSessionClaimable(tx: Tx, userId: number, sessionId: number, exceptClaimId?: number) {
+  const s = await tx.session.findFirst({ where: { id: sessionId, teacherId: userId, status: { not: 'CANCELLED' } } })
   if (!s) throw badRequest('关联课次不存在、已取消或不是本人的课次')
-  const dup = await prisma.wageClaim.findFirst({ where: { ...activeClaimWhere, sessionId, ...(exceptClaimId ? { id: { not: exceptClaimId } } : {}) } })
+  const dup = await tx.wageClaim.findFirst({ where: { ...activeClaimWhere, userId, sessionId, ...(exceptClaimId ? { id: { not: exceptClaimId } } : {}) } })
   if (dup) throw badRequest('该课次已申报过')
   return s
+}
+
+/** 这段时间里已经计过交通费的日期 */
+async function transportDays(tx: Tx, userId: number, from: Date, to: Date) {
+  const paid = await tx.wageClaim.findMany({
+    where: { deletedAt: null, status: { not: 'REJECTED' }, userId, transportFee: { not: 0 }, workDate: { gte: new Date(+from - 2 * 86400000), lt: new Date(+to + 2 * 86400000) } },
+    select: { id: true, workDate: true, autoKey: true, source: true, calcNote: true, transportFee: true, session: { select: { campus: { select: { timezone: true } } } } },
+  })
+  const deltas = new Map<number, number>()
+  for (const r of paid) if (r.source === 'ADJUST') {
+    const id = adjustmentBase(r.calcNote)
+    if (id) deltas.set(id, (deltas.get(id) ?? 0) + r.transportFee)
+  }
+  return new Set(paid.filter(r => r.source !== 'ADJUST' && r.transportFee + (deltas.get(r.id) ?? 0) > 0).map((r) => r.autoKey?.startsWith('transport:')
+    ? r.autoKey.slice(-10) : fmtZoned(r.workDate, 'YYYY-MM-DD', r.session?.campus.timezone)))
+}
+const hasTransport = async (tx: Tx, userId: number, day: Date) => (await transportDays(tx, userId, day, day)).has(fmtZoned(day, 'YYYY-MM-DD'))
+const adjustmentBase = (note: string | null) => Number(note?.match(/^针对已通过的记录 #(\d+)：/)?.[1])
+
+const reviewQuery = z.object({
+  status: z.string().optional(),
+  userId: z.coerce.number().int().optional(),
+  month: zMonth.optional(),
+  campusId: z.coerce.number().int().optional(),
+  category: z.string().optional(),
+  /** MANUAL 本人申报 | AUTO 上课自动生成 | ADJUST 差额调整 */
+  source: z.enum(['MANUAL', 'AUTO', 'ADJUST']).optional(),
+})
+export async function reviewWhere(req: Parameters<typeof staff>[0], q: z.infer<typeof reviewQuery>, tx: Tx = prisma): Promise<Prisma.WageClaimWhereInput> {
+  const me = staff(req)
+  // 审核范围（按人配置，见 wage-scope.ts）放在 AND 里，筛选参数无法越出范围
+  const where: Prisma.WageClaimWhereInput = { deletedAt: null, AND: [{ user: await reviewableUsers(me, tx) }] }
+  if (q.campusId) where.user = { campusId: q.campusId }
+  if (q.status) where.status = { in: q.status.split(',') }
+  if (q.userId) where.userId = q.userId
+  if (q.category) where.category = q.category
+  if (q.source) where.source = q.source
+  if (q.month) {
+    const { start, end } = monthRange(q.month)
+    where.workDate = { gte: start, lt: end }
+  }
+  return where
 }
 
 export default async function (app: FastifyInstance) {
@@ -71,12 +137,20 @@ export default async function (app: FastifyInstance) {
     const user = await prisma.user.findUnique({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
     return {
       month,
-      items,
+      items: items.map(wageDetails(pickLang(req.headers['accept-language']))),
       summary: totals(items),
       approved: totals(items.filter((i) => i.status === 'APPROVED')),
       pending: totals(items.filter((i) => i.status === 'PENDING')),
       defaults: { hourlyRate: user?.hourlyWage ?? null, transportFee: user?.transportFee ?? null },
     }
+  })
+
+  // 原提交可能不在当前筛选月份内。
+  app.get('/wage/mine/:id', { preHandler: perm('wage.claim') }, async (req) => {
+    const { id } = parse(zIdParam, req.params)
+    const row = await prisma.wageClaim.findFirst({ where: { id, userId: staff(req).id, deletedAt: null, source: 'MANUAL' }, include: wageInclude })
+    if (!row) throw notFound()
+    return wageDetails(pickLang(req.headers['accept-language']))(row)
   })
 
   /** 本人当月已上的课次（未取消、未申报过） */
@@ -90,7 +164,7 @@ export default async function (app: FastifyInstance) {
         status: { not: 'CANCELLED' },
         startAt: { gte: start, lt: end },
         endAt: { lte: new Date() },
-        wageClaims: { none: activeClaimWhere },
+        wageClaims: { none: { ...activeClaimWhere, userId: me.id } },
       },
       orderBy: { startAt: 'asc' },
       select: { id: true, kind: true, title: true, startAt: true, endAt: true, hours: true, room: { select: { name: true } } },
@@ -98,105 +172,132 @@ export default async function (app: FastifyInstance) {
     return sessions.map((s) => ({ ...s, duration: Math.round(((+s.endAt - +s.startAt) / 3_600_000) * 100) / 100 }))
   })
 
+  app.get('/wage/transport', { preHandler: perm('wage.claim') }, async (req) => {
+    const { workDate } = parse(z.object({ workDate: z.coerce.date() }), req.query)
+    const id = staff(req).id
+    const user = await prisma.user.findUniqueOrThrow({ where: { id }, select: { transportFee: true } })
+    const transportFee = await hasTransport(prisma, id, workDate) ? 0 : user.transportFee ?? 0
+    return { transportFee }
+  })
+
   app.post('/wage', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
-    const b = parse(wageBody, req.body)
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
-    const hourlyRate = b.hourlyRate ?? user.hourlyWage
-    if (hourlyRate == null) throw badRequest('未设置默认时薪，请填写时薪')
-    if (b.sessionId) await assertSessionClaimable(me.id, b.sessionId)
-    if (b.startAt && b.endAt && b.endAt <= b.startAt) throw badRequest('结束时间必须晚于开始时间')
-    const w = await prisma.wageClaim.create({
-      data: {
-        userId: me.id,
-        workDate: b.workDate,
-        startAt: b.startAt ?? null,
-        endAt: b.endAt ?? null,
-        category: b.category,
-        hours: b.hours,
-        hourlyRate,
-        amount: Math.round(b.hours * hourlyRate),
-        transportFee: b.transportFee ?? user.transportFee ?? 0,
-        fromStation: b.fromStation ?? null,
-        toStation: b.toStation ?? null,
-        content: b.content,
-        sessionId: b.sessionId ?? null,
-      },
-    })
-    await audit(req, 'create', 'WageClaim', w.id)
-    return w
+    const b = parse(wageBody.safeExtend({ requestId: zRequestId, suggestedFee: z.number().optional() }), req.body)
+    const result = await withLock('wage', tx => once(tx, `wage.${me.id}`, b.requestId, { ...b, suggestedFee: undefined }, async () => {
+      const user = await tx.user.findUniqueOrThrow({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
+      const hourlyRate = b.hourlyRate ?? user.hourlyWage
+      if (hourlyRate == null) throw badRequest('未设置默认时薪，请填写时薪')
+      if (b.sessionId) await assertSessionClaimable(tx, me.id, b.sessionId)
+      const suggested = await hasTransport(tx, me.id, b.workDate) ? 0 : user.transportFee ?? 0
+      if (b.suggestedFee !== undefined && suggested !== b.suggestedFee) throw stale()
+      const row = await tx.wageClaim.create({
+        data: {
+          userId: me.id,
+          workDate: b.workDate,
+          startAt: b.startAt ?? null,
+          endAt: b.endAt ?? null,
+          category: b.category,
+          hours: b.hours,
+          hourlyRate,
+          amount: claimAmount(b.hours, hourlyRate, b.startAt, b.endAt),
+          transportFee: b.transportFee ?? suggested,
+          fromStation: b.fromStation ?? null,
+          toStation: b.toStation ?? null,
+          content: b.content,
+          sessionId: b.sessionId ?? null,
+        },
+      })
+      return row.id
+    }))
+    if (!result.repeated) await audit(req, 'create', 'WageClaim', result.id)
+    return prisma.wageClaim.findUniqueOrThrow({ where: { id: result.id, userId: me.id } })
   })
 
   /** 一键申报：按课次批量生成（同一天只计一次交通费） */
   app.post('/wage/from-sessions', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
-    const b = parse(z.object({ sessionIds: z.array(zId).min(1, '请选择课次'), fromStation: zOptStr, toStation: zOptStr, transportFee: z.coerce.number().int().min(0).optional().nullable() }), req.body)
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
-    if (user.hourlyWage == null) throw badRequest('未设置默认时薪，请逐条申报并填写时薪')
-    const sessions = await prisma.session.findMany({
-      where: { id: { in: b.sessionIds }, teacherId: me.id, status: { not: 'CANCELLED' }, wageClaims: { none: activeClaimWhere } },
-      orderBy: { startAt: 'asc' },
+    const b = parse(z.object({ month: zMonth.optional(), sessionIds: z.array(zId).min(1, '请选择课次'), fromStation: zOptStr, toStation: zOptStr, transportFee: z.coerce.number().int().min(0).optional().nullable() }), req.body)
+    const created = await withLock('wage', async (tx) => {
+      const user = await tx.user.findUniqueOrThrow({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
+      if (user.hourlyWage == null) throw badRequest('未设置默认时薪，请逐条申报并填写时薪')
+      const range = b.month && monthRange(b.month)
+      const sessions = await tx.session.findMany({
+        where: { id: { in: b.sessionIds }, teacherId: me.id, status: { not: 'CANCELLED' }, endAt: { lte: new Date() },
+          startAt: range ? { gte: range.start, lt: range.end } : undefined, wageClaims: { none: { ...activeClaimWhere, userId: me.id } } },
+        orderBy: { startAt: 'asc' },
+        include: { campus: { select: { timezone: true } } },
+      })
+      if (!sessions.length) throw badRequest('所选课次均已申报或不可申报')
+      const fee = b.transportFee ?? user.transportFee ?? 0
+      const days = await transportDays(tx, me.id, sessions[0].startAt, sessions[sessions.length - 1].startAt)
+      const data = sessions.map((s) => {
+        const day = fmtZoned(s.startAt, 'YYYY-MM-DD', s.campus.timezone)
+        const first = !days.has(day)
+        days.add(day)
+        const hours = scheduledHours(s)
+        return {
+          userId: me.id,
+          workDate: s.startAt,
+          startAt: s.startAt,
+          endAt: s.endAt,
+          category: '授课',
+          hours,
+          hourlyRate: user.hourlyWage!,
+          amount: claimAmount(hours, user.hourlyWage!, s.startAt, s.endAt),
+          transportFee: first ? fee : 0,
+          fromStation: first ? (b.fromStation ?? null) : null,
+          toStation: first ? (b.toStation ?? null) : null,
+          content: `${s.title}（${fmtZoned(s.startAt, 'HH:mm', s.campus.timezone)}-${fmtZoned(s.endAt, 'HH:mm', s.campus.timezone)}）`,
+          sessionId: s.id,
+        }
+      })
+      await tx.wageClaim.createMany({ data })
+      return sessions.map((s) => s.id)
     })
-    if (!sessions.length) throw badRequest('所选课次均已申报或不可申报')
-    const fee = b.transportFee ?? user.transportFee ?? 0
-    const days = new Set<string>()
-    const data = sessions.map((s) => {
-      const day = fmtZoned(s.startAt, 'YYYY-MM-DD')
-      const first = !days.has(day)
-      days.add(day)
-      const hours = Math.round(((+s.endAt - +s.startAt) / 3_600_000) * 100) / 100
-      return {
-        userId: me.id,
-        workDate: s.startAt,
-        startAt: s.startAt,
-        endAt: s.endAt,
-        category: '授课',
-        hours,
-        hourlyRate: user.hourlyWage!,
-        amount: Math.round(hours * user.hourlyWage!),
-        transportFee: first ? fee : 0,
-        fromStation: first ? (b.fromStation ?? null) : null,
-        toStation: first ? (b.toStation ?? null) : null,
-        content: `${s.title}（${fmtZoned(s.startAt, 'HH:mm')}-${fmtZoned(s.endAt, 'HH:mm')}）`,
-        sessionId: s.id,
-      }
-    })
-    await prisma.wageClaim.createMany({ data })
-    await audit(req, 'create', 'WageClaim', null, { fromSessions: sessions.map((s) => s.id) })
-    return { created: data.length }
+    await audit(req, 'create', 'WageClaim', null, { fromSessions: created })
+    return { created: created.length }
   })
 
   app.put('/wage/:id', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(wageBody, req.body)
-    const old = await prisma.wageClaim.findFirst({ where: { id, deletedAt: null } })
-    if (!old) throw notFound('申报记录不存在')
-    if (old.userId !== me.id) throw forbidden('只能修改本人的申报')
-    if (old.source !== 'MANUAL') throw forbidden('自动生成的工资记录不能修改，如有问题请联系审核人')
-    if (old.status === 'APPROVED') throw badRequest('已通过的申报不能修改')
-    if (b.sessionId && b.sessionId !== old.sessionId) await assertSessionClaimable(me.id, b.sessionId, id)
-    const hourlyRate = b.hourlyRate ?? old.hourlyRate
-    const w = await prisma.wageClaim.update({
-      where: { id },
-      data: {
-        workDate: b.workDate,
-        startAt: b.startAt ?? null,
-        endAt: b.endAt ?? null,
-        category: b.category,
-        hours: b.hours,
-        hourlyRate,
-        amount: Math.round(b.hours * hourlyRate),
-        transportFee: b.transportFee ?? old.transportFee,
-        fromStation: b.fromStation ?? null,
-        toStation: b.toStation ?? null,
-        content: b.content,
-        sessionId: b.sessionId ?? null,
-        // 未通过的申报修改后重新进入待审核
-        status: 'PENDING',
-        reviewerId: null,
-        reviewedAt: null,
-      },
+    const b = parse(wageBody.safeExtend({ updatedAt: zVersion }), req.body)
+    const w = await withLock('wage', async (tx) => {
+      await claimVersion(b.updatedAt, updatedAt => tx.wageClaim.updateMany({
+        where: { id, userId: me.id, deletedAt: null, updatedAt }, data: { updatedAt: new Date(Math.max(Date.now(), +updatedAt + 1)) },
+      }))
+      const old = await tx.wageClaim.findFirst({ where: { id, deletedAt: null } })
+      if (!old) throw notFound('申报记录不存在')
+      if (old.userId !== me.id) throw forbidden('只能修改本人的申报')
+      if (old.source !== 'MANUAL') throw forbidden('自动生成的工资记录不能修改，如有问题请联系审核人')
+      if (old.status === 'APPROVED') throw badRequest('已通过的申报不能修改')
+      if (old.sessionId && b.sessionId === null) throw badRequest('不能解除已关联的课次')
+      const sessionId = b.sessionId ?? old.sessionId
+      if (sessionId) await assertSessionClaimable(tx, me.id, sessionId, id)
+      const hourlyRate = b.hourlyRate ?? old.hourlyRate
+      return tx.wageClaim.update({
+        where: { id, userId: me.id, deletedAt: null, status: { not: 'APPROVED' }, updatedAt: old.updatedAt },
+        data: {
+          workDate: b.workDate,
+          startAt: b.startAt ?? null,
+          endAt: b.endAt ?? null,
+          category: b.category,
+          hours: b.hours,
+          hourlyRate,
+          amount: claimAmount(b.hours, hourlyRate, b.startAt, b.endAt),
+          transportFee: b.transportFee ?? old.transportFee,
+          fromStation: b.fromStation ?? null,
+          toStation: b.toStation ?? null,
+          content: b.content,
+          sessionId,
+          updatedAt: new Date(Math.max(Date.now(), +old.updatedAt + 1)),
+          // 未通过的申报修改后重新进入待审核
+          status: 'PENDING',
+          reviewerId: null,
+          reviewedAt: null,
+          reviewNote: null,
+        },
+      })
     })
     await audit(req, 'update', 'WageClaim', id)
     return w
@@ -205,12 +306,19 @@ export default async function (app: FastifyInstance) {
   app.delete('/wage/:id', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const old = await prisma.wageClaim.findFirst({ where: { id, deletedAt: null } })
-    if (!old) throw notFound('申报记录不存在')
-    if (old.userId !== me.id) throw forbidden('只能删除本人的申报')
-    if (old.source !== 'MANUAL') throw forbidden('自动生成的工资记录不能删除，如有问题请联系审核人')
-    if (old.status === 'APPROVED') throw badRequest('已通过的申报不能删除')
-    await prisma.wageClaim.update({ where: { id }, data: { deletedAt: new Date() } })
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.query)
+    await withLock('wage', async (tx) => {
+      const old = await tx.wageClaim.findFirst({ where: { id, deletedAt: null } })
+      if (!old) throw notFound('申报记录不存在')
+      if (old.userId !== me.id) throw forbidden('只能删除本人的申报')
+      if (updatedAt && +old.updatedAt !== Date.parse(updatedAt)) throw stale()
+      if (old.source !== 'MANUAL') throw forbidden('自动生成的工资记录不能删除，如有问题请联系审核人')
+      if (old.status === 'APPROVED') throw badRequest('已通过的申报不能删除')
+      await tx.wageClaim.update({
+        where: { id, userId: me.id, deletedAt: null, status: { not: 'APPROVED' }, updatedAt: old.updatedAt },
+        data: { deletedAt: new Date() },
+      })
+    })
     await audit(req, 'delete', 'WageClaim', id)
     return { ok: true }
   })
@@ -219,9 +327,7 @@ export default async function (app: FastifyInstance) {
   const rulesGuard = { preHandler: perm('wage.rules') }
   app.get('/wage/rules', rulesGuard, async () => getWageConfig())
   app.put('/wage/rules', rulesGuard, async (req) => {
-    const c = parse(wageConfigSchema, req.body)
-    if (new Set(c.rules.map((r) => r.id)).size !== c.rules.length) throw badRequest('规则编号重复')
-    await saveWageConfig(c)
+    const c = await saveWageConfig(req.body)
     await audit(req, 'update', 'WageRules', 'wage', { autoEnabled: c.autoEnabled, rules: c.rules.length })
     return c
   })
@@ -230,7 +336,7 @@ export default async function (app: FastifyInstance) {
     const b = parse(z.object({ sessionId: zId, config: wageConfigSchema.optional() }), req.body)
     const r = await previewSession(b.sessionId, b.config)
     if (!r) throw notFound('课次不存在')
-    return r
+    return { ...r, note: displayNote(r.note, pickLang(req.headers['accept-language'])) }
   })
   /** 试算用：最近 31 天已确认的课次 */
   app.get('/wage/rules/sessions', rulesGuard, async (req) => {
@@ -254,77 +360,100 @@ export default async function (app: FastifyInstance) {
   })
 
   // ---------------- 审核 ----------------
-  const reviewQuery = z.object({
-    status: z.string().optional(),
-    userId: z.coerce.number().int().optional(),
-    month: zMonth.optional(),
-    campusId: z.coerce.number().int().optional(),
-    category: z.string().optional(),
-    /** MANUAL 本人申报 | AUTO 上课自动生成 | ADJUST 差额调整 */
-    source: z.enum(['MANUAL', 'AUTO', 'ADJUST']).optional(),
-  })
-  async function reviewWhere(req: Parameters<typeof staff>[0], q: z.infer<typeof reviewQuery>): Promise<Prisma.WageClaimWhereInput> {
-    const me = staff(req)
-    // 审核范围（按人配置，见 wage-scope.ts）放在 AND 里，筛选参数无法越出范围
-    const where: Prisma.WageClaimWhereInput = { deletedAt: null, AND: [{ user: await reviewableUsers(me) }] }
-    if (q.campusId) where.user = { campusId: q.campusId }
-    if (q.status) where.status = { in: q.status.split(',') }
-    if (q.userId) where.userId = q.userId
-    if (q.category) where.category = q.category
-    if (q.source) where.source = q.source
-    if (q.month) {
-      const { start, end } = monthRange(q.month)
-      where.workDate = { gte: start, lt: end }
-    }
-    return where
-  }
-
+  const snapshot = (rows: { id: number; updatedAt: Date }[]) => digest(rows.map(r => [r.id, +r.updatedAt]).sort((a, b) => a[0] - b[0]))
   app.get('/wage', { preHandler: perm('wage.review') }, async (req) => {
     const q = parse(pageQuery.extend(reviewQuery.shape), req.query)
     const where = await reviewWhere(req, q)
-    const [items, total, all, counts] = await Promise.all([
+    const asOf = new Date()
+    // 明细和批量审核摘要必须来自同一快照，否则可能通过页面没显示的新金额。
+    const [items, total, all, counts] = await prisma.$transaction([
       prisma.wageClaim.findMany({ where, ...pageArgs(q), orderBy: [{ workDate: 'desc' }, { id: 'desc' }], include: wageInclude }),
       prisma.wageClaim.count({ where }),
-      prisma.wageClaim.findMany({ where, select: { hours: true, amount: true, transportFee: true } }),
-      prisma.wageClaim.groupBy({ by: ['status'], where: { ...where, status: undefined }, _count: true }),
-    ])
-    return { ...paged(items, total, q), summary: totals(all), counts: Object.fromEntries(counts.map((c) => [c.status, c._count])) }
+      prisma.wageClaim.findMany({ where, select: { id: true, updatedAt: true, status: true, hours: true, amount: true, transportFee: true } }),
+      prisma.wageClaim.groupBy({ by: ['status'], where: { ...where, status: undefined }, orderBy: { status: 'asc' }, _count: true }),
+    ], { isolationLevel: 'Serializable' })
+    const pending = all.filter(r => r.status === 'PENDING')
+    const details = items.map(wageDetails(pickLang(req.headers['accept-language'])))
+    return { asOf, snapshot: snapshot(pending), pendingCount: pending.length, ...paged(details, total, q), summary: totals(all), counts: Object.fromEntries(counts.map((c) => [c.status, c._count])) }
   })
 
   /** 批量通过 / 不通过 */
   app.post('/wage/review', { preHandler: perm('wage.review') }, async (req) => {
     const me = staff(req)
-    const b = parse(z.object({
-      ids: z.array(zId).max(5000).optional(),
-      /** 按筛选条件批量处理（只处理其中待审核的），用于一次处理大量自动生成 / 差额记录 */
-      filter: reviewQuery.optional(),
+    const decision = z.object({
       status: z.enum(['APPROVED', 'REJECTED']),
       reviewNote: zOptStr,
-    }), req.body)
+    })
+    const timestamp = z.iso.datetime().transform((value) => new Date(value))
+    const b = parse(z.union([
+      decision.extend({ items: z.array(z.object({ id: zId, updatedAt: timestamp })).min(1).max(5000) }).strict(),
+      decision.extend({ filter: reviewQuery, asOf: timestamp, snapshot: z.string() }).strict(),
+    ]), req.body)
     if (b.status === 'REJECTED' && !b.reviewNote) throw badRequest('不通过时请填写原因')
-    const ids = b.filter
-      ? (await prisma.wageClaim.findMany({ where: { ...(await reviewWhere(req, b.filter)), status: 'PENDING' }, select: { id: true }, take: 5000 })).map((r) => r.id)
-      : b.ids ?? []
-    if (!ids.length) throw badRequest(b.filter ? '筛选结果里没有待审核的记录' : '请选择申报记录')
-    const scope: Prisma.WageClaimWhereInput = { deletedAt: null, id: { in: ids }, user: await reviewableUsers(me) }
-    const inScope = await prisma.wageClaim.findMany({ where: scope, select: { id: true, userId: true } })
-    // 除超级管理员外不能审核自己的申报
-    const targets = canReviewOwn(me) ? inScope : inScope.filter((t) => t.userId !== me.id)
-    if (!targets.length) throw badRequest(inScope.length ? '不能审核自己的工资申报' : '没有可审核的记录（不在您的审核范围内）')
-    await prisma.wageClaim.updateMany({
-      where: { id: { in: targets.map((t) => t.id) } },
-      data: { status: b.status, reviewerId: me.id, reviewedAt: new Date(), reviewNote: b.reviewNote ?? null },
+    const versions = 'items' in b ? new Map(b.items.map((r) => [r.id, +r.updatedAt])) : null
+    const { targets, skipped } = await withLock('wage', async (tx) => {
+      const scope = await reviewWhere(req, 'filter' in b ? b.filter : {}, tx)
+      const rows = await tx.wageClaim.findMany({
+        // 逐条勾选时允许改判已审核的记录（版本一致说明审核人看到的就是当前状态）；按筛选批量处理只动待审核的
+        where: { AND: [scope, versions ? { id: { in: [...versions.keys()] } } : { status: 'PENDING' }] },
+        select: { id: true, userId: true, updatedAt: true, sessionId: true, source: true, status: true, calcNote: true,
+          session: { select: { status: true, teacherId: true } } },
+      })
+      if ('filter' in b && snapshot(rows) !== b.snapshot) throw stale()
+      const eligible = rows.filter((r) => canReviewOwn(me) || r.userId !== me.id)
+      if (rows.length && !eligible.length) throw badRequest('不能审核自己的工资申报')
+      const invalidLesson = (r: typeof rows[number]) => r.sessionId && r.source !== 'ADJUST' &&
+        (r.session?.status === 'CANCELLED' || r.session?.teacherId !== r.userId)
+      const targets = eligible.filter((r) => 'filter' in b
+        ? r.updatedAt <= b.asOf && !(b.status === 'APPROVED' && invalidLesson(r))
+        : versions!.get(r.id) === +r.updatedAt)
+      // 后续差额已按当时的通过净额计算，不能再单独改判它所依赖的记录。
+      for (const r of targets) {
+        if (r.source === 'MANUAL' || r.status === 'PENDING' || r.status === b.status) continue
+        const base = r.source === 'AUTO' ? r.id : adjustmentBase(r.calcNote)
+        if (base && await tx.wageClaim.findFirst({ where: { deletedAt: null, source: 'ADJUST', status: r.source === 'AUTO' ? { not: 'REJECTED' } : undefined, id: { gt: r.id }, calcNote: { startsWith: `针对已通过的记录 #${base}：` } } }))
+          throw badRequest('已有后续差额，不能改判这条记录')
+      }
+      if (b.status === 'APPROVED') {
+        for (const r of targets) {
+          if (r.source !== 'ADJUST' || r.status === 'APPROVED') continue
+          const base = adjustmentBase(r.calcNote)
+          if (base && !await tx.wageClaim.findFirst({ where: { id: base, deletedAt: null, status: 'APPROVED' } })) throw stale()
+        }
+        const restoring = targets.filter(r => r.sessionId && r.source !== 'ADJUST' && r.status !== 'APPROVED')
+        const seen = new Set<string>()
+        for (let i = 0; i < restoring.length; i += 500) {
+          const batch = restoring.slice(i, i + 500)
+          const active = await tx.wageClaim.findMany({
+            where: { ...activeClaimWhere, sessionId: { in: batch.map(r => r.sessionId!) } }, select: { id: true, userId: true, sessionId: true },
+          })
+          for (const r of batch) {
+            if (invalidLesson(r)) throw badRequest('关联课次不存在、已取消或不是本人的课次')
+            const key = `${r.userId}:${r.sessionId}`
+            if (seen.has(key) || active.some(a => a.id !== r.id && a.userId === r.userId && a.sessionId === r.sessionId)) throw badRequest('该课次已申报过')
+            seen.add(key)
+          }
+        }
+      }
+      const reviewedAt = new Date()
+      for (let i = 0; i < targets.length; i += 500) {
+        await tx.wageClaim.updateMany({
+          where: { id: { in: targets.slice(i, i + 500).map((t) => t.id) }, deletedAt: null },
+          data: { status: b.status, reviewerId: me.id, reviewedAt, reviewNote: b.reviewNote ?? null },
+        })
+      }
+      return { targets, skipped: (versions?.size ?? eligible.length) - targets.length }
     })
     const byUser = new Map<number, number>()
     for (const t of targets) byUser.set(t.userId, (byUser.get(t.userId) ?? 0) + 1)
     for (const [userId, n] of byUser)
       await notifyUser(userId, `您有 ${n} 条工资申报${b.status === 'APPROVED' ? '已通过' : '未通过'}`, { content: b.reviewNote ?? undefined, link: '/teacher/wage' })
     await audit(req, 'review', 'WageClaim', null, { ids: targets.map((t) => t.id), status: b.status })
-    return { updated: targets.length }
+    return { updated: targets.length, skipped }
   })
 
-  async function summaryRows(req: Parameters<typeof staff>[0], q: z.infer<typeof reviewQuery>) {
-    const rows = await prisma.wageClaim.findMany({ where: await reviewWhere(req, q), include: { user: { select: { id: true, name: true, staffNo: true, bankName: true, bankBranch: true, bankAccount: true, bankHolder: true } } } })
+  const summaryInclude = { user: { select: { id: true, name: true, staffNo: true, bankName: true, bankBranch: true, bankAccount: true, bankHolder: true } } } as const
+  function summaryRows(rows: Prisma.WageClaimGetPayload<{ include: typeof summaryInclude }>[]) {
     const map = new Map<number, { userId: number; name: string; staffNo: string; bank: string; rows: typeof rows }>()
     for (const r of rows) {
       let m = map.get(r.userId)
@@ -351,19 +480,19 @@ export default async function (app: FastifyInstance) {
 
   /** 按人汇总 */
   app.get('/wage/summary', { preHandler: perm('wage.review') }, async (req) => {
-    const q = parse(reviewQuery, req.query)
-    const month = q.month ?? currentMonth()
-    const items = await summaryRows(req, { ...q, month })
-    return { month, items }
+    const q = parse(reviewQuery.extend({ month: z.union([zMonth, z.literal('all')]).optional() }), req.query)
+    const month = q.month === 'all' ? undefined : q.month ?? currentMonth()
+    const items = summaryRows(await prisma.wageClaim.findMany({ where: await reviewWhere(req, { ...q, month }), include: summaryInclude }))
+    return { month: month ?? 'all', items }
   })
 
   app.get('/wage/export', { preHandler: perm('wage.review') }, async (req, reply: FastifyReply) => {
     const q = parse(reviewQuery, req.query)
-    const month = q.month ?? currentMonth()
-    const where = await reviewWhere(req, { ...q, month })
-    const rows = await prisma.wageClaim.findMany({ where, orderBy: [{ userId: 'asc' }, { workDate: 'asc' }], include: wageInclude })
+    const where = await reviewWhere(req, q)
+    const rows = await prisma.wageClaim.findMany({ where, orderBy: [{ userId: 'asc' }, { workDate: 'asc' }], include: summaryInclude })
     const wb = new ExcelJS.Workbook()
     const ws = wb.addWorksheet('申报明细')
+    const lang = pickLang(req.headers['accept-language'])
     ws.columns = [
       { header: '工号', key: 'staffNo', width: 10 },
       { header: '姓名', key: 'name', width: 12 },
@@ -378,9 +507,14 @@ export default async function (app: FastifyInstance) {
       { header: '工作内容', key: 'content', width: 36 },
       { header: '状态', key: 'status', width: 8 },
       { header: '审核备注', key: 'reviewNote', width: 20 },
+      { header: translate('计算说明', lang), key: 'calcNote', width: 60 },
+      { header: translate('申报编号', lang), key: 'id', width: 12 },
+      { header: translate('课次编号', lang), key: 'sessionId', width: 12 },
     ]
     for (const r of rows)
       ws.addRow({
+        id: r.id,
+        sessionId: r.sessionId,
         staffNo: r.user.staffNo,
         name: r.user.name,
         date: fmtZoned(r.workDate, 'YYYY-MM-DD'),
@@ -394,6 +528,7 @@ export default async function (app: FastifyInstance) {
         content: r.content,
         status: statusLabel(r.status),
         reviewNote: r.reviewNote ?? '',
+        calcNote: displayNote(r.calcNote ?? '', lang),
       })
     const ws2 = wb.addWorksheet('按人汇总')
     ws2.columns = [
@@ -408,9 +543,9 @@ export default async function (app: FastifyInstance) {
       { header: '待审核', key: 'pendingTotal', width: 12 },
       { header: '银行信息', key: 'bank', width: 36 },
     ]
-    for (const s of await summaryRows(req, { ...q, month })) ws2.addRow({ ...s, approvedTotal: s.approved.total, pendingTotal: s.pending.total })
+    for (const s of summaryRows(rows)) ws2.addRow({ ...s, approvedTotal: s.approved.total, pendingTotal: s.pending.total })
     for (const w of [ws, ws2]) w.getRow(1).font = { bold: true }
-    const name = `工资申报_${month}.xlsx`
+    const name = `工资申报_${q.month ?? '全部'}.xlsx`
     reply
       .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`)

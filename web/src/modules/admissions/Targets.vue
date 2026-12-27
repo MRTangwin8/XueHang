@@ -14,24 +14,38 @@ const { t } = useI18n(), auth = useAuth(), width = useDialogWidth('620px')
 const editable = computed(() => !props.portal && !auth.me?.readOnly && !!props.studentId)
 const rows = ref<Target[]>([]), guides = ref<Guide[]>([]), draft = ref<Target>()
 const profile = ref<Awaited<ReturnType<typeof admissions.profile>>>()
+const failed = ref(false)
+let seq = 0
 const busy = ref(false), open = ref(false), loading = ref(false)
 async function load() {
-  loading.value = true
+  const key = ++seq
+  loading.value = true; failed.value = false
   try {
-    if (props.portal) rows.value = await admissions.mine()
-    else if (props.studentId) {
-      profile.value = await admissions.profile(props.studentId)
-      rows.value = profile.value.targets
+    if (props.portal) {
+      const mine = await admissions.mine()
+      if (key === seq) rows.value = mine
+    } else if (props.studentId) {
+      const result = await admissions.profile(props.studentId)
+      if (key === seq) { profile.value = result; rows.value = result.targets }
     }
-  } finally { loading.value = false }
+  } catch { if (key === seq) failed.value = true }
+  finally { if (key === seq) loading.value = false }
 }
 onMounted(load)
 function parts(scores:string|null) {
   if (!scores) return ''
   try { return Object.entries(JSON.parse(scores)).map(([k,v]) => `${k}: ${v}`).join(' / ') } catch { return '' }
 }
+const guideYear = ref<number>()
+let searchId = 0, keyword = ''
+async function searchGuides(q: string) {
+  keyword = q
+  const id = ++searchId
+  const result = await admissions.guides(q, guideYear.value, '0')
+  if (id === searchId) guides.value = result.filter(g => !rows.value.some(r => r.guide.id === g.id))
+}
 async function edit(row?:Target) {
-  if (!row) guides.value = (await admissions.guides('',undefined,'0')).filter(g => !g.archived && !rows.value.some(r => r.guide.id === g.id))
+  if (!row) { guideYear.value = undefined; await searchGuides('') }
   draft.value = row ? {...row, completed:[...row.completed], internal:row.internal ?? '', feedback:row.feedback ?? ''} : undefined
   open.value = true
 }
@@ -52,7 +66,7 @@ async function save() {
   <div :class="{page:portal}"><section v-loading="loading" :class="{'page-card':portal}">
     <div class="toolbar">
       <strong>{{ t(portal ? 'admission.mine' : 'admission.plan') }} · {{ rows.length }}</strong>
-      <el-button v-if="editable" type="primary" @click="edit()">{{ t('common.add') }}</el-button>
+      <el-button v-if="editable" type="primary" @click="edit()">{{ t('admission.addTarget') }}</el-button>
       <el-button icon="Refresh" :aria-label="t('common.search')" @click="load" />
     </div>
     <el-collapse v-if="profile">
@@ -63,7 +77,8 @@ async function save() {
         <p v-for="(d,i) in profile.documents" :key="i">{{ d.title }} <DictTag dict="docStatuses" :value="d.status" /></p>
       </el-collapse-item>
     </el-collapse>
-    <el-empty v-if="!loading && !rows.length" />
+    <p v-if="failed">{{ t('service.text.couldNotLoadTheListPleaseTryAgain') }}</p>
+    <el-empty v-else-if="!loading && !rows.length" :description="t(portal?'common.noData':'admission.emptyPlan')" />
     <article v-for="row in rows" :key="row.id">
       <div class="toolbar"><strong>{{ label(row.guide) }}</strong>
         <el-tag>{{ t('admission.'+row.tier) }}</el-tag>
@@ -84,7 +99,9 @@ async function save() {
     <el-dialog v-if="editable" v-model="open" :width="width" :title="t('admission.plan')" append-to-body>
       <el-form label-position="top">
         <strong v-if="draft?.id">{{ label(draft.guide) }}</strong>
-        <el-select v-else filterable :model-value="draft?.guide.id" :placeholder="t('admission.guides')" @change="choose">
+        <el-input-number v-else v-model="guideYear" :min="2000" :max="2100" :placeholder="t('admission.year')" @change="searchGuides(keyword)" />
+        <el-select v-if="!draft?.id" filterable remote :remote-method="searchGuides" :model-value="draft?.guide.id" :placeholder="t('admission.guides')" @change="choose">
+          <el-option v-if="draft && !guides.some(g => g.id === draft?.guide.id)" :value="draft.guide.id" :label="label(draft.guide)" />
           <el-option v-for="g in guides" :key="g.id" :label="label(g)" :value="g.id" />
         </el-select>
         <template v-if="draft">

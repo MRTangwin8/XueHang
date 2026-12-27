@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "学校の確認待ち",
+    checkDocs: "未確認の書類があります。学校側で確認してください",
+    handoff: "入国登録済みです。新入生登録の権限がある職員に入学手続きを依頼してください。",
+    remainingDocs: "必須書類：未提出 {n} 件、学校の確認待ち {review} 件",
+    allSent: "必須書類は提出済みです。学校の確認をお待ちください。",
+    allChecked: "必須書類はすべて学校で確認済みです。",
+    uploaded: "アップロード済みです。学校の確認をお待ちください。再提出は不要です。",
+    latestLink: "メールが複数届いた場合は、最新のリンクをお使いください。",
+    linkSent: "書類提出用リンクを {email} に送信しました",
+    confirmDoc: "書類を確認済みにする",
+    noResult: "結果なし",
+    applicantCount: "出願者数",
+    templateRule: "新規出願時は国籍別のテンプレートを優先し、該当しない場合は既定のものを使います。",
+    otherCountries: "個別設定のない国籍",
+    appliesTo: "対象国籍",
+    itemCount: "{n} 項目",
+    addTemplate: "書類テンプレートを追加",
+    workHint: "必須書類が未確認、期限超過、または7日以内に期限到来",
+    "exportFiltered": "絞り込み結果を出力",
+    "replaceFirst": "すでに5件のファイルがあります。差し替えるファイルを削除してから、修正を依頼してください。",
+    "exportTerm": "入学期全体を出力",
+    "lateEntry": "入国予定日が COE の有効期限を過ぎています",
+    "fixedAdvisor": "変更するには先に出願担当者を変更してください",
+    "optional": "任意",
     "list": "出願者",
     "CHANGE_TERM": "入学期を変更",
     "termWarning": "入学期を変更すると、以前の書類提出用リンクは無効になります。新しいリンクを送信してください。",
@@ -95,6 +119,8 @@ export default {
     "preview": "プレビュー",
     "download": "ダウンロード",
     "sendBack": "差戻し",
+    "missingSite": "提出用リンクの発行には有効なシステムのアクセス URLの設定が必要です。",
+    "askAdmin": "管理者に設定を依頼してください。",
     "linkEntry": "学生用の書類提出リンク",
     "linkHint": "学生にリンクを送ると、未提出の書類や差戻しを受けた書類をアップロードできます。新しいリンクを発行すると、以前のリンクは無効になります。",
     "drop": "ファイルを選択またはドロップ",
@@ -253,15 +279,15 @@ export default {
     "withdrawn": "辞退",
     "arrived": "入国済み",
     "enrolled": "入学登録済み",
-    "hint": "無効化すると外部提出と通知が停止します。全体の容量上限も適用されます。メール設定でサイトURLを指定してください。"
+    "hint": "無効化すると外部提出と通知が停止します。全体の容量上限も適用されます。先に「メール（SMTP）設定」で「システムのアクセス URL」を保存してください。"
   },
   "system": {
     "rules": {
       "groups": {
-        "intake": "入学手続き"
+        "intake": "出願管理"
       },
       "fields": {
-        "intakeEnabled": "入学手続きを有効化",
+        "intakeEnabled": "出願管理を有効化",
         "intakeLinkDays": "提出リンク有効日数",
         "intakeUploadMB": "外部提出の上限 (MB/件)",
         "intakeDailyUploads": "リンクごとの1日の上限件数",
@@ -274,12 +300,12 @@ export default {
       }
     },
     "permGroups": {
-      "intake": "入学手続き"
+      "intake": "出願管理"
     },
     "perms": {
       "intake": {
         "view": "出願者と財務以外の書類を閲覧",
-        "manage": "入学手続き・財務書類・出力を管理"
+        "manage": "出願管理・財務書類・出力を管理"
       }
     },
     "dicts": {

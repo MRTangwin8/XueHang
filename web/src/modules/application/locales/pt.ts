@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "Nenhum documento emitido. Acompanhe o andamento nas solicitações.",
+    absenceHint: "Se precisar faltar à aula, fale primeiro com o professor. Se a escola reconhecer o motivo, solicite a justificativa da falta.",
+    certKinds: "Atestados de matrícula, conclusão ou previsão de conclusão",
+    issue: "Ir para emissão",
+    review: "Analisar solicitação",
+    awaitIssue: "Solicitação aprovada. Um funcionário autorizado emitirá o documento.",
+    issued: "Documento emitido",
+    standalone: "Emitir sem solicitação",
+    byRequest: "Emitir conforme solicitação",
+    unavailable: "Não é possível emitir com esta solicitação. Volte e confira os dados.",
     "menu": {
       "manage": "Solicitações",
       "types": "Tipos de solicitação",
@@ -33,7 +43,9 @@ export default {
       "DONE": "Concluída",
       "CANCELLED": "Cancelada"
     },
+    "reassignHint": "A solicitação será atribuída ao orientador atual. Se não houver um disponível, você fará a primeira análise.",
     "actions": {
+      "REASSIGN": "Reatribuir",
       "SUBMIT": "Enviar solicitação",
       "RESUBMIT": "Reenviar",
       "APPROVE": "Aprovar",
@@ -58,9 +70,9 @@ export default {
     "needFile": "Anexo obrigatório",
     "attachments": "Documentos anexos",
     "resultFiles": "Arquivos de resposta",
-    "setupHint": "Os tipos predefinidos estão desativados por padrão. Ao ativá-los, estudantes das unidades selecionadas poderão enviar solicitações. As alterações só afetam novas solicitações.",
-    "teacherHint": "Se o estudante não tiver orientador, a secretaria fará a análise diretamente.",
-    "manualHint": "Após a conclusão, atualize o cadastro do estudante manualmente se necessário. A situação da matrícula não muda automaticamente.",
+    "setupHint": "Os tipos predefinidos estão desativados por padrão. Ao ativá-los, alunos das unidades selecionadas poderão enviar solicitações. As alterações só afetam novas solicitações.",
+    "teacherHint": "Se o aluno não tiver orientador, a secretaria fará a análise diretamente.",
+    "manualHint": "Após a conclusão, atualize o cadastro do aluno manualmente se necessário. A situação da matrícula não muda automaticamente.",
     "fileHint": "Até 5 arquivos: PDF, JPG, PNG, WebP, Word ou Excel.",
     "fileNeeded": "Anexe um documento à solicitação",
     "limit": "Envie no máximo 5 arquivos",

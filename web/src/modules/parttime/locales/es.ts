@@ -1,5 +1,9 @@
 export default {
   pt: {
+    monthFlags: "Incidencias del mes",
+    allOpen: "Alertas pendientes de todos los meses",
+    saveAlert: "Guardar orientación y cerrar alerta",
+    monthShare: "Este mes: {part} h; turno completo: {total} h",
     title: "Horas de trabajo a tiempo parcial",
     portal: {
       title: "Horas de trabajo a tiempo parcial"

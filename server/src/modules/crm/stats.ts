@@ -6,17 +6,24 @@ import { parse } from '../../lib/http'
 import { badRequest } from '../../lib/errors'
 import { dayjs, DEFAULT_TZ } from '../../lib/time'
 import { perm, staff } from '../../plugins/auth'
-import { campusLimit, statRange, zOptDay, zOptId } from './util'
+import { campusLimit, dayRange, todayStr, statRange, zOptDay, zOptId } from './util'
 
 const statQuery = z.object({ from: zOptDay, to: zOptDay, campusId: zOptId })
 
 const dayKey = (d: Date) => dayjs(d).tz(DEFAULT_TZ).format('YYYY-MM-DD')
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0)
+const conversionRate = (signedOfNew: number, newCustomers: number) => newCustomers ? pct(signedOfNew, newCustomers) : null
 
 type Money = Record<string, number>
 const addMoney = (m: Money, cur: string, v: number) => (m[cur] = (m[cur] ?? 0) + v)
 
 export default async function (app: FastifyInstance) {
+  app.get('/stats/campuses', { preHandler: perm('crm.report') }, async req => {
+    const ids = campusLimit(staff(req))
+    return prisma.campus.findMany({ where: { deletedAt: null, ...(ids && { id: { in: ids } }) },
+      select: { id: true, name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] })
+  })
+
   /** 概览：新增客户、跟进、到访、签约转化、渠道 / 意向 / 来源分布、按日趋势 */
   app.get('/stats/overview', { preHandler: perm('crm.report') }, async (req) => {
     const me = staff(req)
@@ -40,9 +47,18 @@ export default async function (app: FastifyInstance) {
       prisma.channel.findMany({ select: { id: true, name: true, sort: true } }),
     ])
     // 本期内转为学员（签约）的客户：按学员建档时间统计
-    const signedInPeriod = await prisma.customer.count({
-      where: { ...cw, status: 'SIGNED', OR: [{ student: { enrolledAt: { gte, lt } } }, { studentId: null, updatedAt: { gte, lt } }] },
+    const signedCount = (range: Prisma.DateTimeFilter) => prisma.customer.count({
+      where: { ...cw, status: 'SIGNED', OR: [{ student: { enrolledAt: range } }, { studentId: null, updatedAt: range }] },
     })
+    const signedInPeriod = await signedCount({ gte, lt })
+    let previous = null
+    if (to === todayStr() && from === to.slice(0, 7) + '-01') {
+      const end = dayjs.utc(to).subtract(1, 'month').format('YYYY-MM-DD')
+      const start = end.slice(0, 7) + '-01'
+      const range = dayRange(start, end)!
+      const [newCustomers, signed] = await Promise.all([prisma.customer.count({ where: { ...cw, createdAt: range } }), signedCount(range)])
+      previous = { from: start, to: end, newCustomers, signedInPeriod: signed }
+    }
 
     const newCount = customers.length
     const signedOfNew = customers.filter((c) => c.status === 'SIGNED').length
@@ -96,13 +112,14 @@ export default async function (app: FastifyInstance) {
       from,
       to,
       campusId: campusId ?? null,
+      previous,
       summary: {
         newCustomers: newCount,
         followUps: follows.length,
         visits,
         visitCustomers,
         signedOfNew,
-        conversionRate: pct(signedOfNew, newCount),
+        conversionRate: conversionRate(signedOfNew, newCount),
         signedInPeriod,
       },
       byChannel,
@@ -124,7 +141,7 @@ export default async function (app: FastifyInstance) {
     const cw: Prisma.CustomerWhereInput = { deletedAt: null, ...(campusId ? { campusId } : {}) }
 
     const [newC, follows, signed, orders, payments, salesUsers] = await Promise.all([
-      prisma.customer.groupBy({ by: ['ownerId'], where: { ...cw, ownerId: { not: null }, createdAt: { gte, lt } }, _count: { _all: true } }),
+      prisma.customer.groupBy({ by: ['ownerId', 'status'], where: { ...cw, ownerId: { not: null }, createdAt: { gte, lt } }, _count: { _all: true } }),
       prisma.followUp.groupBy({ by: ['userId'], where: { createdAt: { gte, lt }, customer: cw }, _count: { _all: true } }),
       prisma.customer.groupBy({
         by: ['ownerId'],
@@ -150,15 +167,19 @@ export default async function (app: FastifyInstance) {
       }),
     ])
 
-    type Row = { userId: number; newCustomers: number; followUps: number; signed: number; orders: number; payable: Money; paid: Money }
+    type Row = { userId: number; newCustomers: number; signedOfNew: number; followUps: number; signed: number; orders: number; payable: Money; paid: Money }
     const rows = new Map<number, Row>()
     const row = (id: number) => {
       let r = rows.get(id)
-      if (!r) rows.set(id, (r = { userId: id, newCustomers: 0, followUps: 0, signed: 0, orders: 0, payable: {}, paid: {} }))
+      if (!r) rows.set(id, (r = { userId: id, newCustomers: 0, signedOfNew: 0, followUps: 0, signed: 0, orders: 0, payable: {}, paid: {} }))
       return r
     }
     salesUsers.forEach((u) => row(u.id))
-    newC.forEach((g) => g.ownerId && (row(g.ownerId).newCustomers = g._count._all))
+    for (const g of newC) {
+      const r = row(g.ownerId!)
+      r.newCustomers += g._count._all
+      if (g.status === 'SIGNED') r.signedOfNew += g._count._all
+    }
     follows.forEach((g) => (row(g.userId).followUps = g._count._all))
     signed.forEach((g) => g.ownerId && (row(g.ownerId).signed = g._count._all))
     for (const o of orders) {
@@ -177,7 +198,7 @@ export default async function (app: FastifyInstance) {
       .filter((r) => um.has(r.userId))
       .map((r) => {
         const u = um.get(r.userId)!
-        return { ...r, name: u.name, staffNo: u.staffNo, campusName: u.campus?.name ?? null, conversionRate: pct(r.signed, r.newCustomers) }
+        return { ...r, name: u.name, staffNo: u.staffNo, campusName: u.campus?.name ?? null, conversionRate: conversionRate(r.signedOfNew, r.newCustomers) }
       })
       .sort(
         (a, b) =>
@@ -193,6 +214,7 @@ export default async function (app: FastifyInstance) {
     const total = list.reduce(
       (t, r) => {
         t.newCustomers += r.newCustomers
+        t.signedOfNew += r.signedOfNew
         t.followUps += r.followUps
         t.signed += r.signed
         t.orders += r.orders
@@ -200,8 +222,8 @@ export default async function (app: FastifyInstance) {
         for (const [k, v] of Object.entries(r.paid)) addMoney(t.paid, k, v)
         return t
       },
-      { newCustomers: 0, followUps: 0, signed: 0, orders: 0, payable: {} as Money, paid: {} as Money },
+      { newCustomers: 0, signedOfNew: 0, followUps: 0, signed: 0, orders: 0, payable: {} as Money, paid: {} as Money },
     )
-    return { from, to, campusId: campusId ?? null, items: list, total }
+    return { from, to, campusId: campusId ?? null, items: list, total: { ...total, conversionRate: conversionRate(total.signedOfNew, total.newCustomers) } }
   })
 }

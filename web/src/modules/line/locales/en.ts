@@ -25,10 +25,10 @@ export default {
     copied: "URL copied",
     copyManual: "Copy the URL above manually",
     hook: "Paste the address into Webhook URL and turn on Use webhook. Enable notifications, then click Verify.",
-    noSite: "First enter the system URL under System settings → Email settings.",
+    noSite: "Enter the site URL in Email (SMTP) settings first.",
     third: "3. Select and enable notifications",
     enabled: "Enable LINE notifications",
-    privacy: "Class reminders and announcements show the title and message. Other notifications show only the category and sign-in link.",
+    privacy: "Class reminders show the title and message. Class announcements show only the title. Other notifications show only the category and sign-in link.",
     kinds: {
       schedule: "Class changes and reminders",
       notice: "Announcements",

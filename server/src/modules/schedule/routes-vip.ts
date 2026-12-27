@@ -2,7 +2,9 @@
 import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { stale, zVersion } from '../../lib/version-guard'
+import { prisma, type Tx } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zId, zIdParam, zOptStr } from '../../lib/http'
 import { badRequest, notFound } from '../../lib/errors'
 import { assertCampus, campusLimit, hasPerm, perm, staff, type StaffPrincipal } from '../../plugins/auth'
@@ -20,15 +22,15 @@ function vipScope(me: StaffPrincipal): Prisma.VipPackageWhereInput {
 }
 
 /** 取课时包并校验校区（按学员所属校区） */
-async function ownPkg(req: FastifyRequest, id: number, deleted = false) {
-  const p = await prisma.vipPackage.findFirst({ where: { id, deletedAt: deleted ? { not: null } : null }, include: { student: { select: { campusId: true } } } })
+async function ownPkg(tx: Tx, req: FastifyRequest, id: number, deleted = false) {
+  const p = await tx.vipPackage.findFirst({ where: { id, deletedAt: deleted ? { not: null } : null }, include: { student: { select: { campusId: true } } } })
   if (!p) throw notFound(deleted ? '课时包不存在或未删除' : 'VIP 课时包不存在')
   assertCampus(staff(req), p.student.campusId)
   return p
 }
 
 const pkgInclude = {
-  student: { select: { id: true, name: true, studentNo: true, campusId: true, campus: { select: { id: true, name: true } } } },
+  student: { select: { id: true, name: true, studentNo: true, deletedAt: true, campusId: true, campus: { select: { id: true, name: true } } } },
   teachers: { include: { teacher: { select: { id: true, name: true } } } },
   order: { select: { id: true, orderNo: true } },
 } satisfies Prisma.VipPackageInclude
@@ -92,8 +94,12 @@ export default async function (app: FastifyInstance) {
   app.get('/vip/options', { preHandler: perm('vip.manage', 'schedule.own', 'schedule.edit') }, async (req) => {
     const me = staff(req)
     const q = parse(z.object({ q: z.string().trim().optional(), campusId: zId.optional(), ids: z.string().optional() }), req.query)
-    const and: Prisma.VipPackageWhereInput[] = [{ deletedAt: null }]
+    const and: Prisma.VipPackageWhereInput[] = [{ deletedAt: null, student: { deletedAt: null } }]
     if (!hasPerm(me, 'schedule.edit')) and.push(vipScope(me))
+    else {
+      const limit = campusLimit(me)
+      if (limit) and.push({ student: { campusId: { in: limit } } })
+    }
     if (q.ids) and.push({ id: { in: q.ids.split(',').map(Number).filter(Boolean) } })
     else and.push({ status: 'ACTIVE' })
     if (q.campusId) and.push({ student: { campusId: q.campusId } })
@@ -111,26 +117,37 @@ export default async function (app: FastifyInstance) {
     return { ...presentPkg(p), sessions: sessions.map((s) => presentSession(s, me)) }
   })
 
-  async function validateRefs(b: { studentId?: number; orderId?: number | null; teacherIds?: number[] }, studentId?: number) {
-    if (b.studentId && !(await prisma.student.findFirst({ where: { id: b.studentId, deletedAt: null } }))) throw badRequest('学员不存在')
+  async function validateRefs(tx: Tx, b: { studentId?: number; orderId?: number | null; teacherIds?: number[] }, studentId?: number) {
+    if (b.studentId && !(await tx.student.findFirst({ where: { id: b.studentId, deletedAt: null } }))) throw badRequest('学员不存在')
     if (b.orderId) {
-      const o = await prisma.order.findUnique({ where: { id: b.orderId }, select: { studentId: true } })
+      const o = await tx.order.findFirst({ where: { id: b.orderId, deletedAt: null }, select: { studentId: true, status: true } })
       if (!o) throw badRequest('订单不存在')
+      if (o.status === 'CANCELLED') throw badRequest('订单已作废')
       if (o.studentId !== (b.studentId ?? studentId)) throw badRequest('订单不属于该学员')
     }
     if (b.teacherIds?.length) {
-      const n = await prisma.user.count({ where: { id: { in: b.teacherIds }, deletedAt: null } })
+      const n = await tx.user.count({ where: { id: { in: b.teacherIds }, deletedAt: null } })
       if (n !== new Set(b.teacherIds).size) throw badRequest('任课老师不存在')
     }
   }
 
+  /** 恢复已删除的课时包：来源订单的 VIP 明细里已经没有它，说明是改订单时删掉的，不能再单独恢复。旧订单、没有 VIP 明细的订单不查 */
+  async function checkSource(tx: Tx, p: { id: number; studentId: number; orderId: number | null }) {
+    if (!p.orderId) return
+    await validateRefs(tx, { orderId: p.orderId }, p.studentId)
+    const lines = await tx.orderItem.findMany({ where: { orderId: p.orderId, kind: 'VIP' }, select: { vipPackageId: true } })
+    if (lines.length && !lines.some((l) => l.vipPackageId === p.id)) throw badRequest('订单明细编号或类型无效')
+  }
+
   app.post('/vip', { preHandler: perm('vip.manage') }, async (req) => {
     const { teacherIds, ...b } = parse(zPkg, req.body)
-    await validateRefs({ ...b, teacherIds })
-    const stu = await prisma.student.findUniqueOrThrow({ where: { id: b.studentId }, select: { campusId: true } })
-    assertCampus(staff(req), stu.campusId)
-    const p = await prisma.vipPackage.create({
-      data: { ...b, totalHours: round2(b.totalHours), teachers: { create: [...new Set(teacherIds)].map((teacherId) => ({ teacherId })) } },
+    const p = await withLock('schedule', async (tx) => {
+      await validateRefs(tx, { ...b, teacherIds })
+      const stu = await tx.student.findUniqueOrThrow({ where: { id: b.studentId }, select: { campusId: true } })
+      assertCampus(staff(req), stu.campusId)
+      return tx.vipPackage.create({
+        data: { ...b, totalHours: round2(b.totalHours), teachers: { create: [...new Set(teacherIds)].map((teacherId) => ({ teacherId })) } },
+      })
     })
     await audit(req, 'create', 'VipPackage', p.id, { name: p.name, studentId: p.studentId, totalHours: p.totalHours })
     return p
@@ -138,12 +155,11 @@ export default async function (app: FastifyInstance) {
 
   app.put('/vip/:id', { preHandler: perm('vip.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const { teacherIds, studentId: _sid, ...b } = parse(zPkg.partial(), req.body)
-    await ownPkg(req, id)
-    const p = await prisma.$transaction(async (tx) => {
-      const cur = await tx.vipPackage.findFirst({ where: { id, deletedAt: null } })
-      if (!cur) throw notFound('VIP 课时包不存在')
-      await validateRefs({ orderId: b.orderId, teacherIds }, cur.studentId)
+    const { teacherIds, studentId: _sid, updatedAt, ...b } = parse(zPkg.partial().extend({ updatedAt: zVersion }), req.body)
+    const p = await withLock('schedule', async (tx) => {
+      const cur = await ownPkg(tx, req, id)
+      if (updatedAt && +cur.updatedAt !== Date.parse(updatedAt)) throw stale()
+      await validateRefs(tx, { orderId: b.orderId === cur.orderId ? undefined : b.orderId, teacherIds }, cur.studentId)
       if (b.totalHours !== undefined) {
         const min = round2(cur.usedHours + cur.pendingHours)
         if (b.totalHours + 1e-6 < min) throw badRequest(`总课时不能小于已确认 + 待确认（${min}h）`)
@@ -162,9 +178,11 @@ export default async function (app: FastifyInstance) {
   for (const [action, status] of [['finish', 'FINISHED'], ['reopen', 'ACTIVE']] as const) {
     app.post(`/vip/:id/${action}`, { preHandler: perm('vip.manage') }, async (req) => {
       const { id } = parse(zIdParam, req.params)
-      await ownPkg(req, id)
-      const r = await prisma.vipPackage.updateMany({ where: { id, deletedAt: null }, data: { status } })
-      if (!r.count) throw notFound('VIP 课时包不存在')
+      await withLock('schedule', async (tx) => {
+        const cur = await ownPkg(tx, req, id)
+        if (action === 'reopen') await validateRefs(tx, { orderId: cur.orderId }, cur.studentId)
+        await tx.vipPackage.update({ where: { id }, data: { status } })
+      })
       await audit(req, action, 'VipPackage', id)
       return { ok: true }
     })
@@ -172,19 +190,24 @@ export default async function (app: FastifyInstance) {
 
   app.delete('/vip/:id', { preHandler: perm('vip.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const cur = await ownPkg(req, id)
-    const live = await prisma.session.count({ where: { vipPackageId: id, status: { not: 'CANCELLED' } } })
-    if (live) throw badRequest(`该课时包还有 ${live} 节未取消的课次，不能删除`)
-    await prisma.vipPackage.update({ where: { id }, data: { deletedAt: new Date() } })
+    const cur = await withLock('schedule', async (tx) => {
+      const p = await ownPkg(tx, req, id)
+      const live = await tx.session.count({ where: { vipPackageId: id, status: { not: 'CANCELLED' } } })
+      if (live) throw badRequest(`该课时包还有 ${live} 节未取消的课次，不能删除`)
+      await tx.vipPackage.update({ where: { id }, data: { deletedAt: new Date() } })
+      return p
+    })
     await audit(req, 'delete', 'VipPackage', id, { name: cur.name })
     return { ok: true }
   })
 
   app.post('/vip/:id/restore', { preHandler: perm('vip.manage') }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    await ownPkg(req, id, true)
-    const r = await prisma.vipPackage.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } })
-    if (!r.count) throw notFound('课时包不存在或未删除')
+    await withLock('schedule', async (tx) => {
+      const cur = await ownPkg(tx, req, id, true)
+      await checkSource(tx, cur)
+      await tx.vipPackage.update({ where: { id }, data: { deletedAt: null } })
+    })
     await audit(req, 'restore', 'VipPackage', id)
     return { ok: true }
   })

@@ -36,7 +36,7 @@ onMounted(async () => {
 watch(campusId, () => { ids.value = []; preset() })
 watch(mode, preset)
 const range = computed(() => ({ from: dates.value[0], to: dates.value[1] }))
-const params = computed(() => ({ ...range.value, classIds: ids.value.join(',') }))
+const params = computed(() => ({ ...range.value, ...(campusId.value ? { campusId: String(campusId.value) } : {}), classIds: ids.value.join(',') }))
 const valid = computed(() => {
   const diff = Date.parse(range.value.to) - Date.parse(range.value.from)
   return diff >= 0 && diff < 400 * 86400000
@@ -102,7 +102,8 @@ async function save() {
     <div class="page-card">
       <div class="page-head">
         <h2>{{ t('lh.title') }}</h2><span class="spacer" />
-        <el-button v-if="report && auth.can('residence.manage')" :loading="exporting" @click="save">{{ t('common.export') }}</el-button>
+        <small v-if="!ids.length && auth.can('residence.manage')">{{ t('lh.exportHint') }}</small>
+        <el-button v-if="auth.can('residence.manage')" :disabled="!report" :loading="exporting" @click="save">{{ t('common.export') }}</el-button>
       </div>
       <p>{{ t('lh.note') }}</p>
       <div class="toolbar">

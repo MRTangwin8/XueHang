@@ -2,13 +2,30 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import isoWeek from 'dayjs/plugin/isoWeek'
+import { z } from 'zod'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
 dayjs.extend(isoWeek)
 
 /** 默认业务时区（校区可覆盖 Campus.timezone） */
-export const DEFAULT_TZ = 'Asia/Tokyo'
+export const LEGACY_TZ = 'Asia/Tokyo'
+export let DEFAULT_TZ = LEGACY_TZ
+
+export function setBusinessTimezone(timezone: string) {
+  DEFAULT_TZ = timezone
+}
+
+export const timezoneSchema = z.string().trim().refine((timeZone) => {
+  // 新版 Intl 也接受纯偏移量，但业务规则需要可识别夏令时的时区名称。
+  if (!/^[A-Za-z]/.test(timeZone) || timeZone.length > 60) return false
+  try {
+    new Intl.DateTimeFormat('en', { timeZone })
+    return true
+  } catch {
+    return false
+  }
+}, '请输入有效的 IANA 时区名称')
 
 export { dayjs }
 

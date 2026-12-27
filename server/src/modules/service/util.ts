@@ -1,28 +1,23 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { prisma } from '../../lib/prisma'
-import { DEFAULT_TZ, dayjs } from '../../lib/time'
+import { DEFAULT_TZ, dayjs, zonedDateTime } from '../../lib/time'
+import { z } from 'zod'
 import { uploadPath } from '../../lib/upload'
 import { badRequest } from '../../lib/errors'
 import { RULES } from '../../dict'
 
-/** 校区时区（带缓存） */
-const tzCache = new Map<number, string>()
 export async function campusTz(campusId?: number | null): Promise<string> {
   if (!campusId) return DEFAULT_TZ
-  const hit = tzCache.get(campusId)
-  if (hit) return hit
   const c = await prisma.campus.findUnique({ where: { id: campusId }, select: { timezone: true } })
-  const tz = c?.timezone || DEFAULT_TZ
-  tzCache.set(campusId, tz)
-  return tz
+  return c?.timezone || DEFAULT_TZ
 }
 
 /** 月份 YYYY-MM → [start, end) UTC */
 export function monthRange(month: string, tz = DEFAULT_TZ): { start: Date; end: Date } {
   if (!/^\d{4}-\d{2}$/.test(month)) throw badRequest('月份格式应为 YYYY-MM')
   const s = dayjs.tz(`${month}-01 00:00`, 'YYYY-MM-DD HH:mm', tz)
-  return { start: s.toDate(), end: s.add(1, 'month').toDate() }
+  return { start: s.toDate(), end: zonedDateTime(s.add(1, 'month').format('YYYY-MM-DD'), '00:00', tz) }
 }
 
 /** 当前月份 YYYY-MM（业务时区） */
@@ -34,12 +29,14 @@ export function dayRange(d: Date = new Date(), tz = DEFAULT_TZ): { start: Date; 
   return { start: s.toDate(), end: s.add(1, 'day').toDate() }
 }
 
+export const filterDate = z.union([z.iso.date().transform(d => zonedDateTime(d, '00:00')), z.coerce.date()]).optional()
+
 /** 日期区间过滤（from/to 为日期，to 含当天） */
 export function dateFilter(from?: Date, to?: Date, tz = DEFAULT_TZ) {
   if (!from && !to) return undefined
   const f: { gte?: Date; lt?: Date } = {}
   if (from) f.gte = dayjs(from).tz(tz).startOf('day').toDate()
-  if (to) f.lt = dayjs(to).tz(tz).startOf('day').add(1, 'day').toDate()
+  if (to) f.lt = zonedDateTime(dayjs(to).tz(tz).add(1, 'day').format('YYYY-MM-DD'), '00:00', tz)
   return f
 }
 

@@ -42,11 +42,11 @@ export interface ImportResult { added: number; existed: number; matched: { line:
 
 export const attendanceApi = {
   sessions: (q: object) => api.get<Paged<AttSession>>('/service/attendance/sessions', q),
-  sheet: (sessionId: number) =>
-    api.get<{ session: AttSession & { room: { name: string } | null; teacher: { name: string } | null }; students: SheetRow[]; changes: number }>(
-      `/service/attendance/sessions/${sessionId}`),
-  save: (sessionId: number, records: { studentId: number; status: string; note?: string | null }[]) => api.put<{ ok: boolean; saved: number }>(
-    `/service/attendance/sessions/${sessionId}`, { records }),
+  sheet: (sessionId: number, beforeJoin = false) =>
+    api.get<{ session: AttSession & { room: { name: string } | null; teacher: { name: string } | null }; students: SheetRow[]; changes: number; backfill: boolean }>(
+      `/service/attendance/sessions/${sessionId}`, { beforeJoin: beforeJoin ? '1' : undefined }),
+  save: (sessionId: number, records: { studentId: number; status: string; note?: string | null; originalStatus?: string | null; originalNote?: string | null }[], beforeJoin = false) => api.put<{ ok: boolean; saved: number; conflicts: number[] }>(
+    `/service/attendance/sessions/${sessionId}`, { records, beforeJoin }),
   changes: (sessionId: number) => api.get<AttChange[]>(`/service/attendance/sessions/${sessionId}/changes`),
   roster: (classGroupId: number) =>
     api.get<{ classGroup: IdName & { rosterLocked: boolean }; items: (StudentLite & {
@@ -82,6 +82,7 @@ export interface Slot {
 }
 export interface InterviewRecord {
   id: number
+  updatedAt?: string
   slotId: number | null
   studentId: number
   teacherId: number
@@ -109,17 +110,18 @@ export const interviewApi = {
   slots: (q: object) => api.get<Paged<Slot> & { counts: Record<string, number> }>('/service/interviews/slots', q),
   batch: (body: object) => api.post<BatchResult>('/service/interviews/slots/batch', body),
   update: (id: number, body: object) => api.put<Slot>(`/service/interviews/slots/${id}`, body),
-  remove: (id: number) => api.delete<{ cancelled?: boolean; deleted?: boolean }>(`/service/interviews/slots/${id}`),
+  remove: ({ id, status, studentId, bookedAt }: Slot) => api.delete<{ cancelled?: boolean; deleted?: boolean }>(`/service/interviews/slots/${id}`, { status, studentId, bookedAt }),
   book: (id: number, studentId: number, note?: string) => api.post<Slot>(`/service/interviews/slots/${id}/book`, { studentId, note }),
-  cancelBooking: (id: number) => api.post(`/service/interviews/slots/${id}/cancel-booking`),
+  cancelBooking: ({ id, status, studentId, bookedAt }: Slot) => api.post(`/service/interviews/slots/${id}/cancel-booking`, { status, studentId, bookedAt: bookedAt ?? undefined }),
   records: (q: object) => api.get<Paged<InterviewRecord>>('/service/interviews/records', q),
   createRecord: (body: object) => api.post<InterviewRecord>('/service/interviews/records', body),
   updateRecord: (id: number, body: object) => api.put<InterviewRecord>(`/service/interviews/records/${id}`, body),
-  removeRecord: (id: number) => api.delete(`/service/interviews/records/${id}`),
+  removeRecord: (id: number, updatedAt?: string) => api.delete(`/service/interviews/records/${id}`, { updatedAt }),
 }
 
 // ---------------- 文书 ----------------
 export interface DocRequest {
+  updatedAt?: string
   id: number
   studentId: number
   title: string
@@ -141,13 +143,14 @@ export interface DocRequest {
   deletedAt: string | null
   student?: StudentLite
   assignedTeacher?: IdName | null
+  canManage?: boolean
   overdue?: boolean
   canEdit?: boolean
   reason?: string | null
 }
 export const documentApi = {
   list: (q: object) => api.get<Paged<DocRequest> & { counts: { mine: number; unassigned: number; trash: number } }>('/service/documents', q),
-  assign: (id: number, teacherId: number) => api.post(`/service/documents/${id}/assign`, { teacherId }),
+  assign: (id: number, teacherId: number, updatedAt?: string) => api.post(`/service/documents/${id}/assign`, { teacherId, updatedAt }),
   giveBack: (id: number, body: object) => api.post(`/service/documents/${id}/return`, body),
   remove: (id: number) => api.delete(`/service/documents/${id}`),
   restore: (id: number) => api.post(`/service/documents/${id}/restore`),
@@ -177,6 +180,7 @@ export const printApi = {
 
 // ---------------- 通知 / 资料 ----------------
 export interface Notice {
+  updatedAt?: string
   id: number
   campusId: number | null
   classGroupId: number | null
@@ -222,7 +226,7 @@ export const noticeApi = {
   get: (id: number) => api.get<Notice>(`/service/notices/${id}`),
   create: (body: object) => api.post<Notice>('/service/notices', body),
   update: (id: number, body: object) => api.put<Notice>(`/service/notices/${id}`, body),
-  remove: (id: number) => api.delete(`/service/notices/${id}`),
+  remove: (id: number, updatedAt?: string) => api.delete(`/service/notices/${id}`, { updatedAt }),
 }
 export const fileApi = {
   list: (q: object) => api.get<Paged<SharedFile>>('/service/files', q),
@@ -233,6 +237,7 @@ export const fileApi = {
 
 // ---------------- 工资 ----------------
 export interface WageClaim {
+  updatedAt: string
   id: number
   /** MANUAL 本人申报 | AUTO 上课后自动生成 | ADJUST 差额调整 */
   source?: 'MANUAL' | 'AUTO' | 'ADJUST'
@@ -263,6 +268,7 @@ export interface WageSummaryRow extends WageTotals {
   userId: number; name: string; staffNo: string; bank: string; approved: WageTotals; pending: WageTotals; rejected: WageTotals }
 
 export const wageApi = {
+  transport: (workDate: string) => api.get<{ transportFee: number }>('/service/wage/transport', { workDate }),
   mine: (month: string) =>
     api.get<{ month: string; items: WageClaim[]; summary: WageTotals; approved: WageTotals; pending: WageTotals; defaults: {
       hourlyRate: number | null; transportFee: number | null } }>('/service/wage/mine', { month }),
@@ -270,13 +276,13 @@ export const wageApi = {
   create: (body: object) => api.post<WageClaim>('/service/wage', body),
   fromSessions: (body: object) => api.post<{ created: number }>('/service/wage/from-sessions', body),
   update: (id: number, body: object) => api.put<WageClaim>(`/service/wage/${id}`, body),
-  remove: (id: number) => api.delete(`/service/wage/${id}`),
-  list: (q: object) => api.get<Paged<WageClaim> & { summary: WageTotals; counts: Record<string, number> }>('/service/wage', q),
-  review: (ids: number[], status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number }>(
-    '/service/wage/review', { ids, status, reviewNote }),
+  remove: (id: number, updatedAt?: string) => api.delete(`/service/wage/${id}`, { updatedAt }),
+  list: (q: object) => api.get<Paged<WageClaim> & { asOf: string; snapshot: string; pendingCount: number; summary: WageTotals; counts: Record<string, number> }>('/service/wage', q),
+  review: (items: Pick<WageClaim, 'id' | 'updatedAt'>[], status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number; skipped: number }>(
+    '/service/wage/review', { items, status, reviewNote }),
   /** 按筛选条件处理全部待审核 */
-  reviewFilter: (filter: object, status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number }>(
-    '/service/wage/review', { filter, status, reviewNote }),
+  reviewFilter: (filter: object, asOf: string, snapshot: string, status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number; skipped: number }>(
+    '/service/wage/review', { filter, asOf, snapshot, status, reviewNote }),
   summary: (q: object) => api.get<{ month: string; items: WageSummaryRow[] }>('/service/wage/summary', q),
 }
 
@@ -298,12 +304,13 @@ export interface Reviewer extends ReviewScope {
   isSuper: boolean
   /** 未单独配置时按角色数据范围得到的默认范围 */
   defaultMode: 'ALL' | 'CAMPUS'
+  canManage: boolean
 }
 export const wageScopeApi = {
   mine: () => api.get<ReviewScope & { effective: ReviewMode; canReviewOwn: boolean }>('/service/wage/review-scope/me'),
   list: () => api.get<Reviewer[]>('/service/wage/review-scopes'),
-  save: (id: number, body: { mode: ReviewMode; campusIds: number[]; userIds: number[] }) => api.put<ReviewScope>(`/service/wage/review-scopes/${id}`, body),
-  reset: (id: number) => api.delete(`/service/wage/review-scopes/${id}`),
+  save: (id: number, body: { mode: ReviewMode; campusIds: number[]; userIds: number[]; updatedAt?: string | null }) => api.put<ReviewScope>(`/service/wage/review-scopes/${id}`, body),
+  reset: (id: number, updatedAt?: string | null) => api.delete(`/service/wage/review-scopes/${id}`, { updatedAt }),
 }
 
 // ---------------- 首页看板 ----------------
@@ -343,7 +350,7 @@ export interface PortalSlot {
   campus: IdName | null
   bookingNote?: string | null
 }
-export interface PortalBooking extends PortalSlot { canCancel: boolean; cancelLockAt: string }
+export interface PortalBooking extends PortalSlot { bookedAt?: string | null; canCancel: boolean; cancelLockAt: string }
 export interface PortalRecord {
   id: number
   kind: InterviewKind
@@ -373,7 +380,7 @@ export const portalApi = {
   slots: (kind: InterviewKind) => api.get<{ kind: InterviewKind; days: { date: string; weekday: number; items: PortalSlot[] }[] }>(
     '/service/portal/interview-slots', { kind }),
   book: (id: number, note?: string) => api.post<PortalSlot>(`/service/portal/interview-slots/${id}/book`, { note }),
-  cancel: (id: number) => api.post(`/service/portal/interview-slots/${id}/cancel`),
+  cancel: (id: number, bookedAt?: string | null) => api.post(`/service/portal/interview-slots/${id}/cancel`, { bookedAt: bookedAt ?? undefined }),
   interviews: () => api.get<{ bookings: PortalBooking[]; records: PortalRecord[] }>('/service/portal/interviews'),
   documents: () => api.get<DocRequest[]>('/service/portal/documents'),
   submitDocument: (body: object) => api.post<DocRequest>('/service/portal/documents', body),

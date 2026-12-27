@@ -41,10 +41,7 @@ const fit = ref(99)
 const MORE_W = 100
 function relayout() {
   const n = nav.value.length
-  if (mobile.value) {
-    fit.value = n <= 5 ? n : 4
-    return
-  }
+  if (mobile.value) return
   const box = navEl.value?.clientWidth ?? 0
   const ws = Array.from(measureEl.value?.children ?? []).map((e) => (e as HTMLElement).offsetWidth + 4)
   if (!box || !ws.length || ws.reduce((a, b) => a + b, 0) <= box) {
@@ -56,8 +53,15 @@ function relayout() {
   while (k < ws.length && used + ws[k] <= box) used += ws[k++]
   fit.value = Math.max(1, k)
 }
-const shown = computed(() => nav.value.slice(0, fit.value))
-const more = computed(() => nav.value.slice(fit.value))
+const priority = ['home', 'timetable', 'homework', 'grades', 'course'].map((key) => `/portal/${key}`)
+const shown = computed(() => {
+  if (!mobile.value) return nav.value.slice(0, fit.value)
+  const rank = (path: string) => priority.includes(path) ? priority.indexOf(path) : priority.length
+  return nav.value.filter((n) => n.path !== '/portal/makeup')
+    .sort((a, b) => rank(a.path) - rank(b.path)).slice(0, 4)
+    .map((n) => ({ ...n, title: priority.includes(n.path) ? t(`service.tabs.${n.path.split('/')[2]}`) : n.title }))
+})
+const more = computed(() => nav.value.filter((n) => !shown.value.some((item) => item.path === n.path)))
 const isActive = (path: string) => route.path === path || route.path.startsWith(path + '/')
 const moreActive = computed(() => more.value.some((n) => isActive(n.path)))
 let ro: ResizeObserver | undefined
@@ -84,13 +88,13 @@ function logout() {
         <router-link v-for="n in shown" :key="n.path" :to="n.path" class="nav-item" :class="{ active: isActive(n.path) }">
           <el-icon><component :is="n.icon" /></el-icon><span>{{ n.title }}</span>
         </router-link>
-        <el-dropdown v-if="more.length" trigger="click" :placement="mobile ? 'top-end' : 'bottom-end'" @command="(p: string) => router.push(p)">
+        <el-dropdown v-if="more.length" trigger="click" :max-height="mobile ? '65vh' : undefined" :placement="mobile ? 'top-end' : 'bottom-end'" @command="(p: string) => router.push(p)">
           <span class="nav-item" :class="{ active: moreActive }">
             <el-icon><MoreFilled /></el-icon><span>{{ t('common.more') }}</span>
           </span>
           <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="n in more" :key="n.path" :command="n.path" :class="{ 'more-active': isActive(n.path) }">
+            <el-dropdown-menu :class="{ 'mobile-more': mobile }">
+              <el-dropdown-item v-for="n in more" :key="n.path" :command="n.path" :class="{ 'more-active': isActive(n.path) }" :style="mobile ? { minHeight: '44px' } : undefined">
                 <el-icon><component :is="n.icon" /></el-icon>{{ n.title }}
               </el-dropdown-item>
             </el-dropdown-menu>
@@ -108,13 +112,19 @@ function logout() {
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item disabled>{{ auth.me?.name }} · {{ auth.me?.studentNo }}</el-dropdown-item>
+            <el-dropdown-item icon="Lock" @click="router.push('/portal/password')">{{ t('profile.changePassword') }}</el-dropdown-item>
             <el-dropdown-item v-if="ruleOn('guardianEnabled')" icon="Setting" @click="router.push('/portal/settings')">{{ t('res.privacy') }}</el-dropdown-item>
             <el-dropdown-item divided icon="SwitchButton" @click="logout">{{ t('layout.signOut') }}</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
     </header>
-    <main class="body"><router-view /></main>
+    <main class="body">
+      <el-alert v-if="auth.weakPassword && route.path !== '/portal/password'" type="warning" :closable="false">
+        {{ t('layout.weakPassword') }} <router-link to="/portal/password">{{ t('profile.changePassword') }}</router-link>
+      </el-alert>
+      <router-view />
+    </main>
   </div>
 </template>
 
@@ -134,12 +144,21 @@ function logout() {
 .avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #14b8a6); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; }
 .body { flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; }
 @media (max-width: 767px) {
-  .bar { padding: 0 12px; height: 54px; }
+  .bar { padding: 0 12px; height: 54px; gap: 8px; }
+  .bar > .brand { flex-shrink: 1; min-width: 0; }
+  .brand :deep(.text), .bar > .tag { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .brand :deep(.name) { overflow: hidden; text-overflow: ellipsis; }
+  .bar > .tag { max-width: 24vw; margin-right: auto; }
+  .bar :deep(.lang-btn), .bar :deep(.bell-btn), .user { min-height: 42px; min-width: 42px; }
+  .mobile-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(94vw, 460px); }
+  .mobile-more :deep(.el-dropdown-menu__item) { padding: 6px 12px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+  .mobile-more :deep(.el-icon) { flex-shrink: 0; }
   .top-nav { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; z-index: 10; justify-content: space-around; background: #fff; border-top: 1px solid var(--xh-border); padding: 4px 0 calc(4px + env(safe-area-inset-bottom)); }
-  .nav-item { flex-direction: column; gap: 2px; font-size: 11px; padding: 4px 6px; background: none !important; }
+  .nav-item { flex-direction: column; gap: 2px; font-size: 11px; padding: 4px 2px; min-height: 44px; justify-content: center; white-space: normal; text-align: center; overflow-wrap: anywhere; background: none !important; }
   .top-nav > * { flex: 1; min-width: 0; justify-content: center; }
-  .top-nav .nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .top-nav .el-dropdown .nav-item { width: 100%; }
   .nav-item .el-icon { font-size: 20px; }
-  .body { padding-bottom: 72px; }
+  .body { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
+@media (max-width: 359px) { .bar > .tag { display: none; } .bar > .brand { margin-right: auto; } }
 </style>

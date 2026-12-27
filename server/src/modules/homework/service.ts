@@ -9,7 +9,7 @@
  */
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { prisma, type Tx } from '../../lib/prisma'
 import { badRequest } from '../../lib/errors'
 import { campusLimit, hasPerm, inCampus, type Principal, type StaffPrincipal } from '../../plugins/auth'
 
@@ -64,7 +64,20 @@ export async function canManage(me: StaffPrincipal, a: AsgCore): Promise<boolean
 }
 
 export async function pendingHomework(me: StaffPrincipal): Promise<Prisma.AssignmentWhereInput> {
-  return { deletedAt: null, status: { not: 'DRAFT' }, submissions: { some: { status: 'SUBMITTED' } }, AND: [await scopeWhere(me, true)] }
+  return pendingWhere({ deletedAt: null, status: { not: 'DRAFT' }, AND: [await scopeWhere(me, true)] })
+}
+
+export async function pendingWhere(where: Prisma.AssignmentWhereInput): Promise<Prisma.AssignmentWhereInput> {
+  const candidates = await prisma.assignment.findMany({
+    where: { ...where, submissions: { some: { status: 'SUBMITTED' } } },
+    select: { id: true, targets: { where: { exempt: false }, select: { studentId: true } },
+      submissions: { select: { studentId: true, version: true, status: true } } },
+  })
+  const pending = candidates.filter((a) => {
+    const latest = latestByStudent(a.submissions)
+    return a.targets.some((t) => latest.get(t.studentId)?.status === 'SUBMITTED')
+  })
+  return { ...where, id: { in: pending.map((a) => a.id) } }
 }
 
 /** 作业列表的数据范围；mine = 只看本人相关的（「待批改」工作台用） */
@@ -93,16 +106,16 @@ export async function scopeWhere(me: StaffPrincipal, mine = false): Promise<Pris
 // ============================================================
 
 /** 当前应交名单：班课的在籍名单，或 VIP 课时包的学员 */
-export async function rosterOf(a: { classGroupId: number | null; vipPackageId: number | null }): Promise<number[]> {
+export async function rosterOf(a: { classGroupId: number | null; vipPackageId: number | null }, tx: Tx = prisma): Promise<number[]> {
   if (a.classGroupId) {
-    const rows = await prisma.classGroupStudent.findMany({
+    const rows = await tx.classGroupStudent.findMany({
       where: { classGroupId: a.classGroupId, student: { deletedAt: null } },
       select: { studentId: true },
     })
     return rows.map((r) => r.studentId)
   }
   if (a.vipPackageId) {
-    const p = await prisma.vipPackage.findUnique({ where: { id: a.vipPackageId }, select: { studentId: true } })
+    const p = await tx.vipPackage.findUnique({ where: { id: a.vipPackageId }, select: { studentId: true } })
     return p ? [p.studentId] : []
   }
   return []
@@ -133,7 +146,7 @@ export const effectiveDue = (a: { dueAt: Date }, t?: { dueAt: Date | null } | nu
 export interface Counts { total: number; submitted: number; toGrade: number; graded: number; returned: number; missing: number; late: number }
 
 /** 各作业的提交统计（免交的不计入） */
-export async function summarize(ids: number[]): Promise<Map<number, Counts>> {
+export async function summarize(ids: number[], oldest?: Map<number, Date>): Promise<Map<number, Counts>> {
   const out = new Map<number, Counts>()
   if (!ids.length) return out
   const [targets, subs] = await Promise.all([
@@ -155,7 +168,11 @@ export async function summarize(ids: number[]): Promise<Map<number, Counts>> {
     const st = stateOf(false, l)
     c.total++
     if (st === 'SUBMITTED' || st === 'GRADED') c.submitted++
-    if (st === 'SUBMITTED') c.toGrade++
+    if (st === 'SUBMITTED') {
+      c.toGrade++
+      const prev = oldest?.get(t.assignmentId)
+      if (oldest && l && (!prev || l.submittedAt < prev)) oldest.set(t.assignmentId, l.submittedAt)
+    }
     if (st === 'GRADED') c.graded++
     if (st === 'RETURNED') c.returned++
     if (st === 'TODO' || st === 'RETURNED') c.missing++
@@ -193,7 +210,7 @@ export async function bindFiles(
   tx: Prisma.TransactionClient,
   urls: string[],
   owner: { studentId?: number; userId?: number },
-  target: { role: 'ATTACHMENT' | 'SUBMISSION' | 'FEEDBACK'; assignmentId: number; submissionId?: number },
+  target: { role: 'ATTACHMENT' | 'SUBMISSION' | 'FEEDBACK'; assignmentId: number; submissionId?: number; retained?: FileRef[] },
 ): Promise<FileRef[]> {
   const uniq = [...new Set(urls)]
   if (!uniq.length) return []
@@ -203,13 +220,16 @@ export async function bindFiles(
   for (const url of uniq) {
     const f = byUrl.get(url)
     const mine = f && (owner.studentId ? f.studentId === owner.studentId : f.userId === owner.userId)
-    if (!f || !mine || (f.assignmentId != null && f.assignmentId !== target.assignmentId)) throw badRequest('文件地址无效，请重新上传')
+    const retained = f && f.role === target.role && f.assignmentId === target.assignmentId && target.retained?.some((x) => x.url === url)
+    if (!f || (!mine && !retained) || (f.role && f.role !== target.role) || (f.assignmentId != null && f.assignmentId !== target.assignmentId) ||
+      (f.role === 'FEEDBACK' && f.submissionId !== target.submissionId)) throw badRequest('文件地址无效，请重新上传')
     out.push({ url: f.url, name: f.name, size: f.size })
   }
-  await tx.homeworkFile.updateMany({
+  const bound = await tx.homeworkFile.updateMany({
     where: { url: { in: uniq }, role: null },
     data: { role: target.role, assignmentId: target.assignmentId, submissionId: target.submissionId ?? null },
   })
+  if (bound.count !== rows.filter((f) => !f.role).length) throw badRequest('文件地址无效，请重新上传')
   return out
 }
 

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDict } from '@/stores/dict'
 import { fmtDate, fmtDateTime, fmtTime, tz } from '@/utils/time'
 import DictTag from '@/components/DictTag.vue'
-import { portalApi, type InterviewKind, type PortalBooking, type PortalRecord } from '../api'
+import { portalApi, type InterviewKind, type PortalBooking, type PortalRecord, type PortalSlot } from '../api'
 import PortalSurface from './components/PortalSurface.vue'
 
 const { t: tr } = useI18n()
@@ -23,8 +23,6 @@ const busy = ref(false)
 const now = ref(Date.now())
 const cancelHours = computed(() => dict.rules?.interviewCancelLockHours ?? 8)
 const cancelHint = computed(() => tr('service.text.bookingsCannotBeCancelledWithin8HoursOfThe', { hours: cancelHours.value }))
-const confirmText = computed(() => dict.rules?.interviewConfirmText.trim()
-  || tr('service.interview.confirmText', { hours: cancelHours.value }))
 let serial = 0
 const timer = window.setInterval(() => {
   now.value = Date.now()
@@ -55,7 +53,14 @@ async function load() {
 function canCancel(b: PortalBooking) {
   return b.canCancel && tz(b.cancelLockAt).valueOf() > now.value
 }
-async function book(id: number) {
+function placeOf(s: PortalSlot) {
+  const campus = s.campus?.name?.trim(), room = s.location?.trim()
+  if (!campus || !room) return campus || room || tr('service.text.locationToBeAnnounced')
+  if (room.startsWith(campus)) return room
+  const [prefix, ...rest] = room.split(/\s+/)
+  return prefix.length >= 3 && rest.length && campus.endsWith(prefix) ? [campus, ...rest].join(' ') : `${campus} · ${room}`
+}
+async function book(s: PortalSlot) {
   if (busy.value)
     return
   busy.value = true
@@ -64,16 +69,26 @@ async function book(id: number) {
     if (!dict.rules)
       return
     try {
-      await ElMessageBox.confirm(confirmText.value, tr('service.text.confirmBooking'), {
-        confirmButtonText: tr('service.text.bookNow'),
+      const deadline = new Date(Date.parse(s.startAt) - cancelHours.value * 3600000)
+      const place = s.online ? tr('service.text.online') : placeOf(s)
+      const custom = dict.rules.interviewConfirmText.trim()
+      const message = h('div', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, [
+        `${tz(s.startAt).format('YYYY-MM-DD ddd HH:mm')}–${fmtTime(s.endAt)}`,
+        `${s.host.name} · ${place}`, tr('service.svc.cancelBy', { time: fmtDateTime(deadline) }), custom,
+      ].filter(Boolean).join('\n'))
+      const title = tr('service.text.bookings', { kind: tr(s.kind === 'EXAM' ? 'service.text.interview' : 'service.text.consultation') })
+      await ElMessageBox.confirm(message, title, {
+        confirmButtonText: tr('service.text.confirmBooking2'),
         cancelButtonText: tr('service.text.goBack'),
       })
     } catch {
       return
     }
-    await portalApi.book(id)
+    await portalApi.book(s.id)
     ElMessage.success(tr('service.text.bookingConfirmed'))
     await load()
+    await nextTick()
+    document.getElementById(`booking-${s.id}`)?.scrollIntoView({ block: 'center' })
   } catch {
     await load()
   } finally {
@@ -90,7 +105,7 @@ async function cancel(b: PortalBooking) {
     } catch {
       return
     }
-    await portalApi.cancel(b.id)
+    await portalApi.cancel(b.id, b.bookedAt)
     ElMessage.success(tr('service.text.bookingCancelled'))
     await load()
   } catch {
@@ -131,13 +146,13 @@ onMounted(load)
       <el-alert v-if="failed" :title="tr('service.text.couldNotLoadBookingData')" type="error" :closable="false">
         <el-button link @click="load">{{ tr('service.text.retry') }}</el-button>
       </el-alert>
-      <div v-loading="loading">
+      <div v-else v-loading="loading">
         <section class="page-card">
           <h3 class="page-title">{{ tr('service.text.availableTimeSlots') }}</h3>
           <div v-for="day in days" :key="day.date" class="day">
             <h4>{{ day.date }}
               ·
-              {{ tz(day.date).format('ddd') }}</h4>
+              {{ tz(day.items[0].startAt).format('ddd') }}</h4>
             <div class="card-grid">
               <article v-for="s in day.items" :key="s.id" class="item-card">
                 <h4>{{ s.title }}</h4>
@@ -148,11 +163,9 @@ onMounted(load)
                   {{ s.host.name }}
                   ·
                   {{ s.online ? tr('service.text.online') : tr('service.text.inPerson') }}
-                  <br>
-                  {{ s.campus?.name }}
-                  {{ s.location }}
+                  <template v-if="!s.online || s.campus || s.location"><br>{{ placeOf(s) }}</template>
                 </p>
-                <el-button type="primary" class="submit-button" :disabled="busy" @click="book(s.id)">{{ tr('service.text.book') }}</el-button>
+                <el-button type="primary" class="submit-button" :disabled="busy" @click="book(s)">{{ tr('service.text.book') }}</el-button>
               </article>
             </div>
           </div>
@@ -161,7 +174,7 @@ onMounted(load)
         <section class="page-card">
           <h3 class="page-title">{{ tr('service.text.myBookings') }}</h3>
           <div class="card-grid">
-            <article v-for="b in bookings.filter(b => b.kind === kind)" :key="b.id" class="item-card">
+            <article v-for="b in bookings.filter(b => b.kind === kind)" :id="`booking-${b.id}`" :key="b.id" class="item-card">
               <div class="row">
                 <h4>{{ b.title }}</h4>
                 <DictTag dict="slotStatuses" :value="b.status" />
@@ -174,10 +187,14 @@ onMounted(load)
                 ·
                 {{ b.online ? tr('service.text.online') : b.location || b.campus?.name || tr('service.text.locationToBeAnnounced') }}
               </p>
+              <p v-if="b.online && b.location" class="meta preserve" style="overflow-wrap:anywhere">
+                <a v-if="/^https?:\/\/\S+$/i.test(b.location)" :href="b.location" target="_blank" rel="noopener noreferrer">{{ b.location }}</a>
+                <template v-else>{{ b.location }}</template>
+              </p>
               <p v-if="b.bookingNote" class="meta preserve">{{ tr('service.text.bookingNotes') }}
                 {{ b.bookingNote }}</p>
-              <el-button :disabled="busy || !canCancel(b)" @click="cancel(b)">{{ tr('service.text.cancelBooking') }}</el-button>
-              <p v-if="!canCancel(b) && b.status === 'BOOKED'" class="meta">{{ cancelHint }}</p>
+              <el-button v-if="b.status === 'BOOKED' && canCancel(b)" :disabled="busy" @click="cancel(b)">{{ tr('service.text.cancelBooking') }}</el-button>
+              <p v-if="b.status === 'BOOKED'" class="meta">{{ tr('service.svc.cancelBy', { time: fmtDateTime(b.cancelLockAt) }) }}</p>
             </article>
           </div>
           <el-empty v-if="!loading && !bookings.some(b => b.kind === kind)" :description="tr('service.text.noBookings')" :image-size="60" />

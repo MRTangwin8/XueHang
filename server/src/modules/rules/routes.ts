@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { parse } from '../../lib/http'
 import { audit } from '../../lib/audit'
 import { listEditableDicts, resetDict, resetRules, saveDict, saveRules } from '../../lib/rules'
-import { DEFAULT_RULES, RULES } from '../../dict'
+import { DEFAULT_RULES, RULES, type Rules } from '../../dict'
 import { perm, staff } from '../../plugins/auth'
 
 export default async function (app: FastifyInstance) {
@@ -20,13 +20,15 @@ export default async function (app: FastifyInstance) {
   })
 
   app.put('/', guard, async (req) => {
-    const rules = await saveRules(req.body)
-    await audit(req, 'update', 'Rules', 'rules', req.body)
+    const { original, ...patch } = parse(z.object({ original: z.record(z.string(), z.unknown()).optional() }).passthrough(), req.body)
+    const rules = await saveRules(patch, original as Partial<Rules> | undefined)
+    await audit(req, 'update', 'Rules', 'rules', patch)
     return { rules, defaults: DEFAULT_RULES }
   })
 
   app.post('/reset', guard, async (req) => {
-    const rules = await resetRules()
+    const { original } = parse(z.object({ original: z.record(z.string(), z.unknown()).optional() }), req.body ?? {})
+    const rules = await resetRules(original as Partial<Rules> | undefined)
     await audit(req, 'reset', 'Rules', 'rules')
     return { rules, defaults: DEFAULT_RULES }
   })
@@ -42,7 +44,8 @@ export default async function (app: FastifyInstance) {
 
   app.post('/dicts/:key/reset', guard, async (req) => {
     const { key } = parse(z.object({ key: z.string() }), req.params)
-    await resetDict(key)
+    const { version } = parse(z.object({ version: z.string().optional() }), req.body ?? {})
+    await resetDict(key, version)
     await audit(req, 'reset', 'Dict', key)
     return listEditableDicts()
   })

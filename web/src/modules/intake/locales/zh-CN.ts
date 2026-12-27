@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "待校方审核",
+    checkDocs: "有未确认材料，请校方核对",
+    handoff: "入境已登记，请交由有新学员报名权限的人员办理入学。",
+    remainingDocs: "必交材料：还需上传 {n} 份，待学校审核 {review} 份",
+    allSent: "必交材料已提交，请等待学校审核。",
+    allChecked: "学校已确认全部必交材料。",
+    uploaded: "已上传，等待学校审核，无需再次提交。",
+    latestLink: "如收到多封邮件，请使用最新链接。",
+    linkSent: "材料提交链接已发送至 {email}",
+    confirmDoc: "确认材料",
+    noResult: "暂无结果",
+    applicantCount: "出愿人数",
+    templateRule: "新增出愿者时优先使用对应国籍的模板，未匹配时使用默认模板。",
+    otherCountries: "其他未单独设置的国籍",
+    appliesTo: "适用国籍",
+    itemCount: "{n} 项",
+    addTemplate: "新增材料模板",
+    workHint: "未确认必交材料、已逾期或 7 天内到期",
+    "exportFiltered": "导出当前筛选结果",
+    "replaceFirst": "材料已满五份，请先删除要替换的文件，再要求补正",
+    "exportTerm": "导出整个入学期",
+    "lateEntry": "预计入境日晚于 COE 到期日",
+    "fixedAdvisor": "如需变更，请先修改出愿负责人",
+    "optional": "选交",
     "list": "出愿者",
     "CHANGE_TERM": "更换入学期",
     "termWarning": "换期后原材料链接失效，请重新发送。",
@@ -80,6 +104,8 @@ export default {
     "preview": "预览",
     "download": "下载",
     "sendBack": "退回",
+    "missingSite": "生成提交链接前，请先设置有效的系统访问地址。",
+    "askAdmin": "请联系管理员设置。",
     "linkEntry": "学生通过链接上传",
     "linkHint": "将链接发给学生，可上传未提交或需补正的材料。生成新链接后，旧链接失效。",
     "drop": "上传或拖入文件",
@@ -231,7 +257,7 @@ export default {
     "withdrawn": "辞退",
     "arrived": "已入国",
     "enrolled": "已转在读",
-    "hint": "关闭后停止公开提交和提醒。公开文件大小还受全局上传上限限制。请在邮件设置中配置系统访问地址。"
+    "hint": "关闭后停止公开提交和提醒。公开文件大小还受全局上传上限限制。请先在「邮件（SMTP）设置」中填写系统访问地址。"
   },
   "system": {
     "rules": {

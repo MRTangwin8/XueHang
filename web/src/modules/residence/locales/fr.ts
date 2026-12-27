@@ -1,8 +1,27 @@
 export default {
   "res": {
-    "title": "Séjour",
-    "list": "Liste des séjours",
-    "cases": "Suivi du séjour",
+    verifyRecord: "Vérifier les présences et consigner le suivi",
+    saveCase: "Enregistrer et marquer comme traité",
+    statMonth: "Mois du relevé",
+    ratePeriod: "Période de présence",
+    expiredDays: "Jours depuis expiration : {n}",
+    searchFirst: "Filtres modifiés. Relancez la recherche avant d’exporter.",
+    filingTitle: "Changements de statut à déclarer sous 14 jours",
+    pendingFiling: "À déclarer",
+    filed: "Déclaré",
+    fileAction: "Enregistrer la déclaration",
+    confirmFiling: "Confirmer la déclaration",
+    filingHint: "Si la gestion du séjour est activée, une déclaration est créée uniquement à la date d’effet d’un abandon, d’une exclusion, de l’obtention du diplôme ou de la fin du cursus pour un élève dont les données de séjour sont renseignées. L’échéance est fixée 14 jours après cette date.",
+    noFiling: "Aucun changement de statut à déclarer.",
+    "triggerRate": "Présence à l’alerte",
+    "currentRate": "Présence actuelle",
+    "verify": "Vérifier les présences",
+    "disabled": "L’établissement a désactivé les bulletins des responsables légaux.",
+    "network": "Impossible de charger le bulletin. Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "title": "Statut de séjour",
+    "list": "Statuts et dates de fin de séjour",
+    "cases": "Suivi du statut de séjour",
     "nationality": "Nationalité",
     "status": "Statut de séjour",
     "expiresAt": "Fin du séjour",
@@ -44,12 +63,12 @@ export default {
   "system": {
     "rules": {
       "groups": {
-        "residence": "Séjour",
+        "residence": "Statut de séjour",
         "guardian": "Bulletin aux responsables"
       },
       "fields": {
-        "residenceEnabled": "Activer le suivi des séjours",
-        "residencePortal": "Afficher le séjour aux étudiants",
+        "residenceEnabled": "Activer le suivi des statuts de séjour",
+        "residencePortal": "Afficher le statut de séjour aux élèves",
         "residenceRemindDays": "Préavis en jours (Entrée)",
         "residenceUnitMinutes": "Minutes par unité",
         "residenceLeaveCounts": "Compter les absences justifiées comme présence",
@@ -66,18 +85,18 @@ export default {
       "residenceStatuses": "Statut de séjour"
     },
     "permGroups": {
-      "residence": "Séjour"
+      "residence": "Statut de séjour"
     },
     "perms": {
       "residence": {
-        "view": "Consulter le séjour",
+        "view": "Consulter le statut de séjour",
         "manage": "Modifier, exporter et accompagner"
       }
     }
   },
   "home": {
     "todos": {
-      "residence": "Suivi du séjour"
+      "residence": "Suivi du statut de séjour"
     }
   }
 }

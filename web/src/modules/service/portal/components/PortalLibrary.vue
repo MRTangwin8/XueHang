@@ -170,6 +170,9 @@ watch(() => [query.value, page.value, classGroupId.value, props.mode], () => {
 </template>
 
 <style scoped>
+.toolbar > .el-input { flex: 1 1 150px; min-width: 0; }
+.toolbar > .el-button { flex: 0 0 auto; }
+.results .list-link:last-of-type { border-bottom: 0; padding-bottom: 0; }
 .results {
   min-height: 100px;
 }

@@ -6,7 +6,7 @@
  * 测试数据库连接与执行安装都必须提供安装码（防止抢先安装、借数据库测试探测内网）。
  */
 import Fastify from 'fastify'
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { accessSync, constants, existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { ensureDriver, providerOf, setupDatabase, type DbProvider } from '../lib/dbsetup'
 import { zStrongPassword } from '../lib/password'
+import { LEGACY_TZ, timezoneSchema } from '../lib/time'
 import { DATA_DIR, ENV_FILE, SERVER_ROOT, SQLITE_DIR, SQLITE_URL, TOKEN_FILE } from '../lib/paths'
 import { registerWebStatic } from '../lib/webstatic'
 import { DEFAULT_PRESET, PRESET_RULES, presetRuleError, presetSummaries } from '../lib/presets-data'
@@ -36,7 +37,7 @@ const installSchema = z.object({
   campus: z.object({
     name: z.string().trim().min(1).max(50),
     code: z.string().trim().min(1).max(20),
-    timezone: z.string().trim().min(1).max(60).default('Asia/Tokyo'),
+    timezone: timezoneSchema.default(LEGACY_TZ),
   }),
   admin: z.object({
     staffNo: z.string().trim().regex(/^[A-Za-z0-9_.\-]{2,30}$/, '工号只能包含字母、数字、下划线、点和短横线（2–30 位）'),
@@ -48,10 +49,13 @@ const installSchema = z.object({
   /** 演示数据的账号保留公开的演示密码（只用于公开演示站）；否则改为随机密码 */
   keepDemoPasswords: z.boolean().default(false),
   /** 数据库里已有表时，确认清空后再安装 */
+  resetProof: z.string().optional(),
   resetExisting: z.boolean().default(false),
   preset: z.string().trim().max(30).default(DEFAULT_PRESET),
   presetRules: z.array(z.enum(PRESET_RULES)).default([]),
-}).superRefine(({ preset, presetRules }, ctx) => {
+}).superRefine(({ preset, presetRules, demoData, admin }, ctx) => {
+  if (demoData && /^(demo|jw0[12]|sales0[12]|sw01|t0[1-9]|t10)$/i.test(admin.staffNo))
+    ctx.addIssue({ code: 'custom', path: ['admin', 'staffNo'], message: '工号与演示账号重复，请更换工号' })
   const message = presetRuleError(preset, presetRules)
   if (message) ctx.addIssue({ code: 'custom', path: ['preset'], message })
 })
@@ -100,27 +104,42 @@ async function listTables(conn: SqlConn, kind: 'mysql' | 'postgresql'): Promise<
   return rows.map((r) => String(r.t ?? (r as { TABLE_NAME?: string }).TABLE_NAME))
 }
 
+const proofKey = randomBytes(32)
+export function resetProof(db: DbInput, tables: string[]) {
+  return createHmac('sha256', proofKey).update(JSON.stringify([db, [...tables].sort()])).digest('hex')
+}
+function sqliteTarget(full: string) {
+  if (!existsSync(full)) return []
+  const { size, mtimeMs, ino } = statSync(full)
+  return size ? [JSON.stringify([full, size, mtimeMs, ino])] : []
+}
+
 /** 测试数据库连通性（不建表），并返回库里已有的表数量 */
-async function testConnection(db: DbInput, log: (s: string) => void): Promise<{ version: string; existingTables: number }> {
+async function testConnection(db: DbInput, log: (s: string) => void) {
   if (db.type === 'sqlite') {
     accessSync(SQLITE_DIR, constants.W_OK)
     const file = SQLITE_URL.slice(5)
-    const exists = existsSync(path.isAbsolute(file) ? file : path.join(SERVER_ROOT, file)) && statSync(path.isAbsolute(file) ? file : path.join(SERVER_ROOT, file)).size > 0
-    return { version: `SQLite：数据文件将保存在 ${DATA_DIR ? file : 'server/prisma/data.db'}`, existingTables: exists ? 1 : 0 }
+    const tables = sqliteTarget(path.isAbsolute(file) ? file : path.join(SERVER_ROOT, file))
+    return { version: `SQLite：数据文件将保存在 ${DATA_DIR ? file : 'server/prisma/data.db'}`, existingTables: tables.length, resetProof: resetProof(db, tables) }
   }
   const { conn, version, kind } = await openConn(db, log)
   try {
-    return { version, existingTables: (await listTables(conn, kind)).length }
+    const tables = await listTables(conn, kind)
+    return { version, existingTables: tables.length, resetProof: resetProof(db, tables) }
   } finally {
     await conn.end()
   }
 }
 
 /** 清空目标库里已有的全部表（用户在安装向导里确认后才执行） */
-async function dropAllTables(db: DbInput, log: (s: string) => void) {
+async function dropAllTables(db: DbInput, log: (s: string) => void, proof?: string) {
+  const verify = (tables: string[]) => {
+    if (proof !== resetProof(db, tables)) throw new Error('数据库目标或表清单已变化，请重新测试连接并确认清空')
+  }
   if (db.type === 'sqlite') {
     const file = SQLITE_URL.slice(5)
     const full = path.isAbsolute(file) ? file : path.join(SERVER_ROOT, file)
+    verify(sqliteTarget(full))
     if (existsSync(full)) {
       const backup = `${full}.bak-${Date.now()}`
       renameSync(full, backup)
@@ -131,6 +150,7 @@ async function dropAllTables(db: DbInput, log: (s: string) => void) {
   const { conn, kind } = await openConn(db, log)
   try {
     const tables = await listTables(conn, kind)
+    verify(tables)
     if (kind === 'mysql') {
       await conn.query('SET FOREIGN_KEY_CHECKS = 0')
       for (const t of tables) await conn.query(`DROP TABLE IF EXISTS \`${t.replace(/`/g, '``')}\``)
@@ -181,6 +201,11 @@ interface Job {
   error?: string
 }
 
+export function supportedNode(version: string) {
+  const [major, minor] = version.split('.').map(Number)
+  return (major === 22 && minor >= 12) || major >= 24
+}
+
 export async function buildInstallApp(onInstalled: () => void) {
   const app = Fastify({ logger: true, bodyLimit: 64 * 1024 })
   // 安装码：6 位数字 + 6 位字母数字，易于抄写
@@ -217,7 +242,7 @@ export async function buildInstallApp(onInstalled: () => void) {
     }
     return {
       node: process.version,
-      nodeOk: Number(process.versions.node.split('.')[0]) >= 22,
+      nodeOk: supportedNode(process.versions.node),
       serverWritable: writable(SERVER_ROOT),
       prismaWritable: writable(path.join(SERVER_ROOT, 'prisma')) && writable(SQLITE_DIR),
       platform: `${process.platform} ${process.arch}`,
@@ -237,7 +262,7 @@ export async function buildInstallApp(onInstalled: () => void) {
     const logs: string[] = []
     try {
       const r = await testConnection(b.data.db, (s) => logs.push(s))
-      return { ok: true, version: r.version, existingTables: r.existingTables }
+      return { ok: true, ...r }
     } catch (e) {
       return reply.status(400).send({ code: 'DB_ERROR', message: `连接失败：${(e as Error).message}`, details: logs.join('') })
     }
@@ -264,7 +289,7 @@ export async function buildInstallApp(onInstalled: () => void) {
         if (existingTables > 0) {
           if (!b.resetExisting) throw new Error(`目标数据库中已有 ${existingTables} 张表。请换一个空数据库，或在安装向导中勾选「清空已有的表」后重试`)
           log('0/3 清空数据库中已有的表…\n')
-          await dropAllTables(b.db, log)
+          await dropAllTables(b.db, log, b.resetProof)
         }
         log('1/3 初始化数据库…\n')
         await setupDatabase(url, log)

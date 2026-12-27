@@ -10,7 +10,7 @@ import { downloadFile, useDialogWidth, useIsMobile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import { computeTotal, passLine } from '@/utils/edu'
 import AssessmentDialog from '../components/AssessmentDialog.vue'
-import { gradesApi, type AssessmentDetail, type AssessmentRow } from '../api'
+import { gradesApi, type AssessmentDetail, type AssessmentRow, type ScoreRow } from '../api'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -18,9 +18,14 @@ const router = useRouter()
 const dict = useDict()
 const isMobile = useIsMobile()
 const dlgWidth = useDialogWidth('560px')
+function backToList() {
+  const { list, ...query } = route.query
+  router.push({ path: '/students/grades', query: list === '1' ? query : {} })
+}
 const id = computed(() => Number(route.params.id))
 
 interface EditRow {
+  updatedAt: string
   studentId: number
   studentNo: string
   name: string
@@ -29,6 +34,7 @@ interface EditRow {
   absent: boolean
   comment: string
   rank: number | null
+  was: Pick<ScoreRow, 'scores' | 'total' | 'absent' | 'comment'>
   dirty: boolean
 }
 
@@ -36,14 +42,42 @@ const a = ref<AssessmentDetail | null>(null)
 const rows = ref<EditRow[]>([])
 const loading = ref(false)
 const saving = ref(false)
+const conflictMessage = ref('')
 const tab = ref('entry')
 
-async function load() {
+/** 冲突后重新载入：没有冲突的录入继续保留，冲突的格子换成最新值 */
+function keepEdits(old: EditRow[]) {
+  for (const r of rows.value) {
+    const mine = old.find((x) => x.dirty && x.studentId === r.studentId)
+    if (!mine) continue
+    const keep = <T,>(was: T, now: T, next: T) => {
+      if ((next ?? null) === (was ?? null) || (now ?? null) !== (was ?? null)) return now
+      r.dirty = true
+      return next
+    }
+    // 我标了缺考、别人刚录了分：以分数为准，不悄悄清掉
+    const scored = r.total !== mine.was.total || conf.value.subjects.some((s) => (r.scores[s.key] ?? null) !== (mine.was.scores[s.key] ?? null))
+    if (!mine.absent || !scored) r.absent = keep(mine.was.absent, r.absent, mine.absent)
+    r.comment = keep(mine.was.comment ?? '', r.comment, mine.comment)
+    if (r.absent || mine.absent) continue
+    r.total = keep(mine.was.total, r.total, mine.total)
+    for (const s of conf.value.subjects) r.scores[s.key] = keep(mine.was.scores[s.key], r.scores[s.key], mine.scores[s.key])
+  }
+}
+
+async function load(keep = false) {
   loading.value = true
   try {
     const d = await gradesApi.get(id.value)
+    if (keep && d.configVersion !== a.value?.configVersion) {
+      if (!await ElMessageBox.confirm(t('grades.detail.leaveConfirm'), t('common.confirmTitle'), { type: 'warning' }).catch(() => false)) return
+      keep = false
+    }
+    const old = rows.value
+    conflictMessage.value = ''
     a.value = d
     rows.value = d.rows.map((r) => ({
+      updatedAt: r.updatedAt,
       studentId: r.studentId,
       studentNo: r.student.studentNo,
       name: r.student.name,
@@ -52,8 +86,10 @@ async function load() {
       absent: r.absent,
       comment: r.comment ?? '',
       rank: r.rank,
+      was: { scores: { ...r.scores }, total: r.total, absent: r.absent, comment: r.comment },
       dirty: false,
     }))
+    if (keep) keepEdits(old)
   } finally {
     loading.value = false
   }
@@ -71,18 +107,41 @@ const low = (key: string, v: number | null | undefined) => {
 }
 
 async function save() {
-  if (!a.value) return
+  if (!a.value || saving.value) return false
   const changed = rows.value.filter((r) => r.dirty)
-  if (!changed.length) return ElMessage.info(t('grades.detail.nothingToSave'))
+  if (!changed.length) return true
   saving.value = true
   try {
-    await gradesApi.saveScores(a.value.id, changed.map((r) => ({ studentId: r.studentId, scores: r.absent ? {} : r.scores, total: manual.value ? r.total : null,
-      absent: r.absent, comment: r.comment || null })))
+    await gradesApi.saveScores(a.value.id, changed.map((r) => ({ studentId: r.studentId, was: r.was, scores: r.absent ? {} : r.scores, total: manual.value ? r.total : null,
+      absent: r.absent, comment: r.comment || null })), a.value.configVersion)
     ElMessage.success(t('grades.detail.savedN', { p1: changed.length }))
     await load()
+    return true
+  } catch (err: any) {
+    if (err.response?.status === 409) conflictMessage.value = err.response.data.message
+    return false
   } finally {
     saving.value = false
   }
+}
+
+async function beforeAction() {
+  if (saving.value || loading.value) return false
+  if (!dirtyCount.value) return true
+  try {
+    await ElMessageBox.confirm(t('grades.detail.saveFirst'), t('common.confirmTitle'), {
+      type: 'warning', confirmButtonText: t('common.save'),
+    })
+  } catch {
+    return false
+  }
+  return save()
+}
+
+async function openDialog(kind: 'edit' | 'add') {
+  if (!await beforeAction()) return
+  if (kind === 'edit') editDlg.value = true
+  else addDlg.value = true
 }
 
 onBeforeRouteLeave(async () => {
@@ -94,7 +153,7 @@ onBeforeRouteLeave(async () => {
 const addDlg = ref(false)
 const addIds = ref<number[]>([])
 async function addStudents(fromClass = false) {
-  if (!a.value) return
+  if (!a.value || !await beforeAction()) return
   const r = await gradesApi.addStudents(a.value.id, fromClass ? { fromClass: true } : { studentIds: addIds.value })
   ElMessage.success(t('grades.detail.addedN', { p1: r.added }))
   addDlg.value = false
@@ -102,9 +161,12 @@ async function addStudents(fromClass = false) {
   load()
 }
 async function removeStudent(r: EditRow) {
-  if (!a.value) return
+  const edited = r.dirty
+  if (!a.value || !await beforeAction()) return
+  const current = rows.value.find(x => x.studentId === r.studentId)
+  if (!current) return
   await ElMessageBox.confirm(t('grades.detail.removeConfirm', { p1: r.name }), t('common.confirmTitle'), { type: 'warning' })
-  await gradesApi.removeStudent(a.value.id, r.studentId)
+  await gradesApi.removeStudent(a.value.id, r.studentId, edited ? current.updatedAt : r.updatedAt)
   load()
 }
 
@@ -115,16 +177,23 @@ const pasteErrors = ref<string[]>([])
 const pasteHint = computed(() => [t('auth.studentNo'), ...conf.value.subjects.map((s) => s.name)].join(' ⇥ '))
 function applyPaste() {
   const errs: string[] = []
-  let n = 0
+  const changes = new Map<EditRow, EditRow>()
   const absentWords = ['缺考', '缺', 'absent', 'abs', '欠席'] // i18n-ignore 粘贴时可识别的「缺考」写法
   for (const [i, line] of pasteText.value.split(/\r?\n/).entries()) {
     if (!line.trim()) continue
     const cells = line.split(/\t|,/).map((c) => c.trim())
-    const row = rows.value.find((r) => r.studentNo === cells[0] || r.name === cells[0])
-    if (!row) {
+    const number = rows.value.find(r => r.studentNo === cells[0])
+    const matches = number ? [number] : rows.value.filter(r => r.name === cells[0])
+    const target = matches[0]
+    if (!target) {
       if (i > 0 || /\d/.test(cells[0])) errs.push(t('grades.detail.pasteUnknown', { p1: i + 1, p2: cells[0] }))
       continue
     }
+    if (matches.length > 1 || changes.has(target)) {
+      errs.push(t('grades.detail.pasteDuplicate', { n: i + 1, name: cells[0] }))
+      continue
+    }
+    const row = { ...target, scores: { ...target.scores } }
     const vals = cells.slice(1)
     if (vals.some((v) => absentWords.includes(v.toLowerCase()))) {
       row.absent = true
@@ -137,28 +206,37 @@ function applyPaste() {
         if (!Number.isFinite(num) || num < 0 || num > s.max) errs.push(t('grades.detail.pasteBad', { p1: i + 1, p2: s.name, p3: v }))
         else row.scores[s.key] = num
       })
-      if (manual.value && vals[conf.value.subjects.length] !== undefined && vals[conf.value.subjects.length] !== '')
-        row.total = Number(vals[conf.value.subjects.length])
+      const raw = vals[conf.value.subjects.length]
+      if (manual.value && raw) {
+        const total = Number(raw)
+        if (!Number.isFinite(total) || total < 0 || total > a.value!.stats.summary.fullMark)
+          errs.push(t('grades.detail.pasteBad', { p1: i + 1, p2: t('students.messages.total'), p3: raw }))
+        else row.total = total
+      }
     }
     row.dirty = true
-    n++
+    changes.set(target, row)
   }
   pasteErrors.value = errs
-  if (n) ElMessage.success(t('grades.detail.pasteApplied', { p1: n }))
-  if (!errs.length) pasteDlg.value = false
+  if (errs.length) return
+  for (const [target, row] of changes) Object.assign(target, row)
+  if (changes.size) ElMessage.success(t('grades.detail.pasteApplied', { p1: changes.size }))
+  pasteDlg.value = false
 }
 
 // ---------- 其他操作 ----------
 const editDlg = ref(false)
 const asRow = computed(() => a.value as unknown as AssessmentRow)
 async function togglePublish() {
-  if (!a.value) return
-  await gradesApi.publish(a.value.id, !a.value.published)
+  const published = a.value?.published
+  if (!a.value || !await beforeAction()) return
+  if (published !== a.value.published) return
+  await gradesApi.publish(a.value.id, !a.value.published, a.value.updatedAt)
   ElMessage.success(a.value.published ? t('grades.list.unpublished') : t('grades.list.publishedMsg'))
   load()
 }
-function exportXlsx() {
-  if (!a.value) return
+async function exportXlsx() {
+  if (!a.value || !await beforeAction()) return
   downloadFile(`/api/grades/assessments/${a.value.id}/export`, `${a.value.name}.xlsx`).catch((e) => ElMessage.error(String(e)))
 }
 
@@ -171,12 +249,12 @@ const pctOf = (v: number | null, max: number) => (v == null || !max ? 0 : Math.m
 </script>
 
 <template>
-  <div v-loading="loading" class="page">
+  <div v-loading="loading || saving" class="page">
     <template v-if="a">
       <div class="page-card head">
         <div class="head-main">
           <div class="title">
-            <el-button link icon="ArrowLeft" @click="router.push('/students/grades')" />
+            <el-button link icon="ArrowLeft" @click="backToList" :aria-label="t('common.back')" />
             <b>{{ a.name }}</b>
             <el-tag v-if="a.published" type="success" disable-transitions>{{ t('grades.list.published') }}</el-tag>
             <el-tag v-else type="info" disable-transitions>{{ t('grades.list.draft') }}</el-tag>
@@ -191,7 +269,7 @@ const pctOf = (v: number | null, max: number) => (v == null || !max ? 0 : Math.m
         </div>
         <div class="head-actions">
           <el-button icon="Download" @click="exportXlsx">{{ t('common.export') }}</el-button>
-          <el-button v-if="a.canManage" icon="Edit" @click="editDlg = true">{{ t('common.edit') }}</el-button>
+          <el-button v-if="a.canManage" icon="Edit" @click="openDialog('edit')">{{ t('grades.examSettings') }}</el-button>
           <el-button v-if="a.canPublish" :type="a.published ? 'default' : 'success'" icon="Promotion" @click="togglePublish">
             {{ a.published ? t('grades.list.unpublish') : t('grades.list.publish') }}
           </el-button>
@@ -203,13 +281,16 @@ const pctOf = (v: number | null, max: number) => (v == null || !max ? 0 : Math.m
           <!-- 录入 -->
           <el-tab-pane :label="a.canEnter ? t('grades.detail.entry') : t('grades.detail.scores')" name="entry">
             <div v-if="a.canEnter" class="toolbar">
-              <el-button v-if="a.canManage" icon="Plus" @click="addDlg = true">{{ t('grades.detail.addStudents') }}</el-button>
+              <el-button v-if="a.canManage" icon="Plus" @click="openDialog('add')">{{ t('grades.detail.addStudents') }}</el-button>
               <el-button v-if="a.canManage && a.classGroupId" icon="Refresh" @click="addStudents(true)">{{ t('grades.detail.syncClass') }}</el-button>
               <el-button icon="DocumentCopy" @click="pasteDlg = true">{{ t('grades.detail.paste') }}</el-button>
               <span class="spacer" />
               <span v-if="dirtyCount" class="dirty">{{ t('grades.detail.unsaved', { p1: dirtyCount }) }}</span>
               <el-button type="primary" icon="Check" :loading="saving" :disabled="!dirtyCount" @click="save">{{ t('common.save') }}</el-button>
             </div>
+            <el-alert v-if="conflictMessage" type="warning" :title="conflictMessage" :closable="false">
+              <el-button link type="primary" @click="load(true)">{{ t('grades.detail.reload') }}</el-button>
+            </el-alert>
             <el-table :data="rows" size="small" max-height="calc(100vh - 330px)" class="entry-table" row-key="studentId">
               <el-table-column :label="t('grades.detail.rank')" width="60" align="center" fixed>
                 <template #default="{ row }: any">
@@ -241,7 +322,7 @@ const pctOf = (v: number | null, max: number) => (v == null || !max ? 0 : Math.m
               </el-table-column>
               <el-table-column :label="t('students.messages.total')" width="90" align="center">
                 <template #default="{ row }: any">
-                  <el-input-number v-if="manual && a.canEnter" v-model="row.total" :min="0" :controls="false" size="small" :disabled="row.absent"
+                  <el-input-number v-if="manual && a.canEnter" v-model="row.total" :min="0" :max="Math.max(a.stats.summary.fullMark, row.was.total ?? 0)" :controls="false" size="small" :disabled="row.absent"
                     class="score-in" @change="touch(row)" />
                   <b v-else class="total">{{ rowTotal(row) ?? '—' }}</b>
                 </template>
@@ -342,7 +423,7 @@ const pctOf = (v: number | null, max: number) => (v == null || !max ? 0 : Math.m
         </template>
       </el-dialog>
 
-      <AssessmentDialog v-model="editDlg" :edit="asRow" @saved="load" />
+      <AssessmentDialog v-model="editDlg" :edit="asRow" @saved="load()" />
     </template>
   </div>
 </template>

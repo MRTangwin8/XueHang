@@ -6,48 +6,61 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { dayjs, fmtDateTime } from '@/utils/time'
+import { tz, fmtDateTime, toApi } from '@/utils/time'
 import { homeworkApi, type Assignment } from '../api'
 import AssignmentDialog from './AssignmentDialog.vue'
 
 const { t } = useI18n()
 const router = useRouter()
-const props = defineProps<{ sessionId: number; startAt: string }>()
+const props = defineProps<{ sessionId: number; startAt: string; primary?: boolean }>()
+const emit = defineEmits<{ available: [value: boolean] }>()
 const items = ref<Assignment[]>([])
 const canCreate = ref(false)
 const loading = ref(false)
 const dialog = ref(false)
 
+const failed = ref(false)
+let request = 0
 async function load() {
+  const seq = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await homeworkApi.ofSession(props.sessionId)
+    if (seq !== request) return
     items.value = r.items
     canCreate.value = r.canCreate
+    emit('available', r.canCreate && !r.items.length)
   } catch {
+    if (seq !== request) return
+    failed.value = true
     items.value = []
     canCreate.value = false
+    emit('available', false)
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 watch(() => props.sessionId, load, { immediate: true })
 
 /** 默认截止：下周同一时间（下节课前）；那时已经过了就一周后的 23:59 */
-function defaultDue(): Date {
-  const next = dayjs(props.startAt).add(7, 'day')
-  return next.isAfter(dayjs()) ? next.toDate() : dayjs().add(7, 'day').hour(23).minute(59).second(0).toDate()
+function defaultDue(): Date | null {
+  const next = tz(props.startAt).add(7, 'day')
+  const due = new Date(toApi(next.format('YYYY-MM-DD'), next.format('HH:mm')))
+  return due > new Date() ? due : null
 }
 const go = (id: number) => router.push(`/teacher/homework/${id}`)
 </script>
 
 <template>
-  <div v-if="items.length || canCreate" v-loading="loading" class="hw">
+  <div v-if="failed || items.length || canCreate" v-loading="loading" class="hw">
     <div class="hw-head">
-      <h4>{{ t('homework.menu.list') }}</h4>
+      <h4>{{ t('schedule.sessionTasks') }}</h4>
       <span class="spacer" />
-      <el-button v-if="canCreate" link type="primary" icon="Plus" @click="dialog = true">{{ t('homework.form.newTitle') }}</el-button>
+      <el-button v-if="canCreate" :link="!primary" type="primary" icon="Plus" @click="dialog = true">{{ t('homework.form.newTitle') }}</el-button>
     </div>
+    <div v-if="failed">{{ t('schedule.loadFailed') }} <el-button link @click="load">{{ t('common.refresh') }}</el-button></div>
+    <div v-else-if="canCreate" class="muted small">{{ t('schedule.taskHint') }}</div>
     <div v-for="a in items" :key="a.id" class="hw-item" @click="go(a.id)">
       <div class="hw-title">
         <b>{{ a.title }}</b>
@@ -59,7 +72,6 @@ const go = (id: number) => router.push(`/teacher/homework/${id}`)
         <el-tag v-if="a.counts?.toGrade" size="small" type="warning" effect="dark" class="ml">{{ t('homework.counts.toGrade') }} {{ a.counts.toGrade }}</el-tag>
       </div>
     </div>
-    <el-empty v-if="!items.length" :description="t('homework.session.empty')" :image-size="48" />
     <AssignmentDialog v-model="dialog" :session-id="sessionId" :default-due="defaultDue()" @saved="load" />
   </div>
 </template>
@@ -67,6 +79,7 @@ const go = (id: number) => router.push(`/teacher/homework/${id}`)
 <style scoped>
 .hw { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--xh-border, var(--el-border-color-lighter)); }
 .hw-head { display: flex; align-items: center; }
+.hw-head .el-button { min-height: 44px; white-space: normal; }
 .hw-head h4 { margin: 0; }
 .spacer { flex: 1; }
 .hw-item { padding: 8px 10px; margin-top: 8px; border-radius: 8px; border: 1px solid var(--el-border-color-lighter); cursor: pointer; }

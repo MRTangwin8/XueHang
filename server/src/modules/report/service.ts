@@ -1,10 +1,10 @@
 import { prisma } from '../../lib/prisma'
 import { badRequest } from '../../lib/errors'
-import { dayjs, startOfZonedDay, fmtZoned } from '../../lib/time'
+import { dayjs, zonedDateTime, startOfZonedDay, fmtZoned } from '../../lib/time'
 import { isExpected, ATTENDED_STATUSES } from '../../lib/attslots'
 import { campusTz } from '../service/util'
 import { remainingOf } from '../schedule/service'
-import { readSubjects } from '../grades/service'
+import { assessmentFullMark, readSubjects } from '../grades/service'
 import { parseScores } from '../../lib/educonfig'
 
 export const REPORT_LOCALES = ['zh-CN', 'en', 'ja', 'fr', 'es', 'ru', 'pt', 'de'] as const
@@ -193,7 +193,7 @@ export async function resolveReportPeriod(campusId: number, fromRaw: Date | stri
     fromDate: fromDay.toDate(),
     toDate: toDay.toDate(),
     rangeStart: startOfZonedDay(fromDay.toDate(), tz),
-    rangeEndExcl: toDay.add(1, 'day').toDate(),
+    rangeEndExcl: dayjs.tz(dayjs.utc(toStr).add(1, 'day').format('YYYY-MM-DD'), tz).toDate(),
   }
 }
 
@@ -340,7 +340,7 @@ export async function buildReportSnapshot(
         kind: 'PAPER', // 排除 PRACTICE 自由练习 / REVIEW 错题重练
         status: 'SUBMITTED',
         submittedAt: { gte: rangeStart, lt: rangeEndExcl },
-        paper: { is: { practiceMode: false } }, // 排除练习模式测验
+        paper: { is: { practiceMode: false, deletedAt: null } }, // 排除练习模式测验
       },
       orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -360,7 +360,8 @@ export async function buildReportSnapshot(
         assessment: {
           deletedAt: null,
           published: true,
-          examDate: { gte: rangeStart, lt: rangeEndExcl },
+          // 考试按业务时区零点保存，把同一日历日期映射到报告期间。
+          examDate: { gte: zonedDateTime(fromStr, '00:00'), lt: zonedDateTime(dayjs.utc(toStr).add(1, 'day').format('YYYY-MM-DD'), '00:00') },
         },
       },
       include: { assessment: true },
@@ -480,14 +481,12 @@ export async function buildReportSnapshot(
     const a = r.assessment
     const conf = readSubjects(a.subjects)
     const scoresMap = parseScores(r.scores)
-    const fullMark = conf.totalMode === 'avg'
-      ? Math.max(0, ...conf.subjects.map((s) => s.max))
-      : round2(conf.subjects.reduce((sum, s) => sum + s.max, 0))
+    const fullMark = assessmentFullMark(conf)
     return {
       assessmentId: a.id,
       name: a.name,
       kind: a.kind, // 原始字典值（assessmentKinds）
-      examDate: fmtZoned(a.examDate, 'YYYY-MM-DD', tz),
+      examDate: fmtZoned(a.examDate, 'YYYY-MM-DD'),
       total: r.total,
       fullMark,
       absent: r.absent,

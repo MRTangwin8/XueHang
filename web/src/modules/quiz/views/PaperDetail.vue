@@ -11,10 +11,11 @@ import { api } from '@/api/http'
 import CampusSelect from '@/components/CampusSelect.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import { useAuth } from '@/stores/auth'
+import { useDict } from '@/stores/dict'
 import StudentSelect from '@/components/StudentSelect.vue'
 import PaperOverrides from '../components/PaperOverrides.vue'
 import { downloadFile, useDialogWidth, useIsMobile } from '@/utils/format'
-import { fmtDateTime } from '@/utils/time'
+import { fmtDateTime, fmtDay, today, toApi, tz } from '@/utils/time'
 import {
   QUESTION_TYPES, plainText, quizApi, richText, type AttemptRow, type DrawRule, type PaperDetail, type PaperSettings, type PaperStats, type Question, type StaffAttempt,
 } from '../api'
@@ -32,14 +33,15 @@ const tab = ref((route.query.tab as string) || 'items')
 const paper = ref<PaperDetail | null>(null)
 const auth = useAuth()
 const loading = ref(false)
+const versions: Partial<PaperDetail['versions']> = {}
 
 async function load() {
   loading.value = true
   try {
     paper.value = await quizApi.paper(id)
-    resetItems()
-    resetSettings()
-    resetTargets()
+    if (!itemsDirty.value) resetItems()
+    if (!settingsDirty.value) resetSettings()
+    if (!targetsDirty.value) resetTargets()
   } finally {
     loading.value = false
   }
@@ -50,10 +52,15 @@ const hasAttempts = computed(() => Object.values(paper.value?.attemptCounts ?? {
 // ---------------- 状态 ----------------
 async function setStatus(status: 'DRAFT' | 'PUBLISHED' | 'CLOSED') {
   const key = status === 'PUBLISHED' ? 'publishConfirm' : status === 'CLOSED' ? 'closeConfirm' : 'draftConfirm'
-  await ElMessageBox.confirm(t(`quiz.detail.${key}`), t('common.confirmTitle'), { type: status === 'CLOSED' ? 'warning' : 'info' })
+  const dirty = itemsDirty.value || settingsDirty.value || targetsDirty.value
+  await ElMessageBox.confirm([dirty ? t('quiz.detail.saveFirst') : '', t(`quiz.detail.${key}`)].filter(Boolean).join(' '), t('common.confirmTitle'), { type: status === 'CLOSED' ? 'warning' : 'info' })
+  if (settingsDirty.value && !await persistSettings()) return
+  if (itemsDirty.value) await persistItems()
+  if (targetsDirty.value) await persistTargets()
   const r = await quizApi.setStatus(id, status)
   ElMessage.success(r.notified ? t('quiz.detail.notified', { n: r.notified }) : t('common.saved'))
-  load()
+  await load()
+  if (tab.value === 'results') await loadResults()
 }
 async function removePaper() {
   await ElMessageBox.confirm(t('quiz.detail.deleteConfirm'), t('common.confirmTitle'), { type: 'warning' })
@@ -68,6 +75,7 @@ const items = ref<ItemRow[]>([])
 const itemsDirty = ref(false)
 const rules = ref<DrawRule[]>([])
 function resetItems() {
+  versions.items = paper.value?.versions?.items
   items.value = (paper.value?.items ?? []).map((i) => ({ questionId: i.questionId, points: i.points, question: i.question }))
   rules.value = (paper.value?.drawRules ?? []).map((r) => ({ ...r }))
   itemsDirty.value = false
@@ -93,8 +101,13 @@ function removeItem(i: number) {
   items.value.splice(i, 1)
   itemsDirty.value = true
 }
+async function persistItems() {
+  const saved = await quizApi.setItems(id, items.value.map((i) => ({ questionId: i.questionId, points: i.points })), rules.value.map(({ available: _a, ...r }) => ({ ...r, subject: r.subject || null, level: r.level || null, tag: r.tag || null, type: r.type || null })), versions.items)
+  versions.items = saved.updatedAt
+  itemsDirty.value = false
+}
 async function saveItems() {
-  await quizApi.setItems(id, items.value.map((i) => ({ questionId: i.questionId, points: i.points })), rules.value.map(({ available: _a, ...r }) => ({ ...r, subject: r.subject || null, level: r.level || null, tag: r.tag || null, type: r.type || null })))
+  await persistItems()
   ElMessage.success(t('common.saved'))
   load()
 }
@@ -150,24 +163,42 @@ async function addPicked() {
 }
 
 // ---------------- 设置 ----------------
-const settings = reactive({} as PaperSettings & { window: [Date, Date] | null })
+const settings = reactive({} as PaperSettings & { window: [string, string] | null })
+let originalWindow = ''
+const settingsBase = ref('')
+const settingsDirty = computed(() => !!settingsBase.value && JSON.stringify(settings) !== settingsBase.value)
 function resetSettings() {
   const p = paper.value!
+  versions.settings = p.versions?.settings
   Object.assign(settings, {
     title: p.title, description: p.description ?? '', campusId: p.campusId, timeLimitMin: p.timeLimitMin, maxAttempts: p.maxAttempts,
     openAt: p.openAt, closeAt: p.closeAt, shuffleQuestions: p.shuffleQuestions, shuffleOptions: p.shuffleOptions, showAnswers: p.showAnswers,
     passScore: p.passScore, publicContact: p.publicContact, publicConsent: p.publicConsent ?? '', publicToLead: p.publicToLead, audioPlays: p.audioPlays,
     practiceMode: !!p.practiceMode,
-    window: p.openAt || p.closeAt ? [p.openAt ? new Date(p.openAt) : new Date(), p.closeAt ? new Date(p.closeAt) : new Date(Date.now() + 7 * 86400e3)] : null,
+    window: p.openAt || p.closeAt ? [tz(p.openAt).format('YYYY-MM-DD HH:mm:ss'), tz(p.closeAt ?? Date.now() + 7 * 86400e3).format('YYYY-MM-DD HH:mm:ss')] : null,
   })
+  originalWindow = JSON.stringify(settings.window)
+  settingsBase.value = JSON.stringify(settings)
 }
 watch(() => settings.practiceMode, (v) => {
   if (v) settings.showAnswers = 'submit'
 })
-async function saveSettings() {
-  if (!settings.title.trim()) return ElMessage.warning(t('quiz.papers.needTitle'))
+async function persistSettings() {
+  if (!settings.title.trim()) {
+    ElMessage.warning(t('quiz.papers.needTitle'))
+    return false
+  }
   const { window: w, ...rest } = settings
-  await quizApi.updatePaper(id, { ...rest, openAt: w?.[0]?.toISOString() ?? null, closeAt: w?.[1]?.toISOString() ?? null } as PaperSettings)
+  const iso = (v?: string) => v ? toApi(v.slice(0, 10), v.slice(11)) : null
+  if (JSON.stringify(w) !== originalWindow) Object.assign(rest, { openAt: iso(w?.[0]), closeAt: iso(w?.[1]) })
+  versions.settings = (await quizApi.updatePaper(id, rest, versions.settings)).updatedAt
+  Object.assign(settings, { openAt: rest.openAt, closeAt: rest.closeAt })
+  originalWindow = JSON.stringify(w)
+  settingsBase.value = JSON.stringify(settings)
+  return true
+}
+async function saveSettings() {
+  if (!await persistSettings()) return
   ElMessage.success(t('common.saved'))
   load()
 }
@@ -175,12 +206,20 @@ async function saveSettings() {
 // ---------------- 指派 ----------------
 const targets = reactive({ assignAll: false, classGroupIds: [] as number[], studentIds: [] as number[] })
 const classes = ref<{ id: number; name: string; status?: string }[]>([])
+const targetsBase = ref('')
+const targetsDirty = computed(() => !!targetsBase.value && JSON.stringify(targets) !== targetsBase.value)
 function resetTargets() {
   const p = paper.value!
+  versions.targets = p.versions?.targets
   Object.assign(targets, { assignAll: p.assignAll, classGroupIds: p.targets.classes.map((c) => c.id), studentIds: p.targets.students.map((s) => s.id) })
+  targetsBase.value = JSON.stringify(targets)
+}
+async function persistTargets() {
+  versions.targets = (await quizApi.setTargets(id, targets, versions.targets)).updatedAt
+  targetsBase.value = JSON.stringify(targets)
 }
 async function saveTargets() {
-  await quizApi.setTargets(id, targets)
+  await persistTargets()
   ElMessage.success(t('common.saved'))
   load()
 }
@@ -212,31 +251,49 @@ const attempts = ref<AttemptRow[]>([])
 const stats = ref<PaperStats | null>(null)
 const attemptKind = ref<'' | 'student' | 'guest' | 'grading'>('')
 const resultsLoading = ref(false)
+const resultPage = ref(1)
+const resultTotal = ref(0)
+let resultRevision = 0
 async function loadResults() {
+  const revision = ++resultRevision
   resultsLoading.value = true
   try {
-    ;[attempts.value, stats.value] = await Promise.all([quizApi.attempts(id), quizApi.stats(id)])
+    const [rows, summary] = await Promise.all([quizApi.attempts(id, resultPage.value, attemptKind.value), quizApi.stats(id)])
+    if (revision !== resultRevision) return
+    attempts.value = rows.items
+    resultTotal.value = rows.total
+    stats.value = summary
+    if (!rows.items.length && resultPage.value > 1) resultPage.value = Math.max(1, Math.ceil(rows.total / 50))
   } finally {
-    resultsLoading.value = false
+    if (revision === resultRevision) resultsLoading.value = false
   }
 }
-const shownAttempts = computed(() => attempts.value.filter((a) => !attemptKind.value || (attemptKind.value === 'grading' ? a.needsGrading : attemptKind.value === 'student' ? a.studentId : !a.studentId)))
+watch(attemptKind, () => { resultPage.value = 1 }, { flush: 'sync' })
+watch([attemptKind, resultPage], loadResults)
 const detailOpen = ref(false)
 const detail = ref<StaffAttempt | null>(null)
-const marks = reactive<Record<number, { score: number; feedback: string }>>({})
+const marks = reactive<Record<number, { score: number | null; feedback: string }>>({})
 async function openAttempt(a: AttemptRow) {
   detail.value = await quizApi.attempt(a.id)
-  for (const it of detail.value.items) if (it.type === 'essay') marks[it.id] = { score: it.score ?? 0, feedback: it.feedback ?? '' }
+  for (const it of detail.value.items) if (it.type === 'essay') marks[it.id] = { score: it.graded ? it.score ?? 0 : null, feedback: it.feedback ?? '' }
   detailOpen.value = true
 }
 const essayItems = computed(() => detail.value?.items.filter((i) => i.type === 'essay' && i.answer?.length) ?? [])
+const changes = computed(() => essayItems.value.flatMap(i => {
+  const { score, feedback } = marks[i.id]
+  if (score == null || (i.graded && score === i.score && feedback === (i.feedback ?? ''))) return []
+  return [{ itemId: i.id, updatedAt: i.updatedAt, score, feedback: feedback || null }]
+}))
+const missingScore = computed(() => essayItems.value.some(i => marks[i.id].score == null && (i.graded || marks[i.id].feedback.trim())))
 const grading = ref(false)
 async function saveGrades() {
-  if (!detail.value) return
+  if (!detail.value || !changes.value.length || missingScore.value) return
   grading.value = true
   try {
-    const r = await quizApi.grade(detail.value.id, essayItems.value.map((i) => ({ itemId: i.id, score: marks[i.id].score, feedback: marks[i.id].feedback || null })))
-    ElMessage.success(t('quiz.results.graded', { s: r.score, m: r.maxScore }))
+    const attempt = detail.value
+    const r = await quizApi.grade(attempt.id, changes.value)
+    for (const it of attempt.items) if (r.versions[it.id]) it.updatedAt = r.versions[it.id]
+    ElMessage.success(r.needsGrading ? t('common.saved') : t('quiz.results.graded', { s: r.score, m: r.maxScore }))
     detailOpen.value = false
     loadResults()
   } finally {
@@ -245,12 +302,21 @@ async function saveGrades() {
 }
 
 // 转入成绩管理
-const canGrade = computed(() => auth.can('grade.manage'))
+const canGrade = computed(() => !auth.me?.readOnly && auth.can('grade.manage'))
 const toGradesOpen = ref(false)
-const toGrades = reactive({ kind: '', examDate: new Date().toISOString().slice(0, 10), pick: 'best' as 'best' | 'latest', publish: false })
+const dict = useDict()
+const transferPlan = ref<Awaited<ReturnType<typeof quizApi.transferPlan>>>()
+async function openTransfer() {
+  transferPlan.value = await quizApi.transferPlan(id)
+  toGradesOpen.value = true
+}
+const toGrades = reactive({ kind: '', examDate: today(), pick: 'best' as 'best' | 'latest', publish: false })
 async function runToGrades() {
-  if (!toGrades.kind) return ElMessage.warning(t('quiz.results.needKind'))
-  const r = await quizApi.toGrades(id, toGrades)
+  const create = transferPlan.value?.needsNew
+  if (create && !toGrades.kind) return ElMessage.warning(t('quiz.results.needKind'))
+  if (create && !toGrades.examDate) return ElMessage.warning(t('grades.dialog.dateRequired'))
+  const r = await quizApi.toGrades(id, { pick: toGrades.pick, publish: toGrades.publish,
+    ...(create ? { kind: toGrades.kind, examDate: toApi(toGrades.examDate) } : {}) })
   toGradesOpen.value = false
   ElMessage.success(t('quiz.results.toGradesDone', { n: r.students }))
   if (r.assessmentIds[0]) router.push(`/students/grades/${r.assessmentIds[0]}`)
@@ -261,7 +327,7 @@ async function removeAttempt(a: AttemptRow) {
   ElMessage.success(t('common.deleted'))
   loadResults()
 }
-const exportXlsx = () => downloadFile(`/api/quiz/papers/${id}/export`, `${paper.value?.title ?? 'quiz'}.xlsx`).catch((e) => ElMessage.error(String(e)))
+const exportXlsx = () => downloadFile(`/api/quiz/papers/${id}/export${attemptKind.value ? `?kind=${attemptKind.value}` : ''}`, `${paper.value?.title ?? 'quiz'}.xlsx`).catch((e) => ElMessage.error(String(e)))
 const letter = (i: number) => String.fromCharCode(65 + i)
 function ansText(it: { type: string; options: { id: string; text: string }[] }, ids: string[] | null | undefined) {
   if (!ids?.length) return t('quiz.player.noAnswer')
@@ -387,7 +453,7 @@ onMounted(async () => {
                 <el-col :xs="24"><el-form-item :label="t('quiz.detail.description')"><el-input v-model="settings.description" type="textarea" :rows="3" maxlength="3000" /></el-form-item></el-col>
                 <el-col :xs="24" :sm="12">
                   <el-form-item :label="t('quiz.detail.window')">
-                    <el-date-picker v-model="settings.window" type="datetimerange" :start-placeholder="t('quiz.detail.openAt')" :end-placeholder="t('quiz.detail.closeAt')" style="width: 100%" />
+                    <el-date-picker v-model="settings.window" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :start-placeholder="t('quiz.detail.openAt')" :end-placeholder="t('quiz.detail.closeAt')" style="width: 100%" />
                     <div class="hint">{{ t('quiz.detail.windowHint') }}</div>
                   </el-form-item>
                 </el-col>
@@ -500,7 +566,7 @@ onMounted(async () => {
             <div v-loading="resultsLoading">
               <el-alert v-if="paper.practiceMode" type="info" :closable="false" show-icon :title="t('quiz.results.practiceBanner')" class="mb" />
               <div v-if="stats" class="stat-grid">
-                <div class="stat"><div class="stat-label">{{ t('quiz.results.count') }}</div><div class="stat-value">{{ stats.summary.count }}</div></div>
+                <div class="stat"><div class="stat-label">{{ t('quiz.results.count') }}</div><div class="stat-value">{{ stats.summary.count }}</div><small>{{ t('quiz.results.grading') }} {{ stats.summary.pending }} · {{ t('quiz.results.gradedTag') }} {{ stats.summary.graded }}</small></div>
                 <div class="stat"><div class="stat-label">{{ t('quiz.results.avg') }}</div><div class="stat-value">{{ stats.summary.avg ?? '—' }}<small v-if="stats.summary.maxScore"> / {{ stats.summary.maxScore }}</small></div></div>
                 <div class="stat"><div class="stat-label">{{ t('quiz.results.range') }}</div><div class="stat-value">{{ stats.summary.max != null ? `${stats.summary.min} – ${stats.summary.max}` : '—' }}</div></div>
                 <div class="stat"><div class="stat-label">{{ t('quiz.results.passRate') }}</div><div class="stat-value">{{ stats.summary.passRate != null ? `${stats.summary.passRate}%` : '—' }}</div></div>
@@ -513,11 +579,11 @@ onMounted(async () => {
                   <el-radio-button value="grading">{{ t('quiz.results.grading') }}</el-radio-button>
                 </el-radio-group>
                 <span class="spacer" />
-                <el-button v-if="canGrade && !paper.practiceMode" icon="Medal" @click="toGradesOpen = true">{{ t('quiz.results.toGrades') }}</el-button>
+                <el-button v-if="canGrade && !paper.practiceMode" icon="Medal" @click="openTransfer">{{ t('quiz.results.toGrades') }}</el-button>
                 <el-button icon="Refresh" @click="loadResults">{{ t('quiz.results.refresh') }}</el-button>
                 <el-button icon="Download" @click="exportXlsx">{{ t('quiz.results.export') }}</el-button>
               </div>
-              <el-table :data="shownAttempts" class="click-rows" @row-click="openAttempt">
+              <el-table :data="attempts" class="click-rows" @row-click="openAttempt">
                 <el-table-column :label="t('quiz.results.name')" min-width="150">
                   <template #default="{ row }: any">
                     <b>{{ row.student?.name ?? row.guestName }}</b>
@@ -528,14 +594,14 @@ onMounted(async () => {
                 </el-table-column>
                 <el-table-column :label="t('quiz.results.score')" width="120">
                   <template #default="{ row }: any">
-                    <template v-if="row.status === 'SUBMITTED'"><b>{{ row.score }}</b> / {{ row.maxScore }}
+                    <template v-if="row.status === 'SUBMITTED'"><template v-if="!row.needsGrading"><b>{{ row.score }}</b> / {{ row.maxScore }}</template>
                       <el-tag v-if="row.needsGrading" size="small" type="warning" disable-transitions>{{ t('quiz.results.grading') }}</el-tag>
                     </template>
                     <el-tag v-else size="small" type="warning" disable-transitions>{{ t('quiz.results.inProgress') }}</el-tag>
                   </template>
                 </el-table-column>
                 <el-table-column v-if="!isMobile" :label="t('quiz.results.correct')" width="100">
-                  <template #default="{ row }: any">{{ row.status === 'SUBMITTED' ? `${row.correctCount} / ${row.total}` : '' }}</template>
+                  <template #default="{ row }: any">{{ row.status === 'SUBMITTED' && !row.needsGrading ? `${row.correctCount} / ${row.total}` : '' }}</template>
                 </el-table-column>
                 <el-table-column v-if="!isMobile" :label="t('quiz.results.submittedAt')" width="170">
                   <template #default="{ row }: any">{{ row.submittedAt ? fmtDateTime(row.submittedAt) : fmtDateTime(row.startedAt) }}</template>
@@ -544,7 +610,8 @@ onMounted(async () => {
                   <template #default="{ row }: any"><el-button link type="danger" :title="t('quiz.results.retake')" icon="RefreshLeft" @click.stop="removeAttempt(row)" /></template>
                 </el-table-column>
               </el-table>
-              <el-empty v-if="!shownAttempts.length" :description="t('quiz.results.empty')" />
+              <el-pagination v-if="resultTotal > 50" v-model:current-page="resultPage" class="pager" layout="prev, pager, next, total" :total="resultTotal" :page-size="50" />
+              <el-empty v-if="!attempts.length" :description="t('quiz.results.empty')" />
 
               <div v-if="stats?.summary.count" class="sec">
                 <el-button link type="primary" icon="DataAnalysis" @click="tab = 'analysis'">{{ t('quiz.analysis.viewAction') }}</el-button>
@@ -605,13 +672,13 @@ onMounted(async () => {
     </el-dialog>
 
     <!-- 作答详情 -->
-    <el-dialog v-model="detailOpen" :title="detail ? `${detail.student?.name ?? detail.guestName} · ${detail.status === 'SUBMITTED' ? `${detail.score} / ${detail.maxScore}` : t('quiz.results.inProgress')}` : ''" :width="mid" top="5vh">
+    <el-dialog v-model="detailOpen" :title="detail ? `${detail.student?.name ?? detail.guestName} · ${detail.needsGrading ? t('quiz.results.grading') : detail.status === 'SUBMITTED' ? `${detail.score} / ${detail.maxScore}` : t('quiz.results.inProgress')}` : ''" :width="mid" top="5vh">
       <div v-if="detail" class="att">
         <div v-for="(it, i) in detail.items" :key="it.id" class="att-item" :class="it.type === 'essay' ? 'essay' : it.correct ? 'ok' : it.correct === false ? 'ng' : ''">
           <div class="q-line"><b>{{ i + 1 }}.</b>
             <el-tag v-if="it.type === 'essay' && it.answer?.length" :type="it.graded ? 'success' : 'warning'" size="small" disable-transitions>{{ it.graded ? t('quiz.results.gradedTag') : t('quiz.results.grading') }}</el-tag>
             <el-tag v-else-if="it.correct != null && it.type !== 'essay'" :type="it.correct ? 'success' : 'danger'" size="small" disable-transitions>{{ it.correct ? t('quiz.player.right') : t('quiz.player.wrong') }}</el-tag>
-            <span class="muted">{{ it.score }} / {{ it.points }}</span>
+            <span class="muted">{{ it.type === 'essay' && !it.graded ? '—' : it.score }} / {{ it.points }}</span>
           </div>
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div class="att-stem" v-html="richText(it.stem)" />
@@ -619,25 +686,27 @@ onMounted(async () => {
           <div v-if="it.type !== 'essay' || it.correctAnswer?.length" class="ok-text">
             <span class="muted">{{ it.type === 'essay' ? t('quiz.player.reference') : t('quiz.player.correctAnswer') }}</span> <span class="preserve">{{ ansText(it, it.correctAnswer) }}</span>
           </div>
-          <div v-if="it.type === 'essay' && it.answer?.length && marks[it.id]" class="grade-box">
+          <div v-if="detail.status === 'SUBMITTED' && it.type === 'essay' && it.answer?.length && marks[it.id]" class="grade-box">
             <span>{{ t('quiz.results.give') }}</span>
-            <el-input-number v-model="marks[it.id].score" :min="0" :max="it.points" size="small" :disabled="!paper?.canEdit" />
+            <el-input-number v-model="marks[it.id].score" :min="0" :max="it.points" size="small" :disabled="!paper?.canEdit || grading" />
             <span class="muted">/ {{ it.points }}</span>
-            <el-input v-model="marks[it.id].feedback" type="textarea" :rows="2" maxlength="2000" :placeholder="t('quiz.results.feedbackPh')" :disabled="!paper?.canEdit" />
+            <el-input v-model="marks[it.id].feedback" type="textarea" :rows="2" maxlength="2000" :placeholder="t('quiz.results.feedbackPh')" :disabled="!paper?.canEdit || grading" />
           </div>
         </div>
       </div>
-      <template v-if="essayItems.length && paper?.canEdit" #footer>
+      <template v-if="detail?.status === 'SUBMITTED' && essayItems.length && paper?.canEdit" #footer>
         <el-button @click="detailOpen = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="grading" @click="saveGrades">{{ t('quiz.results.saveGrades') }}</el-button>
+        <el-button type="primary" :disabled="!changes.length || missingScore" :loading="grading" @click="saveGrades">{{ t('quiz.results.saveGrades') }}</el-button>
       </template>
     </el-dialog>
 
     <el-dialog v-model="toGradesOpen" :title="t('quiz.results.toGrades')" :width="mid">
       <p class="muted intro">{{ t('quiz.results.toGradesIntro') }}</p>
+      <p>{{ t('quiz.results.newExamOnly') }}</p>
+      <p v-for="a in transferPlan?.existing" :key="a.campusId">{{ a.campus.name }} · {{ dict.label('assessmentKinds', a.kind) }} · {{ fmtDay(a.examDate) }}</p>
       <el-form label-position="top">
-        <el-form-item :label="t('quiz.results.kind')" required><DictSelect v-model="toGrades.kind" dict="assessmentKinds" style="width: 220px" /></el-form-item>
-        <el-form-item :label="t('quiz.results.examDate')" required><el-date-picker v-model="toGrades.examDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+        <el-form-item v-if="transferPlan?.needsNew" :label="t('quiz.results.kind')" required><DictSelect v-model="toGrades.kind" dict="assessmentKinds" style="width: 220px" /></el-form-item>
+        <el-form-item v-if="transferPlan?.needsNew" :label="t('quiz.results.examDate')" required><el-date-picker v-model="toGrades.examDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item :label="t('quiz.results.pick')">
           <el-radio-group v-model="toGrades.pick">
             <el-radio-button value="best">{{ t('quiz.results.pickBest') }}</el-radio-button>

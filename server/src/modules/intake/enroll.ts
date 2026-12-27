@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { RULES } from '../../dict'
 import { customerVersion, lockCustomer } from '../crm/customerLock'
+import { zonedDateTime } from '../../lib/time'
 import { prisma } from '../../lib/prisma'
 import { cleanCustomFields } from '../../lib/educonfig'
 import { generatePassword, hashPassword } from '../../lib/password'
@@ -10,7 +11,9 @@ import { parse } from './parse'
 import { zId } from '../../lib/http'
 import { hasPerm, inCampus, perm, staff } from '../../plugins/auth'
 import { assertCanView, loadStudentOr404, nextStudentNo, profileData, replaceExamsAndAdmissions, studentSchema, validateStudentInput } from '../students/service'
-import { campuses, date, event, load, lock, validateSource, version } from './service'
+import { campuses, chainRoot, checkChain, date, event, load, lock, validateSource, version } from './service'
+
+const profileDate = (d: Date | null) => d && zonedDateTime(d.toISOString().slice(0, 10), '00:00')
 
 export function enrollment(app: FastifyInstance) {
   const guard = { preHandler: perm('intake.manage') }
@@ -43,9 +46,9 @@ export function enrollment(app: FastifyInstance) {
     if (a.status !== 'ARRIVED' || a.studentId || a.version !== b.version)
       throw conflict('不允许此状态变更')
     const input = parse(studentSchema, {
-      name: a.nativeName || a.name, gender: a.gender, birthday: a.birthday, nationality: a.nationality, email: a.email, phone: a.phone,
-      enrollTerm: a.term.name, organizationId: a.organizationId, channelId: a.channelId, education: a.education, graduatedSchool: a.graduatedSchool, graduatedAt: a.graduatedAt, languageSchool: a.languageSchool,
-      ...b.student, nameAlt: a.name, campusId: a.campusId, arrivedAt: a.arrivedAt, salesId: a.ownerId
+      name: a.nativeName || a.name, gender: a.gender, birthday: profileDate(a.birthday), nationality: a.nationality, email: a.email, phone: a.phone,
+      enrollTerm: a.term.name, organizationId: a.organizationId, channelId: a.channelId, education: a.education, graduatedSchool: a.graduatedSchool, graduatedAt: profileDate(a.graduatedAt), languageSchool: a.languageSchool,
+      ...b.student, nameAlt: a.name, campusId: a.campusId, arrivedAt: profileDate(a.arrivedAt), salesId: a.ownerId
     })
     const { exams, admissions } = await validateStudentInput(input)
     await validateSource(a.campusId, input)
@@ -55,12 +58,14 @@ export function enrollment(app: FastifyInstance) {
     }
     const profile = profileData(input, cleanCustomFields(input.customFields))
     const initialPassword = generatePassword(), portalPasswordHash = await hashPassword(initialPassword)
+    const root = await chainRoot(a)
     for (let retry = 0;; retry++)
       try {
         const customer = a.customerId ? await customerVersion(a.customerId, a.campusId) : null
         const customerConflict = customer?.studentId != null
         return await prisma.$transaction(async (tx) => {
           if (customer && !customerConflict) await lockCustomer(tx, customer)
+          await checkChain(tx, a, root)
           await lock(tx, a, b.version, { status: 'ENROLLED' })
           const studentNo = await nextStudentNo(tx)
           const { id } = await tx.student.create({ data: { ...profile, studentNo, portalPasswordHash } })

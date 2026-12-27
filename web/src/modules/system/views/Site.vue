@@ -67,7 +67,7 @@ async function reset() {
 
         <h3 class="page-title">{{ t('system.site.color') }}</h3>
         <div class="color-row">
-          <el-color-picker v-model="form.primaryColor" :predefine="colors" />
+          <el-color-picker v-model="form.primaryColor" :clearable="false" :predefine="colors" />
           <button
             v-for="color in colors"
             :key="color"

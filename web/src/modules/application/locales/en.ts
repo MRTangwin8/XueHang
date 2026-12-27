@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "No certificates issued yet. Check your requests for updates.",
+    absenceHint: "Contact your teacher first if you need to miss class. For a school-approved reason, submit an excused absence form.",
+    certKinds: "Enrollment, graduation or expected graduation certificates",
+    issue: "Go to issuance",
+    review: "Review request",
+    awaitIssue: "Approved. An authorized staff member will issue the certificate.",
+    issued: "Certificate issued",
+    standalone: "Issue without a request",
+    byRequest: "Issue for this request",
+    unavailable: "This request is not eligible for issuance. Go back and check the request.",
     "menu": {
       "manage": "Requests",
       "types": "Request types",
@@ -33,7 +43,9 @@ export default {
       "DONE": "Completed",
       "CANCELLED": "Withdrawn"
     },
+    "reassignHint": "Assign to the current adviser. If none is available, you will handle the first review.",
     "actions": {
+      "REASSIGN": "Reassign",
       "SUBMIT": "Submit request",
       "RESUBMIT": "Resubmit",
       "APPROVE": "Approve",

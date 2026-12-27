@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
+import { digest, stale } from '../../lib/version-guard'
 import { audit } from '../../lib/audit'
 import { absoluteLink } from '../../lib/mail'
 import { badRequest, notFound } from '../../lib/errors'
@@ -24,14 +25,17 @@ function scope(me: StaffPrincipal, q?: string) {
   ] }
 }
 const hook = () => absoluteLink('/api/line/webhook')
+function versions(s: Settings) {
+  return { enabled: digest(s.enabled), kinds: digest(s.kinds), secret: digest(s.secretEnc), token: digest(s.tokenEnc) }
+}
 async function view(s: Settings, me: StaffPrincipal) {
   const demo = me.readOnly
-  return { enabled: s.enabled, kinds: s.kinds, hasSecret: !!secretOf(s), hasToken: !!tokenOf(s),
+  return { versions: versions(s), enabled: s.enabled, kinds: s.kinds, hasSecret: !!secretOf(s), hasToken: !!tokenOf(s),
     basicId: demo ? '@example' : s.basicId, displayName: demo ? 'Example School' : s.displayName,
     webhook: demo ? 'https://example.org/api/line/webhook' : await hook(), quota: s.quota, lastError: s.lastError,
     quotaBlockedUntil: s.quotaBlockedUntil, boundCount: await prisma.lineBinding.count({ where: scope(me) }) }
 }
-const config = z.object({ enabled: z.boolean(), kinds: z.array(z.enum(kinds)).optional(),
+const config = z.object({ versions: z.record(z.string(), z.string()).optional(), enabled: z.boolean().optional(), kinds: z.array(z.enum(kinds)).optional(),
   secret: z.string().trim().max(512).optional(), token: z.string().trim().max(4096).optional() })
 const number = (v: unknown) => typeof v === 'number' ? v : undefined
 const string = (v: unknown) => typeof v === 'string' ? v : undefined
@@ -41,15 +45,22 @@ export default async function (app: FastifyInstance) {
   app.get('/settings', admin, async req => view(await settings(), staff(req)))
   app.put('/settings', admin, async req => {
     const b = parse(config, req.body)
-    if (b.enabled && !await hook()) throw badRequest('请先在系统设置的邮件设置中填写系统访问地址')
+    const site = await hook()
     const saved = await change(s => {
+      const current = versions(s)
+      for (const field of Object.keys(current) as (keyof typeof current)[]) {
+        if (b[field] !== undefined && b.versions?.[field] && b.versions[field] !== current[field]) throw stale()
+      }
+      const enabled = b.enabled ?? s.enabled
+      if (enabled && !site) throw badRequest('请先在「邮件（SMTP）设置」中填写系统访问地址')
       if (b.secret) s.secretEnc = sealSecret('line.secret', b.secret)
       if (b.token && b.token !== tokenOf(s)) {
         s.tokenEnc = sealSecret('line.token', b.token)
         delete s.basicId; delete s.displayName; delete s.quota; delete s.authBlockedUntil
       }
-      if (b.enabled && (!secretOf(s) || !tokenOf(s))) throw badRequest('请先填写 LINE 的两个密钥')
-      s.enabled = b.enabled
+      if (enabled && (!secretOf(s) || !tokenOf(s))) throw badRequest('请先填写 LINE 的两个密钥')
+      if (enabled && !s.enabled) s.enabledSince = new Date().toISOString()
+      s.enabled = enabled
       if (b.kinds) s.kinds = [...new Set(b.kinds)]
     })
     await audit(req, 'update', 'Setting', 'line', { enabled: saved.enabled, kinds: saved.kinds })

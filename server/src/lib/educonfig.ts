@@ -7,7 +7,9 @@
  * 与 RULES 一样，EDU 是可变对象，保存后原地更新，其他模块直接读取即可。
  */
 import { z } from 'zod'
-import { prisma } from './prisma'
+import { prisma, type Tx } from './prisma'
+import { withLock } from './lock'
+import { digest, stale } from './version-guard'
 import { badRequest } from './errors'
 import { DEFAULT_PRESET, findPreset } from './presets-data'
 
@@ -165,29 +167,67 @@ export async function loadEdu() {
 }
 
 /** 正在被学员档案使用的考试类型代码（不可删除，只能隐藏） */
-export async function examCodesInUse(): Promise<string[]> {
-  const rows = await prisma.studentExam.groupBy({ by: ['examType'] })
+export async function examCodesInUse(tx: Tx = prisma): Promise<string[]> {
+  const rows = await tx.studentExam.groupBy({ by: ['examType'] })
   return rows.map((r) => r.examType)
 }
 
-export async function saveEdu(body: unknown): Promise<EduConfig> {
-  const parsed = eduSchema.safeParse(body)
-  if (!parsed.success) {
-    const i = parsed.error.issues[0]
-    throw badRequest(`参数错误（${i?.path.map(String).join('.')}）：${i?.message ?? ''}`, parsed.error.issues)
-  }
-  const used = await examCodesInUse()
-  const codes = new Set(parsed.data.examTypes.map((e) => e.code))
-  const removed = used.filter((c) => !codes.has(c))
-  if (removed.length) throw badRequest(`以下考试类型已有学员成绩，不能删除（可设为隐藏）：${removed.join('、')}`)
-  await writeEdu(parsed.data)
-  return structuredClone(EDU)
+const fields = ['preset', 'examTypes', 'gradeTemplates', 'profileFields', 'customFields'] as const
+export function eduVersions(conf: EduConfig) {
+  const normalized = eduSchema.parse(conf)
+  return Object.fromEntries(fields.map(k => [k, digest(normalized[k])]))
+}
+
+export async function updateEdu(build: (current: EduConfig, tx: Tx) => Promise<EduConfig>) {
+  const saved = await withLock('setting', async tx => {
+    const row = await tx.setting.findUnique({ where: { key: 'edu' } })
+    let current = eduSchema.parse(defaultEdu())
+    if (row) {
+      try { current = eduSchema.parse(JSON.parse(row.value)) } catch { /* 与 loadEdu 的历史配置回退一致 */ }
+    }
+    const next = await build(current, tx)
+    const value = JSON.stringify(next)
+    await tx.setting.upsert({ where: { key: 'edu' }, create: { key: 'edu', value }, update: { value } })
+    return next
+  })
+  apply(saved)
+  return saved
+}
+
+export async function saveEdu(body: unknown) {
+  const input = z.object({ updatedAt: z.record(z.string(), z.string()).optional() }).passthrough().safeParse(body)
+  if (!input.success) throw badRequest('参数错误')
+  const { updatedAt, ...patch } = input.data
+  return updateEdu(async (current, tx) => {
+    const parsed = eduSchema.safeParse({ ...current, ...patch })
+    if (!parsed.success) {
+      const i = parsed.error.issues[0]
+      throw badRequest(`参数错误（${i?.path.map(String).join('.')}）：${i?.message ?? ''}`, parsed.error.issues)
+    }
+    const next = parsed.data
+    for (const key of fields) {
+      if (Object.hasOwn(patch, key) && updatedAt?.[key] && updatedAt[key] !== digest(current[key]) && digest(next[key]) !== digest(current[key])) throw stale()
+    }
+    if (patch.examTypes) {
+      const used = await examCodesInUse(tx)
+      const removed = used.filter(code => !next.examTypes.some(e => e.code === code))
+      if (removed.length) throw badRequest(`以下考试类型已有学员成绩，不能删除（可设为隐藏）：${removed.join('、')}`)
+      for (const def of next.examTypes.filter(e => used.includes(e.code))) {
+        const old = current.examTypes.find(e => e.code === def.code)
+        if (!old) continue
+        if (old.subjects.some(s => !def.subjects.some(n => n.key === s.key))) throw badRequest('已有成绩的考试类型不能删除分科')
+        if (def.maxAttempts < old.maxAttempts) {
+          const records = await tx.studentExam.groupBy({ by: ['studentId'], where: { examType: def.code }, _count: true, _max: { attempt: true } })
+          if (records.some(r => r._count > def.maxAttempts || (r._max.attempt ?? 0) > def.maxAttempts)) throw badRequest('考试次数上限不能低于已有记录')
+        }
+      }
+    }
+    return next
+  })
 }
 
 export async function writeEdu(conf: EduConfig) {
-  const value = JSON.stringify(conf)
-  await prisma.setting.upsert({ where: { key: 'edu' }, create: { key: 'edu', value }, update: { value } })
-  apply(conf)
+  await updateEdu(async () => conf)
 }
 
 // ------------------------------------------------------------------

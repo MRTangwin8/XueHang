@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "Aguardando análise da escola",
+    checkDocs: "A escola deve conferir os documentos pendentes",
+    handoff: "Entrada registrada. Peça a um funcionário autorizado que faça a matrícula.",
+    remainingDocs: "Documentos obrigatórios: {n} para enviar, {review} em análise",
+    allSent: "Todos os documentos obrigatórios foram enviados. Aguarde a análise da escola.",
+    allChecked: "A escola conferiu todos os documentos obrigatórios.",
+    uploaded: "Arquivo enviado. Aguarde a análise da escola. Não é preciso reenviar.",
+    latestLink: "Se recebeu vários e-mails, use o link mais recente.",
+    linkSent: "Link para envio de documentos enviado para {email}",
+    confirmDoc: "Confirmar documento",
+    noResult: "Sem resultado ainda",
+    applicantCount: "Candidatos",
+    templateRule: "Novos candidatos usam o modelo da nacionalidade ou, na falta dele, o modelo padrão.",
+    otherCountries: "Nacionalidades sem modelo próprio",
+    appliesTo: "Nacionalidades abrangidas",
+    itemCount: "Itens: {n}",
+    addTemplate: "Adicionar modelo de documentos",
+    workHint: "Documentos obrigatórios não confirmados, prazo vencido ou a vencer em 7 dias",
+    "exportFiltered": "Exportar resultados filtrados",
+    "replaceFirst": "Já há cinco arquivos. Exclua o arquivo que será substituído antes de solicitar a correção.",
+    "exportTerm": "Exportar toda a turma de ingresso",
+    "lateEntry": "A entrada está prevista para depois do vencimento do COE",
+    "fixedAdvisor": "Para trocar de consultor, altere primeiro o responsável pela solicitação",
+    "optional": "Opcional",
     "list": "Candidatos",
     "CHANGE_TERM": "Alterar período de ingresso",
     "termWarning": "A alteração invalida o link de envio de documentos. Envie um novo link.",
@@ -95,6 +119,8 @@ export default {
     "preview": "Prévia",
     "download": "Baixar",
     "sendBack": "Devolver para correção",
+    "missingSite": "Defina uma URL válida do sistema antes de gerar o link de envio. ",
+    "askAdmin": "Peça ao administrador que faça a configuração.",
     "linkEntry": "Link de envio para o aluno",
     "linkHint": "Envie o link ao aluno para que ele envie os documentos pendentes ou corrigidos. Ao gerar um novo link, o anterior perde a validade.",
     "drop": "Envie ou arraste arquivos aqui",
@@ -253,7 +279,7 @@ export default {
     "withdrawn": "Desistências",
     "arrived": "Chegadas",
     "enrolled": "Matriculados",
-    "hint": "Desativar interrompe envios públicos e lembretes. O limite global também vale. Configure a URL nas opções de e-mail."
+    "hint": "Desativar interrompe envios públicos e lembretes. O limite global também vale. Primeiro, salve o endereço do sistema em “Configurações de e-mail (SMTP)”."
   },
   "system": {
     "rules": {

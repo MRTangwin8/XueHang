@@ -55,7 +55,9 @@ function fromNative(list: unknown[], res: ImportResult, base: string) {
     else if (type === 'essay') answer = [str(Array.isArray(r.answer) ? r.answer[0] : r.answer)].filter(Boolean)
     else if (type === 'judge') {
       const v = str(Array.isArray(r.answer) ? r.answer[0] : r.answer).toLowerCase()
-      answer = [['t', 'true', '1', '正确', '对', '○', 'o', '正しい'].includes(v) ? 'T' : 'F']
+      if (['t', 'true', '1', '正确', '对', '○', 'o', '正しい'].includes(v)) answer = ['T']
+      else if (['f', 'false', '0', '错误', '错', '×', 'x', '誤り', '間違い'].includes(v)) answer = ['F']
+      else return void res.errors.push(`${str(r.source).match(/^Excel 第 \d+ 行$/)?.[0] ?? where}：判断题请选择「正确」或「错误」`)
     } else answer = toOptionIds(r.answer, opts.length, opts)
     let groupKey: string | null = null
     if (r.group && typeof r.group === 'object') {

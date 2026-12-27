@@ -24,7 +24,15 @@ interface Profile {
   admissions: { university:string; faculty:string; admittedAt:string|null }[]
 }
 export const label = (g: Round) => [g.year,g.university,g.faculty,g.department,g.round].filter(Boolean).join(' · ')
+export interface StudentChoice { id: number; name: string; studentNo: string; _count: { targets: number } }
+export interface Report {
+  people: number; total: number; counts: Record<string, number>; teachers: [number, string][]
+  years: number[]; universities: string[]; faculties: string[]
+  items: { s: Omit<Student, 'targets'>; guide: Round; status: string; date?: string; key?: string }[]
+}
 export const admissions = {
+  choices: (params: object) => api.get<StudentChoice[]>('/admissions/choices', params),
+  report: (params: object) => api.get<Report>('/admissions/report', params),
   overview: (status: string, academicYear?: number) => api.get<Student[]>('/admissions/overview', { status, academicYear }),
   guides: (q = '', year?: number, archived?: string) => api.get<Guide[]>('/admissions/guides', { q, year, archived }),
   saveGuide: (g: Guide) => api.put(`/admissions/guides/${g.id}`, g),

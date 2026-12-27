@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { zVersion, stale } from '../../lib/version-guard'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zId, zIdParam, zOptStr } from '../../lib/http'
@@ -35,7 +36,8 @@ const createBody = z.object({
   include: z.unknown().optional(),
 })
 
-const updateBody = z.object({
+const versionBody = z.object({ updatedAt: zVersion })
+const updateBody = versionBody.extend({
   title: z.string().trim().max(120).optional().nullable(),
   fromDate: DATE_INPUT.optional(),
   toDate: DATE_INPUT.optional(),
@@ -112,6 +114,11 @@ async function loadStaffReport(me: StaffPrincipal, id: number) {
   return r
 }
 
+function summary<T extends { data: string | null; langs: string }>({ data, ...row }: T) {
+  const snap = parseJsonObj<ReportSnapshot | null>(data, null)
+  return { ...row, from: snap?.from, to: snap?.to, langs: parseLangs(row.langs) }
+}
+
 export default async function (app: FastifyInstance) {
   // ---------------- 学生端（/api/report/portal/*，由 auth.ts 的 reports 开关控制） ----------------
   app.get('/portal/list', { preHandler: studentOnly }, async (req) => {
@@ -119,9 +126,9 @@ export default async function (app: FastifyInstance) {
     const rows = await prisma.learningReport.findMany({
       where: { studentId: me.id, status: 'PUBLISHED', deletedAt: null },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, title: true, fromDate: true, toDate: true, langs: true, publishedAt: true, updatedAt: true },
+      select: { id: true, title: true, fromDate: true, toDate: true, langs: true, data: true, publishedAt: true, updatedAt: true },
     })
-    return rows.map((r) => ({ ...r, langs: parseLangs(r.langs) }))
+    return rows.map(summary)
   })
 
   app.get('/portal/:id', { preHandler: studentOnly }, async (req) => {
@@ -149,9 +156,11 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const stWhere = alertStudentWhere(me)
     if (!stWhere) return []
+    const { q } = parse(z.object({ q: z.string().trim().max(120).optional() }), req.query)
     const groups = await prisma.classGroup.findMany({
       where: {
         deletedAt: null,
+        ...(q && { AND: [{ OR: [{ name: { contains: q } }, { campus: { name: { contains: q } } }] }] }),
         OR: [
           { teacherId: me.id },
           { students: { some: { student: stWhere } } },
@@ -210,7 +219,7 @@ export default async function (app: FastifyInstance) {
           title: true,
           fromDate: true,
           toDate: true,
-          langs: true,
+          langs: true, data: true,
           status: true,
           publishedAt: true,
           createdById: true,
@@ -221,7 +230,7 @@ export default async function (app: FastifyInstance) {
       }),
       prisma.learningReport.count({ where }),
     ])
-    return paged(rows.map((r) => ({ ...r, langs: parseLangs(r.langs) })), total, q)
+    return paged(rows.map(summary), total, q)
   })
 
   app.post('/batch', { preHandler: STAFF_GUARD }, async (req) => {
@@ -335,13 +344,16 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const b = parse(updateBody, req.body)
     const r = await loadStaffReport(me, id)
+    if (b.updatedAt && Date.parse(b.updatedAt) !== +r.updatedAt) throw stale()
     if (r.status === 'PUBLISHED') throw badRequest('已发布的报告已冻结，请先撤回后再修改')
 
     const nextLangs = b.langs !== undefined ? normalizeLangs(b.langs) : parseLangs(r.langs)
     const nextComments = b.comments !== undefined ? sanitizeComments(b.comments) : parseJsonObj<ReportComments>(r.comments, {})
     const curInclude = parseJsonObj<ReportInclude>(r.include, { interviewIds: [] })
     const reqInclude = b.include !== undefined ? sanitizeInclude(b.include) : curInclude
-    const periodChanged = b.fromDate !== undefined || b.toDate !== undefined
+    const requested = await resolveReportPeriod(r.campusId, b.fromDate ?? r.fromDate, b.toDate ?? r.toDate)
+    const previous = await resolveReportPeriod(r.campusId, r.fromDate, r.toDate)
+    const periodChanged = requested.fromStr !== previous.fromStr || requested.toStr !== previous.toStr
 
     let nextFrom = r.fromDate
     let nextTo = r.toDate
@@ -355,15 +367,16 @@ export default async function (app: FastifyInstance) {
       nextData = built.snapshot
       nextInclude = built.include
     } else if (b.include !== undefined) {
-      const period = await resolveReportPeriod(r.campusId, nextFrom, nextTo)
-      const picked = await pickIncludedInterviews(r.studentId, period.rangeStart, period.rangeEndExcl, reqInclude.interviewIds)
+      const picked = await pickIncludedInterviews(r.studentId, previous.rangeStart, previous.rangeEndExcl, reqInclude.interviewIds)
       nextInclude = { interviewIds: picked.ids }
       nextData = { ...nextData, interviews: picked.items }
     }
 
+    const savedAt = new Date(Math.max(Date.now(), +r.updatedAt + 1))
     const updated = await prisma.learningReport.updateMany({
-      where: { id, deletedAt: null, status: 'DRAFT' },
+      where: { id, deletedAt: null, status: 'DRAFT', updatedAt: r.updatedAt },
       data: {
+        updatedAt: savedAt,
         ...(b.title !== undefined ? { title: b.title?.trim() || null } : {}),
         fromDate: nextFrom,
         toDate: nextTo,
@@ -373,9 +386,10 @@ export default async function (app: FastifyInstance) {
         include: JSON.stringify(nextInclude),
       },
     })
-    if (!updated.count) throw badRequest('已发布的报告已冻结，请先撤回后再修改')
+    if (!updated.count) throw stale()
     await audit(req, 'update', 'LearningReport', id)
     const fresh = await loadStaffReport(me, id)
+    if (+fresh.updatedAt !== +savedAt) throw stale()
     const period = await resolveReportPeriod(fresh.campusId, fresh.fromDate, fresh.toDate)
     const interviewCandidates = await listInterviewCandidates(fresh.studentId, period.rangeStart, period.rangeEndExcl)
     return { ...dtoStaff(fresh), interviewCandidates }
@@ -385,12 +399,14 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const r = await loadStaffReport(me, id)
+    const { updatedAt } = parse(versionBody, req.body ?? {})
+    if (updatedAt && Date.parse(updatedAt) !== +r.updatedAt) throw stale()
     if (r.status === 'PUBLISHED') throw badRequest('已发布的报告已冻结，请先撤回后再重新统计')
 
     const curInclude = parseJsonObj<ReportInclude>(r.include, { interviewIds: [] })
     const built = await buildReportSnapshot(r.studentId, r.fromDate, r.toDate, curInclude.interviewIds)
     const updated = await prisma.learningReport.updateMany({
-      where: { id, deletedAt: null, status: 'DRAFT' },
+      where: { id, deletedAt: null, status: 'DRAFT', updatedAt: r.updatedAt },
       data: {
         fromDate: built.fromDate,
         toDate: built.toDate,
@@ -398,7 +414,7 @@ export default async function (app: FastifyInstance) {
         include: JSON.stringify(built.include),
       },
     })
-    if (!updated.count) throw badRequest('已发布的报告已冻结，请先撤回后再重新统计')
+    if (!updated.count) throw stale()
     await audit(req, 'refresh', 'LearningReport', id)
     const fresh = await loadStaffReport(me, id)
     const period = await resolveReportPeriod(fresh.campusId, fresh.fromDate, fresh.toDate)
@@ -410,13 +426,15 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const r = await loadStaffReport(me, id)
+    const { updatedAt } = parse(versionBody, req.body ?? {})
+    if (updatedAt && Date.parse(updatedAt) !== +r.updatedAt) throw stale()
     if (r.status === 'PUBLISHED') throw badRequest('该学习报告已发布')
     const now = new Date()
     const updated = await prisma.learningReport.updateMany({
-      where: { id, deletedAt: null, status: 'DRAFT' },
+      where: { id, deletedAt: null, status: 'DRAFT', updatedAt: r.updatedAt },
       data: { status: 'PUBLISHED', publishedAt: now, publishedById: me.id },
     })
-    if (!updated.count) throw badRequest('该学习报告已发布')
+    if (!updated.count) throw stale()
     const snap = parseJsonObj<ReportSnapshot | null>(r.data, null)
     const label = r.title || (snap ? `${snap.from} – ${snap.to}` : '')
     await notifyStudent(r.studentId, `新的学习报告已发布${label ? `：${label}` : ''}`, { link: `/portal/reports/${id}` })
@@ -429,12 +447,14 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const r = await loadStaffReport(me, id)
+    const { updatedAt } = parse(versionBody, req.body ?? {})
+    if (updatedAt && Date.parse(updatedAt) !== +r.updatedAt) throw stale()
     if (r.status !== 'PUBLISHED') throw badRequest('只有已发布的报告才能撤回')
     const updated = await prisma.learningReport.updateMany({
-      where: { id, deletedAt: null, status: 'PUBLISHED' },
+      where: { id, deletedAt: null, status: 'PUBLISHED', updatedAt: r.updatedAt },
       data: { status: 'DRAFT', publishedAt: null, publishedById: null },
     })
-    if (!updated.count) throw badRequest('只有已发布的报告才能撤回')
+    if (!updated.count) throw stale()
     await audit(req, 'unpublish', 'LearningReport', id)
     const fresh = await loadStaffReport(me, id)
     const period = await resolveReportPeriod(fresh.campusId, fresh.fromDate, fresh.toDate)
@@ -447,11 +467,12 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const r = await loadStaffReport(me, id)
     if (r.status === 'PUBLISHED') throw badRequest('已发布的报告不能删除，请先撤回')
+    const { updatedAt } = parse(versionBody, req.query)
     const updated = await prisma.learningReport.updateMany({
-      where: { id, deletedAt: null, status: 'DRAFT' },
+      where: { id, deletedAt: null, status: 'DRAFT', updatedAt: updatedAt ?? r.updatedAt },
       data: { deletedAt: new Date() },
     })
-    if (!updated.count) throw badRequest('已发布的报告不能删除，请先撤回')
+    if (!updated.count) throw stale()
     await audit(req, 'delete', 'LearningReport', id)
     return { ok: true }
   })

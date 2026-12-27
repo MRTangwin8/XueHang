@@ -143,11 +143,45 @@ EOF
   backup)
     [ -d data ] || die "没有 ./data 目录"
     mkdir -p backups
-    f="backups/xuehang-$(date +%Y%m%d-%H%M%S).tar.gz"
-    say "暂停服务以保证数据一致…"
-    "${DC[@]}" stop app >/dev/null
-    tar -czf "$f" data
-    "${DC[@]}" start app >/dev/null
+    # 必须先取得互斥锁再检查运行状态，退出时恢复服务后才释放。
+    lockdir=""
+    if command -v flock >/dev/null; then
+      exec 9<backups
+      flock -n 9 || die "已有备份正在进行"
+    else
+      lockdir=backups/.backup.lockdir
+      mkdir "$lockdir" || die "已有备份正在进行；如果确认没有，删除 $lockdir 后重试"
+      trap 'rmdir "$lockdir"' EXIT
+    fi
+    stamp=$(date +%Y%m%d-%H%M%S)
+    f="backups/xuehang-${stamp}.tar.gz"
+    suffix=0
+    while [ -e "$f" ]; do
+      suffix=$((suffix + 1))
+      f="backups/xuehang-${stamp}-${suffix}.tar.gz"
+    done
+    # 旧版 docker-compose 的 ps 没有 --status，且会列出已停止的容器：用容器编号再查一次
+    cid=$("${DC[@]}" ps -q app | head -n 1)
+    running=""
+    if [ -n "$cid" ]; then running=$(docker ps -q --filter "id=$cid"); fi
+    tmp=$(mktemp "${f}.tmp.XXXXXX")
+    finish_backup() {
+      local rc=$?
+      if [ -n "$running" ]; then
+        "${DC[@]}" start app >/dev/null || rc=1
+      fi
+      rm -f -- "$tmp" || rc=1
+      if [ -n "$lockdir" ]; then rmdir "$lockdir" || rc=1; fi
+      exit "$rc"
+    }
+    trap finish_backup EXIT
+    trap 'exit 1' HUP INT TERM
+    if [ -n "$running" ]; then
+      say "暂停服务以保证数据一致…"
+      "${DC[@]}" stop app >/dev/null
+    fi
+    tar -czf "$tmp" data
+    mv -- "$tmp" "$f"
     say "已备份到 $f（使用外部 MySQL / PostgreSQL 时，数据库请另行用 mysqldump / pg_dump 备份）" ;;
   update)
     if [ -n "$IMAGE" ]; then

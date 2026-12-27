@@ -1,4 +1,5 @@
 import { prisma, type Tx } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
 import { openSecret } from '../../lib/secret'
 import { translate, type Lang } from '../../i18n'
 import { noticeText } from '../common/notices'
@@ -8,6 +9,7 @@ export const kinds = ['schedule', 'notice', 'study', 'billing', 'residence', 'se
 type Kind = typeof kinds[number]
 const labels = { schedule: '课程变动与课前提醒', notice: '通知公告', study: '学习与成绩', billing: '学费', residence: '在留与打工', service: '面谈、文书、打印与申请', work: '教职工待办' }
 export interface Settings {
+  enabledSince?: string
   enabled: boolean; secretEnc?: string; tokenEnc?: string; basicId?: string; displayName?: string; kinds: Kind[]
   lastError?: { at: string; code: string }; quotaBlockedUntil?: string; authBlockedUntil?: string
   quota?: { value?: number; totalUsage?: number; unlimited: boolean }
@@ -18,12 +20,12 @@ export async function settings(db: Pick<Tx, 'setting'> = prisma): Promise<Settin
 }
 // 先锁配置行再合并，避免后台错误状态覆盖管理员刚保存的配置。
 export function change(edit: (s: Settings, tx: Tx) => void | Promise<void>) {
-  return prisma.$transaction(async tx => {
+  return withLock('setting', async tx => {
     const where = { key: 'line' }
-    await tx.setting.upsert({ where, create: { ...where, value: '{}' }, update: { key: 'line' } })
     const s = await settings(tx)
     await edit(s, tx)
-    await tx.setting.update({ where, data: { value: JSON.stringify(s) } })
+    const value = JSON.stringify(s)
+    await tx.setting.upsert({ where, create: { ...where, value }, update: { value } })
     return s
   })
 }

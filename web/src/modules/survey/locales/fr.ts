@@ -53,6 +53,7 @@ export default {
     pending: "Non envoyé",
     mineHint: "Seules les évaluations closes, partagées et ayant assez de réponses par classe sont affichées.",
     portal: {
+      renewed: "La question de vérification a expiré et a été remplacée. Vos réponses sont conservées. Répondez à la nouvelle question et envoyez à nouveau le formulaire.",
       homeTitle: "Questionnaires à remplir",
       empty: "Aucun questionnaire en attente",
       fill: "Répondre",

@@ -30,7 +30,7 @@ function switchTab(name: string | number) {
 <template>
   <div class="page">
     <div class="page-card">
-      <el-tabs :model-value="active" @tab-change="switchTab">
+      <el-tabs v-if="tabs.length > 1" :model-value="active" @tab-change="switchTab">
         <el-tab-pane v-for="t in tabs" :key="t.name" :name="t.name" :label="t.label" />
       </el-tabs>
       <StudentTable :key="active" :scope="active" />

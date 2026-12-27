@@ -4,15 +4,16 @@ import { prisma } from '../../lib/prisma'
 import { fmtZoned } from '../../lib/time'
 import { mailIfEnabled } from '../../lib/notify'
 import { active, notifyGuardians } from '../guardian/service'
+import { migrateGuardianEvents } from './upgrade'
 import { attendance, dateOnly, offsetMonth, remaining } from '../learning/residence'
 
 async function claim(write: () => Promise<unknown>) {
-  try { await write(); return true } catch (e) {
+  try { return await write() !== false } catch (e) {
     if ((e as { code?: string }).code === 'P2002') return false
     throw e
   }
 }
-export async function runResidence(now = new Date()) {
+export async function runResidence(now = new Date(), mail?: Parameters<typeof notifyGuardians>[3]) {
   if (!RULES.residenceEnabled) return
   const users = await prisma.user.findMany({
     where: { deletedAt: null, status: 'ACTIVE', roles: { none: { role: { readOnly: true } } } }, select: {
@@ -37,8 +38,8 @@ export async function runResidence(now = new Date()) {
     const month = offsetMonth(fmtZoned(now, 'YYYY-MM', tz), -1)
     const students = await prisma.student.findMany({
       where: { ...active, campusId }, select: {
-        status: true, id: true, name: true, studentNo: true, email: true, enrolledAt: true, mainTeacherId: true,
-        residenceCases: { where: { month }, select: { id: true } },
+        status: true, id: true, updatedAt: true, name: true, studentNo: true, email: true, enrolledAt: true, mainTeacherId: true,
+        residenceCases: { where: { month }, select: { id: true, status: true } },
         residence: { select: { expiresAt: true, passportExpiresAt: true, reminders: { select: { kind: true, expiresAt: true, threshold: true } } } },
       }
     })
@@ -52,6 +53,8 @@ export async function runResidence(now = new Date()) {
         const days = remaining(expiresAt, now, tz)!
         const threshold = RULES.residenceRemindDays.filter(n => n >= days).sort((a, b) => a - b)[0]
         if (!threshold || days < 0) continue
+        // 家长端独立按联系人和到期日去重；站内已通知也要重试未成功的邮件。
+        if (visa && threshold === 60) await notifyGuardians('expiry', now, studentId, mail, expiresAt)
         if (s.residence?.reminders.some(r => r.kind === kind && r.threshold === threshold && +r.expiresAt === +expiresAt)) continue
         const recipients = new Set(managers)
         if (visa) for (const u of staff) if (u.id === s.mainTeacherId) recipients.add(u)
@@ -59,24 +62,28 @@ export async function runResidence(now = new Date()) {
         const opts = { content: `${s.studentNo} ${s.name} · ${dateOnly(expiresAt)}`, link: `/students/${studentId}?tab=residence` }
         const portal = visa && RULES.residencePortal
         const sent = await claim(() => prisma.$transaction(async tx => {
+          const locked = await tx.student.updateMany({ where: { id: studentId, ...active, campusId, updatedAt: s.updatedAt }, data: { updatedAt: s.updatedAt } })
+          if (!locked.count || !await tx.residenceInfo.count({ where: { studentId, ...(visa ? { expiresAt } : { passportExpiresAt: expiresAt }) } })) return false
           await tx.residenceReminder.create({ data: { studentId, kind, threshold, expiresAt } })
           for (const u of recipients) await tx.notification.create({ data: { userId: u.id, title, ...opts } })
           if (portal) await tx.notification.create({ data: { studentId, title, content: dateOnly(expiresAt), link: '/portal/residence' } })
+          return true
         }))
         if (!sent) continue
         for (const u of recipients) void mailIfEnabled(u.email, title, opts)
         if (portal) void mailIfEnabled(s.email, title, { content: dateOnly(expiresAt)!, link: '/portal/residence' })
-        if (visa && threshold === 60) await notifyGuardians('expiry', now, studentId)
       }
+      if (s.residenceCases[0]?.status === 'OPEN') await notifyGuardians('low', now, studentId, mail)
       const rows = stats.get(studentId)
       if (rows?.every(r => r.rate != null && r.rate < RULES.residenceThreshold)) {
         const created = await claim(() => prisma.residenceCase.create({ data: { studentId, month, rate: rows[0]!.rate! } }))
-        if (created) await notifyGuardians('low', now, studentId)
+        if (created) await notifyGuardians('low', now, studentId, mail)
       }
     }
   }
 }
-export default function(app: FastifyInstance) {
+export default async function(app: FastifyInstance) {
+  await migrateGuardianEvents()
   let running = false
   const tick = async () => {
     if (running) return

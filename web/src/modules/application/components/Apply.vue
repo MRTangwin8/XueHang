@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { applications, fieldName, type Available, type Data, type Detail } from '../api'
+import { LOCALES } from '@/i18n'
 import Attachments from './Attachments.vue'
 
 const props = defineProps<{ type?: Available; row?: Detail }>()
@@ -11,6 +12,8 @@ const { t } = useI18n()
 const form = computed(() => props.row?.form ?? props.type!)
 const fields = computed(() => form.value.fields.filter(f => !f.hidden))
 const body = reactive<Data>({ data: { ...props.row?.data }, files: [...(props.row?.files ?? [])] })
+if (form.value.preset === 'CERTIFICATE' && fields.value.some(f => f.key === 'copies' && f.type === 'number') && body.data.copies == null) body.data.copies = 1
+const language = (code: string) => LOCALES.find(l => l.code === code)?.name ?? code
 const busy = ref(false)
 const uploading = ref(false)
 const action = computed(() => t(props.row ? 'application.actions.RESUBMIT' : 'application.actions.SUBMIT'))
@@ -31,7 +34,7 @@ async function save() {
       await applications.resubmit(props.row, body)
       emit('saved', props.row.id)
     } else {
-      const { id } = await applications.submit(props.type!.id, body)
+      const { id } = await applications.submit(props.type!, body)
       emit('saved', id)
     }
     ElMessage.success(t('common.operationSuccess'))
@@ -50,7 +53,7 @@ async function save() {
       <el-input-number v-else-if="f.type === 'number'" v-model="body.data[f.key] as number" :controls="false" style="width: 100%" />
       <el-date-picker v-else-if="f.type === 'date'" v-model="body.data[f.key] as string" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
       <el-select v-else-if="f.type === 'select'" v-model="body.data[f.key] as string" clearable>
-        <el-option v-for="opt in f.options" :key="opt" :value="opt" :label="form.preset==='CERTIFICATE' && f.key==='kind' ? t('reg.'+opt) : opt" />
+        <el-option v-for="opt in f.options" :key="opt" :value="opt" :label="form.preset==='CERTIFICATE' && f.key==='kind' ? t('reg.'+opt) : form.preset==='CERTIFICATE' && f.key==='lang' ? language(opt) : opt" />
       </el-select>
       <el-checkbox v-else v-model="body.data[f.key] as boolean">{{ t('common.yes') }}</el-checkbox>
     </el-form-item>

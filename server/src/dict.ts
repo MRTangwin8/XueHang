@@ -3,6 +3,8 @@
  * 前端通过 GET /api/common/dicts 获取，用 <DictSelect dict="educations" /> 渲染。
  * 形如 { value, label } 的条目：value 存库，label 显示；纯字符串数组则值即显示。
  */
+import { LEGACY_TZ } from './lib/time'
+
 type Opt = { value: string; label: string; color?: string }
 const opts = (pairs: [string, string, string?][]): Opt[] => pairs.map(([value, label, color]) => ({ value, label, color }))
 
@@ -86,6 +88,7 @@ export type DictKey = keyof typeof DICTS
  * 因此各模块继续直接读取 RULES.xxx 即可拿到最新值。
  */
 export const DEFAULT_RULES = {
+  timezone: LEGACY_TZ,
   // ---- VIP 课时 ----
   /** 是否在下课后自动确认 VIP 课时 */
   vipAutoConfirmEnabled: true,
@@ -211,7 +214,7 @@ export const DEFAULT_RULES = {
   /** 学生端开放的功能（首页、通知、资料始终开放）：timetable 我的课表 / grades 我的成绩 / vip 我的课时 / interviews 面谈预约 / documents 文书修改 / prints 资料打印 */
   portalModules: [...PORTAL_MODULES] as string[],
   /** 学生端首页显示的板块及先后顺序：today 今日课程 / grade 最近成绩 / vip 我的课时 / notices 通知 / interviews 面谈 / documents 文书 / prints 打印 */
-  portalHomeSections: ['today', 'homework', 'makeup', 'surveys', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as string[],
+  portalHomeSections: ['today', 'homework', 'surveys', 'makeup', 'grade', 'vip', 'notices', 'interviews', 'documents', 'prints'] as string[],
   /** 学生端首页欢迎语（空 = 默认文案；可用 {name} 学生姓名） */
   portalWelcomeTitle: '',
   portalWelcomeText: '',

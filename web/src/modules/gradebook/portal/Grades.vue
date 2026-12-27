@@ -44,6 +44,7 @@ watch(selected, async id => {
             <div>{{ item.name }}<div class="muted">{{ t('gradebook.kind.' + item.source) }} <span v-if="row.categories[n].dropped.includes(item.id)">· {{ t('gradebook.dropped') }}</span></div></div>
             <b v-if="row.cells[item.id].status === 'scored'">{{ row.cells[item.id].score }} / {{ row.cells[item.id].max }}</b>
             <el-tag v-else :type="row.cells[item.id].status === 'missing' ? 'danger' : 'info'">{{ t('gradebook.status.' + row.cells[item.id].status) }}</el-tag>
+            <el-tag v-if="row.cells[item.id].incomplete" type="warning">{{ t('gradebook.incomplete') }}</el-tag>
           </div>
         </section>
       </div>

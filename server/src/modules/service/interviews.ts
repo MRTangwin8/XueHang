@@ -8,12 +8,20 @@ import { audit } from '../../lib/audit'
 import { notifyStudent, notifyUser } from '../../lib/notify'
 import { dayjs, fmtZoned } from '../../lib/time'
 import { campusLimit, hasPerm, perm, staff, type StaffPrincipal } from '../../plugins/auth'
-import { campusTz, dateFilter } from './util'
+import { withLock } from '../../lib/lock'
+import { claimVersion, stale, zVersion } from '../../lib/version-guard'
+import { campusTz, dateFilter, filterDate } from './util'
 
 const KIND = z.enum(['CONSULT', 'EXAM'])
 export const kindLabel = (k: string) => (k === 'EXAM' ? '面试' : '面谈')
 const HM = z.string().regex(/^\d{2}:\d{2}$/, '时间格式应为 HH:mm')
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD')
+
+function checkBooking(slot: { status: string; studentId: number | null; bookedAt: Date | null }, input: unknown) {
+  const seen = parse(z.object({ status: z.string().optional(), studentId: z.coerce.number().int().optional(), bookedAt: zVersion }), input ?? {})
+  if ((seen.status && seen.status !== slot.status) || (seen.studentId && seen.studentId !== slot.studentId) ||
+      (seen.bookedAt && Date.parse(seen.bookedAt) !== slot.bookedAt?.getTime())) throw stale()
+}
 
 const batchBody = z.object({
   kind: KIND,
@@ -31,6 +39,7 @@ const batchBody = z.object({
 })
 
 const recordBody = z.object({
+  bookedAt: z.coerce.date().nullish(),
   slotId: zId.optional().nullable(),
   studentId: zId.optional(),
   teacherId: zId.optional(),
@@ -87,8 +96,8 @@ export default async function (app: FastifyInstance) {
       pageQuery.extend({
         pageSize: z.coerce.number().int().min(1).max(500).default(100),
         kind: KIND.optional(),
-        from: z.coerce.date().optional(),
-        to: z.coerce.date().optional(),
+        from: filterDate,
+        to: filterDate,
         hostId: z.coerce.number().int().optional(),
         status: z.string().optional(),
         studentId: z.coerce.number().int().optional(),
@@ -123,9 +132,9 @@ export default async function (app: FastifyInstance) {
     const host = await prisma.user.findFirst({ where: { id: b.hostId, deletedAt: null }, select: { id: true, campusId: true, name: true } })
     if (!host) throw badRequest('主持老师不存在')
     await assertTeacherAccess(me, host.id)
-    const campusId = b.campusId ?? host.campusId ?? me.campusId
     const lim = campusLimitOf(me)
-    if (lim && campusId && !lim.includes(campusId)) throw forbidden('只能在本校区发布时间段')
+    const campusId = b.campusId === undefined ? host.campusId ?? me.campusId : b.campusId
+    if (lim && (!campusId || !lim.includes(campusId))) throw forbidden('只能在本校区发布时间段')
     const tz = await campusTz(campusId)
 
     let dates: string[]
@@ -154,32 +163,35 @@ export default async function (app: FastifyInstance) {
     if (!cand.length) throw badRequest('所选日期范围内没有符合条件的日期')
     const minStart = new Date(Math.min(...cand.map((c) => +c.startAt)))
     const maxEnd = new Date(Math.max(...cand.map((c) => +c.endAt)))
-    const existing = await prisma.interviewSlot.findMany({
-      where: { hostId: b.hostId, deletedAt: null, status: { not: 'CANCELLED' }, startAt: { lt: maxEnd }, endAt: { gt: minStart } },
-      select: { startAt: true, endAt: true },
-    })
-    const taken = existing.map((e) => ({ s: +e.startAt, e: +e.endAt }))
-    const now = Date.now()
-    const create: typeof cand = []
-    const skipped: { date: string; start: string; end: string; reason: string }[] = []
-    for (const c of cand) {
-      const s = +c.startAt
-      const e = +c.endAt
-      if (s <= now) skipped.push({ date: c.date, start: c.start, end: c.end, reason: '时间已过' })
-      else if (taken.some((t) => t.s < e && t.e > s)) skipped.push({ date: c.date, start: c.start, end: c.end, reason: '与该老师已有时间段重叠' })
-      else {
-        create.push(c)
-        taken.push({ s, e })
+    const result = await withLock('interview', async tx => {
+      const existing = await tx.interviewSlot.findMany({
+        where: { hostId: b.hostId, deletedAt: null, status: { not: 'CANCELLED' }, startAt: { lt: maxEnd }, endAt: { gt: minStart } },
+        select: { startAt: true, endAt: true },
+      })
+      const taken = existing.map((e) => ({ s: +e.startAt, e: +e.endAt }))
+      const now = Date.now()
+      const create: typeof cand = []
+      const skipped: { date: string; start: string; end: string; reason: string }[] = []
+      for (const c of cand) {
+        const s = +c.startAt
+        const e = +c.endAt
+        if (s <= now) skipped.push({ date: c.date, start: c.start, end: c.end, reason: '时间已过' })
+        else if (taken.some((t) => t.s < e && t.e > s)) skipped.push({ date: c.date, start: c.start, end: c.end, reason: '与该老师已有时间段重叠' })
+        else {
+          create.push(c)
+          taken.push({ s, e })
+        }
       }
-    }
-    const view = create.map(({ date, start, end }) => ({ date, start, end }))
-    if (b.preview) return { preview: true, slots: view, skipped }
-    if (!create.length) throw badRequest('没有可生成的时间段（全部重叠或已过期）', { skipped })
-    await prisma.interviewSlot.createMany({
-      data: create.map((c) => ({ kind: b.kind, title: b.title, hostId: b.hostId, campusId, location: b.location ?? null, online: b.online, startAt: c.startAt, endAt: c.endAt })),
+      const view = create.map(({ date, start, end }) => ({ date, start, end }))
+      if (b.preview) return { preview: true, slots: view, skipped }
+      if (!create.length) throw badRequest('没有可生成的时间段（全部重叠或已过期）', { skipped })
+      await tx.interviewSlot.createMany({
+        data: create.map((c) => ({ kind: b.kind, title: b.title, hostId: b.hostId, campusId, location: b.location ?? null, online: b.online, startAt: c.startAt, endAt: c.endAt })),
+      })
+      return { created: create.length, slots: view, skipped }
     })
-    await audit(req, 'create', 'InterviewSlot', null, { kind: b.kind, hostId: b.hostId, count: create.length })
-    return { created: create.length, slots: view, skipped }
+    if (result.created) await audit(req, 'create', 'InterviewSlot', null, { kind: b.kind, hostId: b.hostId, count: result.created })
+    return result
   })
 
   /** 修改单个时间段（地点 / 线上 / 标题） */
@@ -200,9 +212,11 @@ export default async function (app: FastifyInstance) {
     const slot = await prisma.interviewSlot.findFirst({ where: { id, deletedAt: null }, include: { record: { select: { id: true } } } })
     if (!slot) throw notFound('时间段不存在')
     assertSlotAccess(staff(req), slot)
+    checkBooking(slot, req.query)
     if (slot.record) throw badRequest('该时间段已有面谈记录，不能删除')
     if (slot.status === 'BOOKED' && slot.studentId) {
-      await prisma.interviewSlot.update({ where: { id }, data: { status: 'CANCELLED' } })
+      const r = await prisma.interviewSlot.updateMany({ where: { id, status: 'BOOKED', studentId: slot.studentId, bookedAt: slot.bookedAt, deletedAt: null }, data: { status: 'CANCELLED' } })
+      if (!r.count) throw stale()
       await notifyStudent(slot.studentId, `您预约的${kindLabel(slot.kind)}（${fmtZoned(slot.startAt)}）已被老师取消`, {
         content: '如需重新预约，请选择其他时间段。',
         link: '/portal/interviews',
@@ -210,7 +224,8 @@ export default async function (app: FastifyInstance) {
       await audit(req, 'cancel', 'InterviewSlot', id)
       return { ok: true, cancelled: true }
     }
-    await prisma.interviewSlot.update({ where: { id }, data: { deletedAt: new Date() } })
+    const removed = await prisma.interviewSlot.updateMany({ where: { id, status: slot.status, deletedAt: null }, data: { deletedAt: new Date() } })
+    if (!removed.count) throw stale()
     await audit(req, 'delete', 'InterviewSlot', id)
     return { ok: true, deleted: true }
   })
@@ -244,9 +259,12 @@ export default async function (app: FastifyInstance) {
     const slot = await prisma.interviewSlot.findFirst({ where: { id, deletedAt: null }, include: { record: { select: { id: true } } } })
     if (!slot) throw notFound('时间段不存在')
     assertSlotAccess(staff(req), slot)
+    checkBooking(slot, req.body)
     if (slot.status !== 'BOOKED' || !slot.studentId) throw badRequest('该时间段当前没有预约')
     if (slot.record) throw badRequest('已有面谈记录，不能取消预约')
-    await prisma.interviewSlot.update({ where: { id }, data: { status: 'OPEN', studentId: null, bookedAt: null, bookingNote: null } })
+    const r = await prisma.interviewSlot.updateMany({ where: { id, status: 'BOOKED', studentId: slot.studentId, bookedAt: slot.bookedAt, deletedAt: null },
+      data: { status: 'OPEN', studentId: null, bookedAt: null, bookingNote: null } })
+    if (!r.count) throw stale()
     await notifyStudent(slot.studentId, `您预约的${kindLabel(slot.kind)}（${fmtZoned(slot.startAt)}）已被取消`, { link: '/portal/interviews' })
     await audit(req, 'cancel-booking', 'InterviewSlot', id, { studentId: slot.studentId })
     return { ok: true }
@@ -256,17 +274,18 @@ export default async function (app: FastifyInstance) {
   app.get('/interviews/records', guard, async (req) => {
     const q = parse(
       pageQuery.extend({
+        id: zId.optional(),
         studentId: z.coerce.number().int().optional(),
         teacherId: z.coerce.number().int().optional(),
         kind: KIND.optional(),
-        from: z.coerce.date().optional(),
-        to: z.coerce.date().optional(),
+        from: filterDate,
+        to: filterDate,
         q: z.string().optional(),
       }),
       req.query,
     )
     const lim = campusLimitOf(staff(req))
-    const where: Prisma.InterviewRecordWhereInput = {}
+    const where: Prisma.InterviewRecordWhereInput = { id: q.id }
     if (q.studentId) where.studentId = q.studentId
     if (q.teacherId) where.teacherId = q.teacherId
     if (q.kind) where.kind = q.kind
@@ -292,13 +311,15 @@ export default async function (app: FastifyInstance) {
   app.post('/interviews/records', guard, async (req) => {
     const me = staff(req)
     const b = parse(recordBody, req.body)
-    let { studentId, kind, heldAt } = b
+    let { studentId, kind, heldAt, bookedAt } = b
     if (b.slotId) {
       const slot = await prisma.interviewSlot.findFirst({ where: { id: b.slotId, deletedAt: null }, include: { record: true } })
       if (!slot) throw badRequest('关联的时间段不存在')
       if (slot.record) throw conflict('该时间段已有记录，请直接编辑')
       if (!slot.studentId) throw badRequest('该时间段尚无学生预约')
-      studentId = slot.studentId
+      assertSlotAccess(me, slot)
+      if (slot.status !== 'BOOKED' || studentId !== slot.studentId) throw stale()
+      if (bookedAt === undefined) bookedAt = slot.bookedAt
       kind = slot.kind as 'CONSULT' | 'EXAM'
       heldAt = heldAt ?? slot.startAt
     }
@@ -323,9 +344,13 @@ export default async function (app: FastifyInstance) {
       content: b.content ?? null,
     }
     const rec = await prisma.$transaction(async (tx) => {
-      const r = await tx.interviewRecord.create({ data })
-      if (b.slotId) await tx.interviewSlot.update({ where: { id: b.slotId }, data: { status: 'DONE' } })
-      return r
+      if (b.slotId) {
+        const claimed = await tx.interviewSlot.updateMany({
+          where: { id: b.slotId, studentId, bookedAt, status: 'BOOKED', deletedAt: null }, data: { status: 'DONE' },
+        })
+        if (!claimed.count) throw stale()
+      }
+      return tx.interviewRecord.create({ data })
     })
     await audit(req, 'create', 'InterviewRecord', rec.id, { studentId, slotId: b.slotId })
     return rec
@@ -333,7 +358,7 @@ export default async function (app: FastifyInstance) {
 
   app.put('/interviews/records/:id', guard, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const b = parse(recordBody.omit({ slotId: true }), req.body)
+    const b = parse(recordBody.omit({ slotId: true }).extend({ updatedAt: zVersion }), req.body)
     const old = await prisma.interviewRecord.findUnique({ where: { id } })
     if (!old) throw notFound('记录不存在')
     const me = staff(req)
@@ -352,19 +377,29 @@ export default async function (app: FastifyInstance) {
       if (b.studentId) data.studentId = b.studentId
       if (b.kind) data.kind = b.kind
     }
-    const r = await prisma.interviewRecord.update({ where: { id }, data })
+    const r = await prisma.$transaction(async tx => {
+      await claimVersion(b.updatedAt, updatedAt => tx.interviewRecord.updateMany({
+        where: { id, updatedAt }, data: { updatedAt: new Date(Math.max(Date.now(), +updatedAt + 1)) },
+      }))
+      return tx.interviewRecord.update({ where: { id }, data: { ...data, updatedAt: new Date(Math.max(Date.now(), +old.updatedAt + 1)) } })
+    })
     await audit(req, 'update', 'InterviewRecord', id)
     return r
   })
 
   app.delete('/interviews/records/:id', guard, async (req) => {
     const { id } = parse(zIdParam, req.params)
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.query)
     const old = await prisma.interviewRecord.findUnique({ where: { id } })
     if (!old) throw notFound('记录不存在')
     await assertStudentAccess(staff(req), old.studentId)
     await prisma.$transaction(async (tx) => {
-      await tx.interviewRecord.delete({ where: { id } })
-      if (old.slotId) await tx.interviewSlot.update({ where: { id: old.slotId }, data: { status: 'BOOKED' } })
+      if (old.slotId) {
+        const slot = await tx.interviewSlot.updateMany({ where: { id: old.slotId, status: 'DONE', studentId: old.studentId }, data: { status: 'BOOKED' } })
+        if (!slot.count) throw stale()
+      }
+      const removed = await tx.interviewRecord.deleteMany({ where: { id, updatedAt } })
+      if (!removed.count) throw stale()
     })
     await audit(req, 'delete', 'InterviewRecord', id, old)
     return { ok: true }

@@ -1,4 +1,17 @@
 export const stages = ['APPLIED', 'DOCS', 'SCREENING', 'ACCEPTED', 'COE_SUBMITTED', 'COE_ISSUED', 'VISA_APPLIED', 'VISA_ISSUED', 'ARRIVED', 'ENROLLED']
+export const acceptsUploads = (status: string) => stages.slice(0, 4).includes(status)
+export function stageTab(status: string, full: boolean) {
+  if (status === 'ARRIVED') return 'profile'
+  if (!full) return 'docs'
+  if (status === 'SCREENING') return 'screening'
+  if (stages.slice(3, 8).includes(status)) return 'nodes'
+  return status === 'ENROLLED' ? 'history' : 'docs'
+}
+export function sortDocs(docs: any[], student = false) {
+  const order = student ? ['NEEDS_FIX', 'MISSING', 'SUBMITTED'] : ['SUBMITTED', 'NEEDS_FIX', 'MISSING']
+  order.push('CONFIRMED', 'NOT_NEEDED')
+  return [...docs].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+}
 export const closed = ['WITHDRAWN', 'REJECTED', 'COE_DENIED', 'VISA_DENIED']
 export const categories = ['IDENTITY', 'EDUCATION', 'LANGUAGE', 'FINANCIAL', 'OTHER']
 export const newItem = () => ({ name: '', category: 'IDENTITY', required: true, translation: false })
@@ -12,7 +25,7 @@ export const nodes = [
 export const isDate = (k: string) => k.endsWith('At') || k.endsWith('Due') || k === 'date' || k === 'birthday'
 
 export function normalize(a: any) {
-  return Object.fromEntries(Object.entries(a).map(([k, v]) => [k, isDate(k) && typeof v === 'string' ? v.slice(0, 10) : v]))
+  return Object.fromEntries(Object.entries(a).map(([k, v]) => [k, k !== 'updatedAt' && isDate(k) && typeof v === 'string' ? v.slice(0, 10) : v]))
 }
 export const clean = (a: any) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v === '' ? null : v]))
 export const phases: Record<string, string[]> = {

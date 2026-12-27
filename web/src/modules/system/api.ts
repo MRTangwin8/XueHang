@@ -13,6 +13,7 @@ export interface ExtendedRules extends Rules {
 }
 
 export interface MailSettings {
+  versions?: Record<string, string>
   enabled: boolean
   host: string
   port: number
@@ -25,7 +26,7 @@ export interface MailSettings {
   siteUrl: string
 }
 
-export type MailSettingsInput = Omit<MailSettings, 'hasPassword'> & { password?: string }
+export type MailSettingsInput = Partial<Omit<MailSettings, 'hasPassword'>> & { password?: string }
 
 export const mailApi = {
   get: () => api.get<MailSettings>('/mail'),
@@ -34,6 +35,7 @@ export const mailApi = {
 }
 
 export interface EditableDict {
+  version?: string
   key: string
   values: string[]
   hidden: string[]
@@ -42,11 +44,11 @@ export interface EditableDict {
 
 export const rulesApi = {
   get: () => api.get<{ rules: ExtendedRules; defaults: ExtendedRules }>('/rules'),
-  save: (rules: Partial<ExtendedRules>) => api.put<{ rules: ExtendedRules; defaults: ExtendedRules }>('/rules', rules),
-  reset: () => api.post<{ rules: ExtendedRules; defaults: ExtendedRules }>('/rules/reset'),
+  save: (rules: Partial<ExtendedRules>, original?: Partial<ExtendedRules>) => api.put<{ rules: ExtendedRules; defaults: ExtendedRules }>('/rules', { ...rules, original }),
+  reset: (original?: ExtendedRules) => api.post<{ rules: ExtendedRules; defaults: ExtendedRules }>('/rules/reset', { original }),
   dicts: () => api.get<EditableDict[]>('/rules/dicts'),
-  saveDict: (key: string, values: string[], hidden: string[]) => api.put(`/rules/dicts/${key}`, { values, hidden }),
-  resetDict: (key: string) => api.post(`/rules/dicts/${key}/reset`),
+  saveDict: (key: string, values: string[], hidden: string[], version?: string) => api.put<EditableDict[]>(`/rules/dicts/${key}`, { values, hidden, version }),
+  resetDict: (key: string, version?: string) => api.post<EditableDict[]>(`/rules/dicts/${key}/reset`, { version }),
 }
 
 export interface Campus {
@@ -75,6 +77,7 @@ export interface Subject {
 export type SubjectForm = Pick<Subject, 'name' | 'category' | 'sort' | 'active'>
 
 export interface Role {
+  updatedAt?: string
   id: number
   name: string
   description: string | null
@@ -87,6 +90,7 @@ export interface Role {
   userCount: number
 }
 export interface RoleForm {
+  updatedAt?: string
   name: string
   description: string | null
   dataScope: 'SELF' | 'CAMPUS' | 'ALL'
@@ -101,6 +105,7 @@ export interface PermGroup {
 }
 
 export interface StaffUser {
+  updatedAt?: string
   id: number
   staffNo: string
   name: string
@@ -162,6 +167,12 @@ export interface UserQuery {
   deleted?: string
 }
 
+export interface LogFacets {
+  entities: string[]
+  actions: string[]
+  /** 可见日志中的操作人 */
+  operators: { id: number; name: string; staffNo: string }[]
+}
 export interface OpLog {
   id: number
   userId: number | null
@@ -195,7 +206,7 @@ export const systemApi = {
   users: (q: UserQuery) => api.get<Paged<StaffUser>>(`${B}/users`, q),
   user: (id: number) => api.get<StaffUser>(`${B}/users/${id}`),
   createUser: (f: UserForm) => api.post<StaffUser>(`${B}/users`, f),
-  updateUser: (id: number, f: UserForm) => api.put<StaffUser>(`${B}/users/${id}`, f),
+  updateUser: (id: number, f: UserForm & { updatedAt?: string; original?: StaffUser }) => api.put<StaffUser>(`${B}/users/${id}`, f),
   resetPassword: (id: number, password: string) => api.post(`${B}/users/${id}/reset-password`, { password }),
   lockUser: (id: number) => api.post(`${B}/users/${id}/lock`),
   unlockUser: (id: number) => api.post(`${B}/users/${id}/unlock`),
@@ -216,7 +227,7 @@ export const systemApi = {
   restoreSubject: (id: number) => api.post(`${B}/subjects/${id}/restore`),
 
   logs: (q: LogQuery) => api.get<Paged<OpLog>>(`${B}/logs`, q),
-  logFacets: () => api.get<{ entities: string[]; actions: string[] }>(`${B}/logs/facets`),
+  logFacets: () => api.get<LogFacets>(`${B}/logs/facets`),
 }
 
 /** 科目按分类分组（保持 categories 顺序，未知分类排在后面） */

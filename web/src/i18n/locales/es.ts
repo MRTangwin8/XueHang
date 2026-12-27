@@ -54,7 +54,7 @@ export default {
     "home": "Centro de información",
     "teacher": "Área docente",
     "crm": "Gestión de clientes",
-    "students": "Gestión de alumnos",
+    "students": "Gestión de estudiantes",
     "schedule": "Gestión académica",
     "academic": "Semestres e inscripción",
     "service": "Servicios educativos",
@@ -67,8 +67,8 @@ export default {
     "crmStats": "Estadísticas de captación",
     "channels": "Canales y socios",
     "intake": "Proceso de admisión",
-    "students": "Alumnos activos",
-    "residence": "Residencia",
+    "students": "Estudiantes activos",
+    "residence": "Estatus de residencia",
     "billing": "Pedidos y pagos",
     "products": "Conceptos de cobro",
     "timetable": "Horario",
@@ -94,7 +94,8 @@ export default {
     "weakPassword": "Su contraseña es demasiado sencilla (mínimo 8 caracteres con letras y números). Cámbiela pronto para proteger su cuenta.",
     "changeNow": "Cambiar ahora",
     "readOnlyBanner": "Cuenta de demostración de solo lectura: puede ver todas las páginas, pero no se guardan los cambios.",
-    "studentPortal": "Portal del alumno",
+    readOnlyScheduleBanner: "Cuenta de demostración de solo lectura: puede probar la programación de clases. No se guardarán otros cambios.",
+    "studentPortal": "Portal del estudiante",
     "signOut": "Cerrar sesión"
   },
   "notification": {
@@ -104,11 +105,11 @@ export default {
   },
   "auth": {
     "staffNo": "ID del personal",
-    "studentNo": "Número de alumno",
+    "studentNo": "Número de estudiante",
     "password": "Contraseña",
     "login": "Iniciar sesión",
-    "imStudent": "¿Es alumno?",
-    "toStudentLogin": "Acceso de alumnos", "loginFailed": "Error al iniciar sesión, inténtelo de nuevo",
+    "imStudent": "¿Es estudiante?",
+    "toStudentLogin": "Acceso de estudiantes", "loginFailed": "Error al iniciar sesión, inténtelo de nuevo",
     "imStaff": "¿Es miembro del personal?",
     "toStaffLogin": "Acceso del personal"
   },
@@ -129,6 +130,8 @@ export default {
     "steps": { "welcome": "Bienvenida", "database": "Base de datos", "site": "Sitio y campus", "admin": "Administrador", "running": "Instalación" },
     "welcomeTitle": "Bienvenido a Xuehang", "tokenHelp": "El código está en la consola y en server/.install-token.", "token": "Código de instalación",
     "tokenRequired": "Introduce el código", "environment": "Comprobación del entorno", "environmentBlocked": "Corrige los problemas e inténtalo de nuevo.",
+    "nodeRequirement": "Usa Node.js 22.x a partir de 22.12, o la versión 24 o posterior.",
+    "demoCampuses": "Se usarán los cuatro campus de demostración predefinidos en lugar del campus del paso anterior.",
     "nodeVersion": "Versión de Node.js", "serverWritable": "Directorio del servidor escribible", "prismaWritable": "Directorio de Prisma escribible",
     "platform": "Plataforma", "passed": "Correcto", "failed": "Error", "databaseTitle": "Elegir base de datos",
     "sqliteHelp": "Sin configuración, para pruebas o instalaciones pequeñas.",
@@ -175,6 +178,9 @@ export default {
     "login": "Iniciar sesión",
     "studentLogin": "Acceso de estudiantes",
     "forbiddenTitle": "Acceso denegado",
+    "goBack": "Volver a la página anterior",
+    "staffHome": "Volver al panel principal",
+    "studentHome": "Volver al inicio del estudiante",
     "forbiddenDesc": "Su cuenta no tiene acceso a esta página. Contacte con el administrador.",
     "notFoundDesc": "Página no encontrada",
     "backHome": "Volver al inicio"
@@ -187,7 +193,7 @@ export default {
   "select": {
     "teacher": "Seleccionar profesor",
     "staff": "Seleccionar personal",
-    "student": "Buscar por nombre o número de alumno",
+    "student": "Buscar por nombre o número de estudiante",
     "room": "Seleccionar aula",
     "campus": "Todas las sedes"
   },
@@ -197,14 +203,14 @@ export default {
     "browserTitle": "Xuehang · Gestión educativa",
     "loginTitle": "Le damos la bienvenida",
     "loginSubtitle": "Acceso del personal",
-    "heroTitle": "Un camino claro hacia la universidad\npara cada alumno",
+    "heroTitle": "Un camino claro hacia la universidad\npara cada estudiante",
     "heroPoints": [
       "Planificación unificada de aulas y clases, con avisos de conflictos en tiempo real",
       "Registro de horas VIP con confirmación automática tras 48 horas de espera",
       "Clientes, inscripciones, pagos, asistencia y entrevistas en un solo lugar"
     ],
     "footerText": "© Xuehang · Gestión educativa",
-    "portalTitle": "Portal del alumno",
+    "portalTitle": "Portal del estudiante",
     "portalLoginSubtitle": "Inicie sesión con su número de estudiante y contraseña", "portalHeroTitle": "Su horario, calificaciones y solicitudes\nen un solo lugar", "portalHeroPoints": ["Vea su horario y confirme las clases terminadas", "Consulte sus notas y su progreso cuando quiera", "Reserve entrevistas y envíe documentos e impresiones en línea"]
   }
 }

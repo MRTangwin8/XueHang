@@ -6,7 +6,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
-import { fmtDateTime } from '@/utils/time'
+import { dayjs, fmtDateTime, tz, TZ } from '@/utils/time'
 import { useDialogWidth } from '@/utils/format'
 import { noticeApi, type Notice } from '../api'
 import NoticeContent from './NoticeContent.vue'
@@ -28,7 +28,7 @@ const showForm = ref(false)
 const preview = ref(false)
 const saving = ref(false)
 const formRef = ref<FormInstance>()
-const empty = () => ({ id: 0, title: '', content: '', pinned: false, publishedAt: null as Date | string | null })
+const empty = () => ({ id: 0, title: '', content: '', pinned: false, updatedAt: undefined as string | undefined, publishedAt: null as string | null, initialTime: '' })
 const form = reactive(empty())
 const previewText = computed(() => form.content)
 const rules = computed(() => ({
@@ -65,7 +65,9 @@ function openEdit(n: Notice) {
     title: n.title,
     content: n.content,
     pinned: n.pinned,
-    publishedAt: n.publishedAt ? new Date(n.publishedAt) : null,
+    updatedAt: n.updatedAt,
+    publishedAt: n.publishedAt ? tz(n.publishedAt).format('YYYY-MM-DD HH:mm:ss') : null,
+    initialTime: n.publishedAt ? tz(n.publishedAt).format('YYYY-MM-DD HH:mm:ss') : '',
   })
   preview.value = false
   showForm.value = true
@@ -80,10 +82,14 @@ async function save() {
       audience: 'STUDENT',
       pinned: form.pinned,
       classGroupId: props.classGroupId,
-      ...(form.publishedAt ? { publishedAt: form.publishedAt } : {}),
+      updatedAt: form.updatedAt,
+      publishedAt: form.publishedAt === form.initialTime ? undefined : form.publishedAt ? dayjs.tz(form.publishedAt, TZ).toISOString() : null,
     }
-    if (form.id) await noticeApi.update(form.id, body)
-    else await noticeApi.create(body)
+    if (form.id) {
+      const saved = await noticeApi.update(form.id, body)
+      const row = items.value.find(n => n.id === saved.id)
+      if (row) Object.assign(row, saved)
+    } else await noticeApi.create(body)
     ElMessage.success(tr('service.text.publishedToClass'))
     showForm.value = false
     load()
@@ -93,7 +99,7 @@ async function save() {
 }
 async function remove(n: Notice) {
   await ElMessageBox.confirm(tr('service.text.deleteNotice', { v0: n.title }), tr('service.text.confirmDeletion'), { type: 'warning' })
-  await noticeApi.remove(n.id)
+  await noticeApi.remove(n.id, n.updatedAt)
   ElMessage.success(tr('common.deleted'))
   load()
 }
@@ -131,7 +137,7 @@ async function remove(n: Notice) {
         <el-form-item :label="tr('service.text.scheduledPublish')">
           <el-date-picker
             v-model="form.publishedAt"
-            type="datetime"
+            type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
             clearable
             :placeholder="tr('service.text.scheduledPublishPh')"
             style="width: 100%"

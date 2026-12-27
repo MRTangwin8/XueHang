@@ -4,7 +4,7 @@
  * 点击课次查看教室、老师、出勤、课堂记录；已上完的 VIP 课可直接确认课时。
  * 传入 studentId 时是教职工查看某位学员的课表（内容相同，不能确认课时）。可导出当前周 / 月为图片。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -15,8 +15,10 @@ import { dayjs, fmtTime, today, toApi } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
 import { useSite } from '@/stores/site'
 import { portalOn } from '@/utils/portal'
+import { learningApi } from '@/modules/learning/api'
 import CalendarSubscribe from '../../components/CalendarSubscribe.vue'
 import { portalApi, scheduleApi, type TimetableItem } from '../../api'
+import { useScheduleClock } from '../../utils-check'
 import { downloadTimetable } from '../../exportTimetable'
 import { addDays, dateOf, kindStyle, KIND_LABEL, mondayOf, timeRange, weekdayLabel } from '../../utils'
 
@@ -38,6 +40,16 @@ const readView = (): 'week' | 'month' => {
   }
 }
 const view = ref<'week' | 'month'>(readView())
+const { now, day } = useScheduleClock()
+const failed = ref(false)
+const mobileWeek = ref<HTMLElement>()
+let locate = true
+async function locateToday() {
+  await nextTick()
+  if (!locate || loading.value || failed.value || view.value !== 'week') return
+  locate = false
+  mobileWeek.value?.querySelector('.mday.is-today .mday-head')?.scrollIntoView({ block: 'nearest' })
+}
 const anchor = ref(today())
 const selected = ref(today())
 const items = ref<TimetableItem[]>([])
@@ -59,17 +71,32 @@ const days = computed(() => {
 })
 const monthOf = computed(() => dayjs(anchor.value).format('YYYY-MM'))
 
+const overview = ref<TimetableItem[]>([])
+let request = 0
 async function load() {
+  const seq = ++request
   loading.value = true
+  failed.value = false
   try {
-    // 往后多取 7 天，用于「下一节」提示
-    const from = toApi(range.value.start), to = toApi(addDays(range.value.end, view.value === 'week' ? 7 : 0))
-    items.value = props.studentId ? await scheduleApi.studentTimetable(props.studentId, from, to) : await portalApi.timetable(from, to)
+    const studentId = props.studentId
+    const fetch = (from: string, to: string) => studentId ? scheduleApi.studentTimetable(studentId, toApi(from), toApi(to)) : portalApi.timetable(toApi(from), toApi(to))
+    const start = mondayOf(today())
+    const [page, current] = await Promise.all([fetch(range.value.start, range.value.end), fetch(start, addDays(start, 56))])
+    if (seq === request) { items.value = page; overview.value = current }
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) {
+      loading.value = false
+      locateToday()
+    }
   }
 }
-watch(range, load, { immediate: true, deep: true })
+watch(day, (current, previous) => {
+  if (anchor.value === previous) anchor.value = current
+  if (selected.value === previous) selected.value = current
+})
+watch([range, day, () => props.studentId], load, { immediate: true, deep: true })
 watch(view, (v) => {
   try {
     localStorage.setItem(VIEW_KEY, v)
@@ -86,13 +113,46 @@ const byDay = computed(() => {
 const ofDay = (d: string) => byDay.value.get(d) ?? []
 const active = (list: TimetableItem[]) => list.filter((s) => s.status !== 'CANCELLED')
 
+const todayClasses = computed(() => !props.studentId && auth.isStudent && dict.rules?.studentCheckIn
+  ? active(overview.value).filter(s => s.kind === 'CLASS' && dateOf(s.startAt) === day.value) : [])
+const openIds = ref(new Set<number>())
+const canCheckin = (s: TimetableItem) => openIds.value.has(s.id) && todayClasses.value.some(row => row.id === s.id)
+const checkFailed = ref(false)
+let checkRequest = 0
+async function loadCheckins() {
+  const seq = ++checkRequest
+  if (!todayClasses.value.length) return
+  try {
+    const { sessions } = await learningApi.portalSessions()
+    if (seq !== checkRequest) return
+    openIds.value = new Set(sessions.filter(s => s.open && !s.mine).map(s => s.id))
+    checkFailed.value = false
+  } catch {
+    if (seq !== checkRequest) return
+    openIds.value.clear()
+    checkFailed.value = true
+  }
+}
+watch(todayClasses, () => {
+  openIds.value.clear()
+  checkFailed.value = false
+  loadCheckins()
+})
+watch(now, time => {
+  if (!document.hidden && (openIds.value.size || todayClasses.value.some(s => time >= Date.parse(s.startAt) - 30 * 60_000 && time <= Date.parse(s.endAt) + 15 * 60_000))) loadCheckins()
+})
+const checkin = (id: number) => router.push({ path: '/portal/checkin', query: { s: id } })
+
 function move(step: number) {
+  locate = false
   anchor.value = view.value === 'week' ? addDays(anchor.value, step * 7) : dayjs(anchor.value).add(step, 'month').startOf('month').format('YYYY-MM-DD')
   if (view.value === 'month') selected.value = anchor.value
 }
 function goToday() {
+  locate = true
   anchor.value = today()
   selected.value = today()
+  locateToday()
 }
 
 const label = computed(() => {
@@ -103,19 +163,20 @@ const label = computed(() => {
 
 // ---------- 概览 ----------
 const stats = computed(() => {
-  const now = Date.now()
-  const live = active(items.value)
+  const time = now.value
+  const live = active(overview.value)
   const weekStart = mondayOf(today())
   return {
     today: live.filter((s) => dateOf(s.startAt) === today()).length,
     week: live.filter((s) => dateOf(s.startAt) >= weekStart && dateOf(s.startAt) < addDays(weekStart, 7)).length,
-    next: live.find((s) => new Date(s.endAt).getTime() > now) ?? null,
+    current: live.find(s => Date.parse(s.startAt) <= time && Date.parse(s.endAt) > time),
+    next: live.find(s => Date.parse(s.startAt) > time),
   }
 })
 const nextLabel = (s: TimetableItem) => {
   const d = dateOf(s.startAt)
   const day = d === today() ? t('common.today') : d === addDays(today(), 1) ? t('schedule.tomorrow') : `${d.slice(5)} ${weekdayLabel(dayjs(d).isoWeekday())}`
-  return `${day} ${fmtTime(s.startAt)}`
+  return `${day} ${timeRange(s)}`
 }
 
 // ---------- 详情 ----------
@@ -128,7 +189,7 @@ async function confirm(s: TimetableItem) {
   } catch {
     return
   }
-  await portalApi.confirm(s.id)
+  await portalApi.confirm(s.id, s.updatedAt)
   ElMessage.success(t('schedule.confirmed'))
   detail.value = null
   load()
@@ -173,7 +234,12 @@ async function exportImage() {
 <template>
   <div v-loading="loading" class="page tt">
     <!-- 概览 -->
-    <div class="page-card summary">
+    <el-result v-if="failed" icon="error" :title="t('schedule.loadFailed')">
+      <template #extra><el-button @click="load">{{ t('common.refresh') }}</el-button></template>
+    </el-result>
+    <div v-else class="page-card summary">
+      <el-button v-if="checkFailed" link type="primary" @click="loadCheckins">{{ t('learning.menu.checkin') }} · {{ t('service.text.sectionRetry') }}</el-button>
+      <div v-if="stats.current" class="sum-next"><b>{{ t('schedule.live') }} · {{ timeRange(stats.current) }}</b> {{ stats.current.title }} {{ where(stats.current) }}</div>
       <div class="sum-item"><span class="muted">{{ t('schedule.portalTimetable.todayCount') }}</span><b>{{ stats.today }}</b></div>
       <div class="sum-item"><span class="muted">{{ t('schedule.portalTimetable.weekCount') }}</span><b>{{ stats.week }}</b></div>
       <div class="sum-next">
@@ -200,8 +266,8 @@ async function exportImage() {
           <span><i class="dot" :style="kindStyle('CLASS')" /> {{ KIND_LABEL.CLASS }}</span>
           <span><i class="dot" :style="kindStyle('VIP')" /> VIP</span>
         </span>
-        <CalendarSubscribe v-if="!props.studentId" size="small" />
-        <el-button size="small" icon="Picture" :loading="exporting" @click="exportImage">{{ t('schedule.exportImage') }}</el-button>
+        <CalendarSubscribe v-if="!isMobile && !props.studentId" size="small" />
+        <el-button v-if="!isMobile" :disabled="failed || loading" size="small" icon="Picture" :loading="exporting" @click="exportImage">{{ t('schedule.exportImage') }}</el-button>
         <el-radio-group v-model="view" size="small">
           <el-radio-button value="week">{{ t('schedule.portalTimetable.week') }}</el-radio-button>
           <el-radio-button value="month">{{ t('schedule.portalTimetable.month') }}</el-radio-button>
@@ -209,6 +275,7 @@ async function exportImage() {
       </div>
 
       <!-- 周视图：电脑七列；手机按天列出 -->
+      <template v-if="!failed">
       <template v-if="view === 'week'">
         <div v-if="!isMobile" class="week">
           <div v-for="d in days" :key="d" :class="['wcol', d === today() && 'is-today']">
@@ -217,31 +284,37 @@ async function exportImage() {
               <b>{{ d.slice(5) }}</b>
             </div>
             <div class="wcol-body">
-              <button v-for="s in ofDay(d)" :key="s.id" type="button" :class="['lesson', s.status === 'CANCELLED' && 'cancelled']"
-                :style="kindStyle(s.kind)" @click="detail = s">
-                <span class="l-time">{{ timeRange(s) }}</span>
-                <span class="l-title">{{ s.title }}</span>
-                <span class="l-meta">{{ where(s) }}</span>
-                <span v-if="s.teacher" class="l-meta">{{ s.teacher.name }}</span>
-                <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
-              </button>
+              <template v-for="s in ofDay(d)" :key="s.id">
+                <button type="button" :class="['lesson', s.status === 'CANCELLED' && 'cancelled']"
+                  :style="kindStyle(s.kind)" @click="detail = s">
+                  <span class="l-time">{{ timeRange(s) }}</span>
+                  <span class="l-title">{{ s.title }}</span>
+                  <span class="l-meta">{{ where(s) }}</span>
+                  <span v-if="s.teacher" class="l-meta">{{ s.teacher.name }}</span>
+                  <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
+                </button>
+                <el-button v-if="canCheckin(s)" class="checkin" type="primary" @click="checkin(s.id)">{{ t('learning.portal.goCheckin') }}</el-button>
+              </template>
               <div v-if="!ofDay(d).length" class="empty-day">—</div>
             </div>
           </div>
         </div>
-        <div v-else class="mlist">
+        <div v-else ref="mobileWeek" class="mlist">
           <template v-for="d in days" :key="d">
             <div v-if="ofDay(d).length || d === today()" :class="['mday', d === today() && 'is-today']">
               <div class="mday-head">{{ d.slice(5) }} {{ weekdayLabel(dayjs(d).isoWeekday()) }}<span v-if="d === today()" class="today-pill">{{ t('common.today') }}</span></div>
-              <button v-for="s in ofDay(d)" :key="s.id" type="button" :class="['lesson', 'row', s.status === 'CANCELLED' && 'cancelled']"
-                :style="kindStyle(s.kind)" @click="detail = s">
-                <span class="l-time">{{ timeRange(s) }}</span>
-                <span class="l-main">
-                  <span class="l-title">{{ s.title }}</span>
-                  <span class="l-meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
-                </span>
-                <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
-              </button>
+              <template v-for="s in ofDay(d)" :key="s.id">
+                <button type="button" :class="['lesson', 'row', s.status === 'CANCELLED' && 'cancelled']"
+                  :style="kindStyle(s.kind)" @click="detail = s">
+                  <span class="l-time">{{ timeRange(s) }}</span>
+                  <span class="l-main">
+                    <span class="l-title">{{ s.title }}</span>
+                    <span class="l-meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
+                  </span>
+                  <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
+                </button>
+                <el-button v-if="canCheckin(s)" class="checkin" type="primary" @click="checkin(s.id)">{{ t('learning.portal.goCheckin') }}</el-button>
+              </template>
               <div v-if="!ofDay(d).length" class="muted empty-row">{{ t('schedule.portalTimetable.dayEmpty') }}</div>
             </div>
           </template>
@@ -271,17 +344,25 @@ async function exportImage() {
         </div>
         <div class="day-panel">
           <div class="mday-head">{{ selected }} {{ weekdayLabel(dayjs(selected).isoWeekday()) }}</div>
-          <button v-for="s in ofDay(selected)" :key="s.id" type="button" :class="['lesson', 'row', s.status === 'CANCELLED' && 'cancelled']"
-            :style="kindStyle(s.kind)" @click="detail = s">
-            <span class="l-time">{{ timeRange(s) }}</span>
-            <span class="l-main">
-              <span class="l-title">{{ s.title }}</span>
-              <span class="l-meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
-            </span>
-            <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
-          </button>
+          <template v-for="s in ofDay(selected)" :key="s.id">
+            <button type="button" :class="['lesson', 'row', s.status === 'CANCELLED' && 'cancelled']"
+              :style="kindStyle(s.kind)" @click="detail = s">
+              <span class="l-time">{{ timeRange(s) }}</span>
+              <span class="l-main">
+                <span class="l-title">{{ s.title }}</span>
+                <span class="l-meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
+              </span>
+              <span v-if="s.status === 'CANCELLED'" class="l-tag">{{ t('schedule.portalTimetable.cancelled') }}</span>
+            </button>
+            <el-button v-if="canCheckin(s)" class="checkin" type="primary" @click="checkin(s.id)">{{ t('learning.portal.goCheckin') }}</el-button>
+          </template>
           <div v-if="!ofDay(selected).length" class="muted empty-row">{{ t('schedule.portalTimetable.dayEmpty') }}</div>
         </div>
+      </template>
+      <div v-if="isMobile" class="mobile-tools">
+        <CalendarSubscribe v-if="!props.studentId" size="small" />
+        <el-button size="small" icon="Picture" :disabled="loading" :loading="exporting" @click="exportImage">{{ t('schedule.exportImage') }}</el-button>
+      </div>
       </template>
       <p v-if="!props.studentId" class="muted hint">{{ t('schedule.portalTimetable.hint') }}</p>
     </div>
@@ -310,11 +391,12 @@ async function exportImage() {
         <div v-if="detail.record" class="record">
           <h4>{{ t('schedule.portalTimetable.record') }}</h4>
           <p><b>{{ t('schedule.portalTimetable.content') }}</b>{{ detail.record.content }}</p>
-          <p v-if="detail.record.homework"><b>{{ t('schedule.portalTimetable.homework') }}</b>{{ detail.record.homework }}</p>
+          <p v-if="detail.record.homework"><b>{{ t('schedule.practiceNote') }}</b>{{ detail.record.homework }}</p>
           <p v-if="detail.record.performance"><b>{{ t('schedule.portalTimetable.performance') }}</b>{{ detail.record.performance }}</p>
         </div>
       </template>
       <template #footer>
+        <el-button v-if="detail && canCheckin(detail)" class="checkin" type="primary" @click="checkin(detail.id)">{{ t('learning.portal.goCheckin') }}</el-button>
         <el-button v-if="detail?.kind === 'VIP' && !props.studentId && portalOn('vip')" @click="router.push('/portal/vip')">{{ t('schedule.portalTimetable.goVip') }}</el-button>
         <el-button v-if="detail?.canConfirm" type="primary" @click="confirm(detail!)">{{ t('schedule.confirmHours') }}</el-button>
         <el-button v-else @click="detail = null">{{ t('common.close') }}</el-button>
@@ -325,6 +407,8 @@ async function exportImage() {
 
 <style scoped>
 .summary { display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; }
+.checkin { min-height: 44px; height: auto; white-space: normal; padding: 8px; }
+.lesson + .checkin { width: 100%; margin-bottom: 8px; }
 .sum-item { display: flex; align-items: baseline; gap: 8px; }
 .sum-item b { font-size: 22px; color: var(--xh-primary); }
 .sum-next { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 240px; }
@@ -385,6 +469,14 @@ async function exportImage() {
   .mcell { min-height: 52px; align-items: center; }
   .mnum { align-self: center; }
   .legend, .tt-bar .spacer { display: none; }
-  .tt-bar > .el-button { flex: 1 1 40%; }
+  .tt-bar > .el-button-group, .tt-bar > .el-radio-group { flex: 0 1 auto; }
+  .tt-bar .el-button { padding-inline: 9px; min-height: 44px; }
+  .range { order: 3; width: 100%; }
+  .sum-item b { font-size: 15px; }
+  .sum-next { flex-basis: 100%; order: -1; overflow-wrap: anywhere; }
+  .mobile-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .mobile-tools :deep(.el-button) { margin: 0; min-height: 44px; white-space: normal; height: auto; }
+  .l-title, .l-meta { overflow-wrap: anywhere; white-space: normal; }
+  .mday-head { scroll-margin-block: 100px 35vh; }
 }
 </style>

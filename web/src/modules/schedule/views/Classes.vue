@@ -9,9 +9,9 @@ import RoomSelect from '@/components/RoomSelect.vue'
 import StudentSelect from '@/components/StudentSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
-import { fmtDate, fmtMonthDay, fmtTime } from '@/utils/time'
+import { today, fmtDate, fmtDay, fmtMonthDay, fmtTime } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
-import { scheduleApi, type ClassDetail, type ClassGroup, type SessionPreset } from '../api'
+import { scheduleApi, type ClassPresetSource, type ClassDetail, type ClassGroup, type SessionPreset } from '../api'
 import SessionDialog from '../components/SessionDialog.vue'
 
 const { t } = useI18n()
@@ -34,14 +34,27 @@ const q = reactive({
 const items = ref<ClassGroup[]>([])
 const total = ref(0)
 const loading = ref(false)
+const failed = ref(false)
+let request = 0
+const filtered = computed(() => !!(q.q || q.campusId || q.status || q.page > 1))
+function clearFilters() {
+  const watched = !!(q.campusId || q.status)
+  Object.assign(q, { q: '', campusId: null, status: '', page: 1 })
+  if (!watched) search()
+}
 async function load() {
+  const seq = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await scheduleApi.classes({ ...q })
+    if (seq !== request) return
     items.value = r.items
     total.value = r.total
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 function reload() {
@@ -58,6 +71,7 @@ onMounted(load)
 // ---------------- 编辑 ----------------
 const editVisible = ref(false)
 const editId = ref<number | null>(null)
+let originalDates: [string, string] | null = null
 const saving = ref(false)
 const form = reactive({
   campusId: null as number | null, name: '', subject: '', teacherId: null as number | null, defaultRoomId: null as number | null,
@@ -67,21 +81,25 @@ function openEdit(c?: ClassGroup) {
   editId.value = c?.id ?? null
   Object.assign(form, c
     ? { campusId: c.campusId, name: c.name, subject: c.subject ?? '', teacherId: c.teacherId, defaultRoomId: c.defaultRoomId, dates: c.startDate &&
-      c.endDate ? [fmtDate(c.startDate), fmtDate(c.endDate)] : null, note: c.note ?? '', studentIds: [] }
+      c.endDate ? [fmtDay(c.startDate), fmtDay(c.endDate)] : null, note: c.note ?? '', studentIds: [] }
     : { campusId: auth.me?.campusId ?? null, name: '', subject: '', teacherId: null, defaultRoomId: null, dates: null, note: '', studentIds: [] })
+  originalDates = form.dates && [...form.dates]
   editVisible.value = true
 }
-async function save() {
+const canSchedule = computed(() => auth.can('schedule.edit') || (auth.can('schedule.own') && auth.can('schedule.class_own') && form.teacherId === auth.me?.id))
+async function save(andSchedule = false) {
   if (!form.campusId) return ElMessage.warning(t('schedule.pleaseSelectACampus'))
   if (!form.name.trim()) return ElMessage.warning(t('schedule.pleaseEnterTheClassName'))
   saving.value = true
   try {
     const { dates, studentIds, ...rest } = form
-    await scheduleApi.saveClass(
-      { ...rest, name: rest.name.trim(), startDate: dates?.[0] ?? null, endDate: dates?.[1] ?? null, ...(editId.value ? {} : { studentIds }) },
+    const period = dates?.join() === originalDates?.join() ? {} : { startDate: dates?.[0] ?? null, endDate: dates?.[1] ?? null }
+    const saved = await scheduleApi.saveClass(
+      { ...rest, name: rest.name.trim(), ...period, ...(editId.value ? {} : { studentIds }) },
       editId.value ?? undefined,
     )
-    ElMessage.success(t('common.saved'))
+    ElMessage.success(t(andSchedule ? 'schedule.classSaved' : 'common.saved'))
+    if (andSchedule) schedule(saved)
     editVisible.value = false
     load()
   } finally {
@@ -143,12 +161,17 @@ async function removeStudent(sid: number, name: string) {
 // ---------------- 排课 ----------------
 const scheduleVisible = ref(false)
 const preset = ref<SessionPreset | null>(null)
-function schedule(c: ClassGroup) {
-  preset.value = { repeat: true, kind: 'CLASS', classGroupId: c.id, campusId: c.campusId, roomId: c.defaultRoomId, teacherId: c.teacherId }
+function firstDate(c: ClassPresetSource) {
+  const start = fmtDay(c.startDate)
+  return start > today() ? start : today()
+}
+function schedule(c: ClassPresetSource) {
+  preset.value = { date: firstDate(c), classEnd: fmtDay(c.endDate), repeat: true, kind: 'CLASS', classGroupId: c.id,
+    campusId: c.campusId, roomId: c.defaultRoomId, useClassRoom: true, teacherId: c.teacherId }
   scheduleVisible.value = true
 }
 function viewTimetable(c: ClassGroup) {
-  router.push({ path: '/schedule/timetable', query: { classGroupId: c.id, campusId: c.campusId } })
+  router.push({ path: '/schedule/timetable', query: { date: firstDate(c), classGroupId: c.id, campusId: c.campusId } })
 }
 </script>
 
@@ -166,13 +189,45 @@ function viewTimetable(c: ClassGroup) {
         <el-select v-model="q.status" :placeholder="t('schedule.allStatuses')" clearable>
           <el-option value="ACTIVE" :label="t('schedule.inProgress')" /><el-option value="FINISHED" :label="t('schedule.courseEnded')" />
         </el-select>
-        <el-button type="primary" @click="search">{{ t('schedule.search') }}</el-button>
+        <el-button @click="search">{{ t('schedule.search') }}</el-button>
       </div>
-      <el-table v-loading="loading" :data="items">
+      <el-result v-if="failed" icon="error" :title="t('schedule.loadFailed')">
+        <template #extra><el-button @click="load">{{ t('common.refresh') }}</el-button></template>
+      </el-result>
+      <el-empty v-else-if="!items.length && !loading" :description="t(filtered ? 'schedule.noClassMatch' : 'schedule.noGroupClasses')">
+        <el-button v-if="filtered" @click="clearFilters">{{ t('schedule.clearFilters') }}</el-button>
+        <el-button v-if="!filtered || q.status === 'ACTIVE'" link type="primary" @click="openEdit()">{{ t('schedule.newGroupClass') }}</el-button>
+      </el-empty>
+      <div v-else-if="isMobile" v-loading="loading">
+        <div v-for="row in items" :key="row.id" class="vcard">
+          <b>{{ row.name }}</b> · {{ t(row.status === 'ACTIVE' ? 'schedule.inProgress' : 'schedule.courseEnded') }}
+          <div>{{ row.subject }} {{ row.campus?.name }} · {{ row.teacher?.name ?? '—' }} · {{ row.defaultRoom?.name ?? '—' }}</div>
+          <div class="muted">{{ t('schedule.student') }} {{ row.studentCount }} · {{ t('schedule.sessions') }} {{ row.sessionCount }}
+            <span v-if="row.startDate || row.endDate"> · {{ fmtDay(row.startDate) }} – {{ fmtDay(row.endDate) }}</span>
+          </div>
+          <div class="card-actions">
+            <el-button v-if="row.status === 'ACTIVE'" link type="primary" @click="schedule(row)">{{ t('schedule.scheduleSessions') }}</el-button>
+            <el-button link type="primary" @click="openStudents(row)">{{ t('schedule.student') }}</el-button>
+            <el-button link type="primary" @click="viewTimetable(row)">{{ t('schedule.classTimetable') }}</el-button>
+            <el-dropdown trigger="click" class="more">
+              <el-button link type="primary">{{ t('common.more') }}</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="isMobile && canCourse" @click="router.push(`/teacher/course/${row.id}`)">{{ t('course.menu.list') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="!row.rosterLocked" @click="openEdit(row)">{{ t('common.edit') }}</el-dropdown-item>
+                  <el-dropdown-item @click="toggleFinish(row)">{{ row.status === 'ACTIVE' ? t('schedule.endCourse') : t('common.restore') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="!row.rosterLocked" @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </div>
+      </div>
+      <el-table v-else v-loading="loading" :data="items">
         <el-table-column :label="t('schedule.class')" min-width="170">
           <template #default="{ row }: any"><b>{{ row.name }}</b><div class="muted">{{ row.subject }}</div></template>
         </el-table-column>
-        <el-table-column v-if="!isMobile" :label="t('common.campus')" prop="campus.name" width="105" />
+        <el-table-column v-if="!isMobile" :label="t('common.campus')" prop="campus.name" width="116" />
         <el-table-column :label="t('schedule.teacher')" width="100">
         <template #default="{ row }: any">{{ row.teacher?.name ?? '—' }}</template>
         </el-table-column>
@@ -186,7 +241,7 @@ function viewTimetable(c: ClassGroup) {
         <template #default="{ row }: any">{{ row.sessionCount }}</template>
         </el-table-column>
         <el-table-column v-if="!isMobile" :label="t('schedule.recurrence')" width="115">
-          <template #default="{ row }: any">{{ row.startDate ? `${fmtDate(row.startDate)} ~` : '—' }}<div>{{ fmtDate(row.endDate) }}</div></template>
+          <template #default="{ row }: any">{{ row.startDate ? `${fmtDay(row.startDate)} ~` : '—' }}<div>{{ fmtDay(row.endDate) }}</div></template>
         </el-table-column>
         <el-table-column :label="t('common.status')" width="80">
           <template #default="{ row }: any">
@@ -195,7 +250,7 @@ function viewTimetable(c: ClassGroup) {
           }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : canCourse ? 290 : 215" fixed="right">
+        <el-table-column :label="t('common.operation')" :width="isMobile ? 120 : canCourse ? 279 : 204" fixed="right">
           <template #default="{ row }: any">
             <el-button v-if="row.status === 'ACTIVE'" link type="primary" @click="schedule(row)">{{ t('schedule.scheduleSessions') }}</el-button>
             <el-button link type="primary" @click="openStudents(row)">{{ t('schedule.student') }}</el-button>
@@ -215,7 +270,6 @@ function viewTimetable(c: ClassGroup) {
             </el-dropdown>
           </template>
         </el-table-column>
-        <template #empty><el-empty :description="t('schedule.noGroupClasses')" /></template>
       </el-table>
       <div class="pager">
         <el-pagination
@@ -269,7 +323,8 @@ function viewTimetable(c: ClassGroup) {
       </el-form>
       <template #footer>
         <el-button @click="editVisible = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button>
+        <el-button :type="!editId && canSchedule ? 'default' : 'primary'" :loading="saving" @click="save()">{{ t(!editId && canSchedule ? 'schedule.saveOnly' : 'common.save') }}</el-button>
+        <el-button v-if="!editId && canSchedule" type="primary" :loading="saving" @click="save(true)">{{ t('schedule.saveSchedule') }}</el-button>
       </template>
     </el-dialog>
 
@@ -313,6 +368,9 @@ function viewTimetable(c: ClassGroup) {
 </template>
 
 <style scoped>
+.vcard { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; margin-bottom: 10px; overflow-wrap: anywhere; line-height: 1.7; }
+.card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.card-actions .el-button { min-height: 44px; margin: 0; white-space: normal; }
 .more { margin-left: 12px; vertical-align: middle; }
 .add-row { display: flex; gap: 8px; margin-bottom: 12px; }
 </style>

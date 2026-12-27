@@ -29,10 +29,16 @@ const providers = [
   { key: 'yahooJapan', host: 'smtp.mail.yahoo.co.jp', port: 465, secure: true },
 ] as const
 
+const baseline = ref<MailSettings>()
+const changed = computed(() => (Object.keys(settings) as (keyof MailSettings)[]).filter(k =>
+  k !== 'hasPassword' && k !== 'versions' && settings[k] !== baseline.value?.[k]))
+const dirty = computed(() => !!baseline.value && (!!changed.value.length || !!password.value || clearPassword.value))
+const testDisabled = computed(() => !baseline.value || dirty.value || saving.value || testing.value || !testTo.value.trim())
 async function load() {
   loading.value = true
   try {
-    Object.assign(settings, await mailApi.get())
+    baseline.value = await mailApi.get()
+    Object.assign(settings, baseline.value)
   } finally {
     loading.value = false
   }
@@ -51,13 +57,15 @@ function useProvider(provider: (typeof providers)[number]) {
 }
 
 async function save() {
+  if (!baseline.value) return
   saving.value = true
   try {
-    const payload = { ...settings, password: clearPassword.value ? '' : password.value || undefined }
-    delete (payload as Partial<MailSettings>).hasPassword
-    Object.assign(settings, await mailApi.save(payload))
+    const patch = Object.fromEntries(changed.value.map(k => [k, settings[k]]))
+    baseline.value = await mailApi.save({ ...patch, versions: baseline.value.versions, password: clearPassword.value ? '' : password.value || undefined })
+    Object.assign(settings, baseline.value)
     password.value = ''
     clearPassword.value = false
+    testResult.value = null
     ElMessage.success(t('system.mail.saved'))
   } finally {
     saving.value = false
@@ -65,6 +73,7 @@ async function save() {
 }
 
 async function sendTest() {
+  if (testDisabled.value) return
   testResult.value = null
   testing.value = true
   try {
@@ -132,9 +141,10 @@ onMounted(load)
         <h3 class="page-title">{{ t('system.mail.testTitle') }}</h3>
         <div class="test-row">
           <el-input v-model="testTo" :placeholder="t('system.mail.testTo')" @keyup.enter="sendTest" />
-          <el-button :loading="testing" :disabled="!testTo" @click="sendTest">{{ t('system.mail.sendTest') }}</el-button>
+          <el-button :loading="testing" :disabled="testDisabled" @click="sendTest">{{ t('system.mail.sendTest') }}</el-button>
         </div>
-        <el-alert v-if="testResult" :title="testResult.text" :type="testResult.type" :closable="false" show-icon />
+        <div v-if="dirty" class="form-hint">{{ t('system.mail.saveBeforeTest') }}</div>
+        <el-alert v-else-if="testResult" :title="testResult.text" :type="testResult.type" :closable="false" show-icon />
         <div class="actions"><el-button type="primary" :loading="saving" @click="save">{{ t('common.save') }}</el-button></div>
       </el-form>
     </div>

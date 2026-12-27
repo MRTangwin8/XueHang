@@ -1,5 +1,9 @@
 export default {
   gradebook: {
+    incomplete: 'Saisie incomplète', unsaved: 'Conflit de modification, saisie non enregistrée', latest: 'Valeur actuelle : {value}', accept: 'Utiliser la valeur actuelle', retry: 'Vérifier et réessayer',
+    denied: "Vous n’avez pas accès au carnet de notes de cette classe.",
+    missingBook: "Classe ou carnet de notes introuvable.",
+    unpublished: "Tests non publiés exclus de la note finale : {names}",
     title: "Carnet de notes", portal: "Notes de la classe", group: "Classe", search: "Rechercher une classe, un campus ou un enseignant", finished: "Terminée",
     new: "Non créé", published: "Publié", draft: "Non publié", publish: "Publier pour les élèves", empty: "Aucune note de classe n’a encore été publiée",
     start: "Définissez les catégories, les coefficients et les règles de calcul. Enregistrez pour ajouter des éléments de notation.", setup: "Créer le carnet de notes", settings: "Paramètres du carnet de notes",

@@ -66,7 +66,7 @@ async function save() {
   }
   saving.value = true
   try {
-    await wageScopeApi.save(editing.value.id, form.value)
+    Object.assign(editing.value, await wageScopeApi.save(editing.value.id, { ...form.value, updatedAt: editing.value.updatedAt }))
     ElMessage.success(tr('service.text.reviewScopeSaved'))
     editing.value = null
     load()
@@ -78,7 +78,7 @@ async function save() {
 async function reset(r: Reviewer) {
   await ElMessageBox.confirm(tr('service.text.restoreTheDefaultReviewScopeForRoleBasedScope', { v0: r.name, v1: MODE_LABEL.value[
     r.defaultMode] }), tr('service.text.restoreDefault'), { type: 'warning' })
-  await wageScopeApi.reset(r.id)
+  await wageScopeApi.reset(r.id, r.updatedAt)
   ElMessage.success(tr('service.text.defaultRestored'))
   load()
 }
@@ -111,7 +111,7 @@ async function reset(r: Reviewer) {
         </el-table-column>
         <el-table-column :label="tr('common.operation')" width="150" fixed="right">
           <template #default="{ row }: any">
-            <template v-if="!row.isSuper">
+            <template v-if="!row.isSuper && row.canManage">
               <el-button link type="primary" @click="edit(row)">{{ tr('service.text.configure') }}</el-button>
               <el-button v-if="row.configured" link @click="reset(row)">{{ tr('service.text.restoreDefault') }}</el-button>
             </template>
@@ -122,7 +122,7 @@ async function reset(r: Reviewer) {
         <div v-for="r in list" :key="r.id" class="card">
           <div><b>{{ r.name }}</b> <span class="muted">{{ r.staffNo }} · {{ r.campus?.name }}</span></div>
           <div class="desc">{{ describe(r) }}</div>
-          <div v-if="!r.isSuper" class="ops">
+          <div v-if="!r.isSuper && r.canManage" class="ops">
             <el-button size="small" type="primary" plain @click="edit(r)">{{ tr('service.text.configure') }}</el-button>
             <el-button v-if="r.configured" size="small" @click="reset(r)">{{ tr('service.text.restoreDefault') }}</el-button>
           </div>

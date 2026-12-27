@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { HOME_SECTIONS, PORTAL_MODULES, PRINT_TYPE_LABEL } from '@/utils/portal'
 import { useVersion, versionText } from '@/utils/version'
-import { useRoute } from 'vue-router'
+import { groups, fieldLabel } from '../ruleGroups'
+import { useRoute, useRouter } from 'vue-router'
 import { currencyName, money } from '@/utils/format'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useDict } from '@/stores/dict'
+import { dayjs, timezoneOptions, TZ } from '@/utils/time'
 import { rulesApi, type EditableDict, type ExtendedRules } from '../api'
 
 const { t } = useI18n()
@@ -14,37 +16,34 @@ const dict = useDict()
 const loading = ref(false)
 const saving = ref(false)
 const route = useRoute()
-const active = ref(String(route.query.tab || 'vip'))
-watch(() => route.query.tab, (v) => v && (active.value = String(v)))
+const router = useRouter()
+const active = ref('vip')
 const defaults = ref<ExtendedRules | null>(null)
 const form = reactive<ExtendedRules>({} as ExtendedRules)
+const timezones = timezoneOptions()
+const baseline = shallowRef({ timezone: TZ } as ExtendedRules)
+const changed = computed(() => defaults.value ? (Object.keys(form) as (keyof ExtendedRules)[])
+  .filter(k => JSON.stringify(form[k]) !== JSON.stringify(baseline.value[k])) : [])
+const dirtyFields = computed(() => new Set<string>(changed.value))
+const failed = ref(false)
+watch([() => route.query.tab, () => route.query.field, () => !!defaults.value], async () => {
+  const group = groups.find(g => g.name === route.query.tab)
+  active.value = group?.name ?? (route.query.tab === 'dicts' ? 'dicts' : 'vip')
+  const field = group?.fields.find(k => k === route.query.field)
+  if (!field || !defaults.value) return
+  await nextTick()
+  const item = document.getElementById(`rule-${field}`)
+  item?.scrollIntoView({ block: 'center' })
+  item?.animate([{ borderColor: 'var(--xh-primary)' }, { borderColor: 'var(--xh-border)' }], 2400)
+}, { immediate: true })
+function changeTab(tab: string | number) {
+  router.replace({ query: { ...route.query, tab: String(tab), field: undefined } })
+}
 const dicts = ref<(EditableDict & { savedValues: string[]; newValue: string })[]>([])
 const months = Array.from({ length: 12 }, (_, i) => i + 1)
 
-const groups = [
-  { name: 'intake', fields: ['intakeEnabled','intakeLinkDays','intakeUploadMB','intakeDailyUploads','intakeCoeMonths','intakeDocRemindDays','intakeTuitionRemindDays','intakeCoeExpireRemindDays','intakeArrivalRemindDays','intakeRetentionMonths'] },
-  { name: 'residence', fields: ['residenceEnabled','residencePortal','residenceRemindDays','residenceUnitMinutes','residenceLeaveCounts','residenceLateRule','residenceIncludeVip','residenceThreshold','residenceLowMonths','workHoursEnabled','workHoursWeekly','workHoursDaily','workHoursReport','lessonHoursYear','lessonHoursWeeks','lessonHoursWeekly','lessonBreakMinutes'] },
-  { name: 'billing', fields: ['billingEnabled','billingPortal','billingRemindBefore','billingRemindLate'] },
-  { name: 'guardian', fields: ['guardianEnabled','guardianMinorCanOptOut','guardianLinkDays'] },
-  { name: 'vip', fields: ['vipAutoConfirmEnabled', 'vipAutoConfirmHours', 'vipStudentConfirm', 'vipRecordRequired'] },
-  { name: 'interview', fields: ['interviewCancelLockHours', 'interviewConfirmText'] },
-  { name: 'document', fields: ['documentEditHours', 'documentMaxEdits', 'documentReturnDays', 'documentRulesText'] },
-  { name: 'print', fields: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'] },
-  { name: 'money', fields: ['wageCurrency'] },
-  { name: 'student', fields: ['maxAdmissions'] },
-  { name: 'board', fields: ['sessionRoomRequired', 'classAutoExtendWeeks', 'scheduleNotice', 'lessonRemindHours', 'calendarFeedEnabled', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'] },
-  { name: 'learning', fields: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'] },
-  { name: 'academic', fields: ['academicEnabled', 'academicCreditCap','graduatePortal','examEligibilityRate','examLateRule','diplomaLabel','diplomaNoFormat','certificateNoFormat'] },
-  { name: 'customer', fields: ['customerRecycleEnabled', 'customerRecycleDays'] },
-  { name: 'numbering', fields: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'] },
-  { name: 'cleanup', fields: ['logKeepMonths', 'noticeKeepMonths'] },
-  { name: 'login', fields: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'] },
-  { name: 'portal', fields: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalQuizPractice', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'] },
-  { name: 'timetable', fields: ['timetableExportTitle', 'timetableExportFooter', 'timetableExportShowTeacher', 'timetableExportShowRoom'] },
-  { name: 'demo', fields: ['readOnlyCanSchedule'] },
-] as const
-
 const specs: Record<string, { min?: number; max?: number; kind?: string }> = {
+  timezone: { kind: 'timezone' },
   intakeEnabled:{kind:'switch'}, intakeLinkDays:{min:1,max:365}, intakeUploadMB:{min:1,max:100}, intakeDailyUploads:{min:1,max:1000}, intakeCoeMonths:{min:1,max:60},
   intakeDocRemindDays:{min:0,max:365}, intakeTuitionRemindDays:{min:0,max:365}, intakeCoeExpireRemindDays:{min:0,max:365}, intakeArrivalRemindDays:{min:0,max:365}, intakeRetentionMonths:{min:1,max:120},
   vipAutoConfirmEnabled: { kind: 'switch' }, vipAutoConfirmHours: { min: 1, max: 720 }, vipStudentConfirm: { kind: 'switch' },
@@ -146,48 +145,73 @@ const ruleParams = computed(() => ({
   cancelHours: form.interviewCancelLockHours,
 }))
 
-const currentYear = new Date().getFullYear()
+const currentYear = computed(() => dayjs().tz(form.timezone || TZ).year())
 const numberPreview = (key: string) => key === 'studentNoPrefix'
-  ? `${form.studentNoPrefix}${currentYear}001`
-  : `${form.orderNoPrefix}${currentYear}000001`
+  ? `${form.studentNoPrefix}${currentYear.value}001`
+  : `${form.orderNoPrefix}${currentYear.value}000001`
 const updatePrefix = (key: 'studentNoPrefix' | 'orderNoPrefix', value: string) => {
   form[key] = value.replace(/[^A-Za-z0-9-]/g, '').slice(0, 10)
 }
 
 async function load() {
   loading.value = true
+  failed.value = false
   try {
     const [rules, editable] = await Promise.all([rulesApi.get(), rulesApi.dicts()])
     Object.assign(form, structuredClone(rules.rules))
+    baseline.value = rules.rules
     defaults.value = rules.defaults
     dicts.value = editable.map((item) => ({ ...item, savedValues: [...item.values], newValue: '' }))
+  } catch {
+    failed.value = true
   } finally {
     loading.value = false
   }
 }
 
+async function confirmTimezone(to: string) {
+  const from = baseline.value.timezone
+  if (from === to) return true
+  const message = `${t('system.rules.timezoneHint')} ${t('system.rules.timezoneConfirm', { from, to })}`
+  return ElMessageBox.confirm(message, t('system.rules.confirmTitle'), { type: 'warning' })
+    .then(() => true, () => false)
+}
+
 async function saveRules() {
+  if (!changed.value.length || saving.value || active.value === 'dicts') return
   if (form.boardEndHour <= form.boardStartHour) return ElMessage.warning(t('system.rules.boardRangeError'))
   if (!(form as unknown as { makeupStatuses?: string[] }).makeupStatuses?.length) return ElMessage.warning(t('makeup.rules.makeupStatusesRequired'))
+  if (!await confirmTimezone(form.timezone)) return
   saving.value = true
   try {
-    const result = await rulesApi.save(form)
+    const keys = changed.value
+    const pick = (source: ExtendedRules) => Object.fromEntries(keys.map(k => [k, source[k]]))
+    const result = await rulesApi.save(pick(form), pick(baseline.value))
+    baseline.value = result.rules
     Object.assign(form, structuredClone(result.rules))
     defaults.value = result.defaults
     await dict.load(true)
-    ElMessage.success(t('system.rules.saved'))
+    ElMessage.success(t('system.ux.rulesSaved', { n: keys.length }))
   } finally {
     saving.value = false
   }
 }
 
 async function resetRules() {
+  if (!defaults.value) return
   await ElMessageBox.confirm(t('system.rules.resetAllConfirm'), t('system.rules.confirmTitle'), { type: 'warning' })
-  const result = await rulesApi.reset()
-  Object.assign(form, structuredClone(result.rules))
-  defaults.value = result.defaults
-  await dict.load(true)
-  ElMessage.success(t('system.rules.resetDone'))
+  if (!await confirmTimezone(defaults.value.timezone)) return
+  saving.value = true
+  try {
+    const result = await rulesApi.reset(baseline.value)
+    baseline.value = result.rules
+    Object.assign(form, structuredClone(result.rules))
+    defaults.value = result.defaults
+    await dict.load(true)
+    ElMessage.success(t('system.rules.resetDone'))
+  } finally {
+    saving.value = false
+  }
 }
 
 function addValue(item: (typeof dicts.value)[number]) {
@@ -208,16 +232,19 @@ function toggleHidden(item: (typeof dicts.value)[number], value: string) {
 
 async function saveDict(item: (typeof dicts.value)[number]) {
   if (item.hidden.length >= item.values.length) return ElMessage.warning(t('system.rules.keepOneVisible'))
-  await rulesApi.saveDict(item.key, item.values, item.hidden)
-  item.savedValues = [...item.values]
+  const saved = await rulesApi.saveDict(item.key, item.values, item.hidden, item.version)
+  const current = saved.find(d => d.key === item.key)!
+  Object.assign(item, current, { savedValues: [...current.values] })
   await dict.load(true)
   ElMessage.success(t('system.rules.dictSaved'))
 }
 
 async function resetDict(item: (typeof dicts.value)[number]) {
   await ElMessageBox.confirm(t('system.rules.resetDictConfirm'), t('system.rules.confirmTitle'), { type: 'warning' })
-  await rulesApi.resetDict(item.key)
-  await Promise.all([load(), dict.load(true)])
+  const saved = await rulesApi.resetDict(item.key, item.version)
+  const current = saved.find(d => d.key === item.key)!
+  Object.assign(item, current, { savedValues: [...current.values], newValue: '' })
+  await dict.load(true)
   ElMessage.success(t('system.rules.resetDone'))
 }
 
@@ -227,23 +254,29 @@ const version = useVersion()
 
 <template>
   <div v-loading="loading" class="page rules-page">
-    <div class="page-card">
+    <el-empty v-if="failed" :description="t('system.ux.failed')"><el-button @click="load">{{ t('common.refresh') }}</el-button></el-empty>
+    <div v-if="defaults" class="page-card" :inert="saving">
       <el-alert :title="t('system.rules.immediateHint')" type="info" :closable="false" show-icon />
       <p v-if="version" class="ver-line">{{ t('system.rules.versionLabel') }}：{{ versionText(version) }}<template v-if="version.builtAt"> · {{ version.builtAt }}</template></p>
-      <el-tabs v-model="active" class="rules-tabs">
+      <el-button v-if="active !== 'dicts'" link class="reset-rules" @click="resetRules">{{ t('system.ux.resetRules') }}</el-button>
+      <el-tabs v-model="active" class="rules-tabs" @tab-change="changeTab">
           <el-tab-pane
             v-for="group in groups"
             :key="group.name"
             :name="group.name"
             :label="t(`system.rules.groups.${group.name}`)"
           >
+          <template #label><span :class="{ dirty: group.fields.some(k => dirtyFields.has(k)) }">{{ t(`system.rules.groups.${group.name}`) }}</span></template>
           <el-alert v-if="group.name === 'intake'" :title="t('intake.hint')" :closable="false" show-icon />
           <el-alert v-if="group.name === 'login'" :title="t('system.rules.newLoginHint')" type="warning" :closable="false" show-icon />
           <el-alert v-if="group.name === 'guardian' || group.name === 'residence'" :title="t('res.' + group.name + 'Hint')" :closable="false" show-icon />
           <div class="rule-grid">
-            <div v-for="key in group.fields" :key="key" class="rule-item">
-              <div class="rule-label">{{ t(key === 'makeupStatuses' || key === 'makeupDays' ? `makeup.rules.${key}` : `system.rules.fields.${key}`) }}</div>
+            <div v-for="key in group.fields" :id="`rule-${key}`" :key="key" class="rule-item">
+              <div class="rule-label">{{ t(fieldLabel(key)) }}</div>
               <el-switch v-if="specs[key].kind === 'switch'" v-model="(form as any)[key]" />
+              <el-select v-else-if="key === 'timezone'" v-model="form.timezone" filterable>
+                <el-option v-for="zone in timezones" :key="zone" :label="zone" :value="zone" />
+              </el-select>
               <el-select v-else-if="key === 'residenceRemindDays'" v-model="form.residenceRemindDays" multiple filterable allow-create default-first-option :multiple-limit="12">
                 <el-option v-for="n in [7,14,30,60,90,120,180]" :key="n" :value="n" :label="String(n)" />
               </el-select>
@@ -284,6 +317,7 @@ const version = useVersion()
                 <el-button @click="(form as any)[key] = customDefault(key)">{{ t('system.rules.fillCurrentDefault') }}</el-button>
               </div>
               <div class="default-value">{{ t('system.rules.defaultValue', { value: defaultText(key) }) }}</div>
+              <div v-if="key === 'timezone'" class="field-hint">{{ t('system.rules.timezoneHint') }}</div>
               <div v-if="group.name === 'customer' && key === 'customerRecycleDays'" class="field-hint">{{ t('system.rules.customerRecycleHint') }}</div>
               <div v-if="specs[key].kind === 'currency'" class="field-hint">{{ t('system.rules.currencyHint', { sample: money(1000, (form as any)[key]) }) }}</div>
               <div v-if="key === 'readOnlyCanSchedule'" class="field-hint">{{ t('system.rules.readOnlyScheduleHint') }}</div>
@@ -308,7 +342,7 @@ const version = useVersion()
             <section v-for="item in dicts" :key="item.key" class="dict-item">
               <div class="dict-head">
                 <h3>{{ t(`system.dicts.${item.key}`) }}</h3>
-                <div><el-button @click="resetDict(item)">{{ t('common.reset') }}</el-button><el-button type="primary" @click="saveDict(item)">{{ t('common.save') }}</el-button></div>
+                <div><el-button @click="resetDict(item)">{{ t('common.reset') }}</el-button><el-button type="primary" @click="saveDict(item)">{{ t('common.save') }} · {{ t(`system.dicts.${item.key}`) }}</el-button></div>
               </div>
               <div class="tags">
                 <span v-for="value in item.values" :key="value" class="value-tag" :class="{ hidden: item.hidden.includes(value) }">
@@ -327,14 +361,16 @@ const version = useVersion()
         </el-tab-pane>
       </el-tabs>
     </div>
-    <div class="page-actions"><el-button @click="resetRules">{{ t('system.rules.resetAll') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="saveRules">{{ t('common.save') }}</el-button></div>
+    <div v-if="defaults && active !== 'dicts'" class="page-actions">
+      <el-button type="primary" :disabled="!changed.length" :loading="saving" @click="saveRules">{{ t('system.ux.saveRules', { n: changed.length }) }}</el-button></div>
   </div>
 </template>
 
 <style scoped>
 .rules-page { padding-bottom: 76px; }
 .rules-tabs { margin-top: 16px; }
+.reset-rules { margin-top: 8px; color: var(--xh-text-2); white-space: normal; }
+.dirty::after { content: ''; display: inline-block; margin-left: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--xh-primary); }
 .rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
 .rule-item { padding: 16px; border: 1px solid var(--xh-border); border-radius: 8px; }
 .rule-label { margin-bottom: 10px; font-weight: 600; }
@@ -362,6 +398,9 @@ const version = useVersion()
 .page-actions { position: fixed; z-index: 10; right: 24px; bottom: 20px; display: flex; gap: 8px; padding: 10px; background: #fff;
   border: 1px solid var(--xh-border); border-radius: 8px; box-shadow: var(--xh-shadow); }
 @media (max-width: 700px) {
+  .dict-head > div { display: flex; max-width: 100%; }
+  .dict-head .el-button, .page-actions .el-button { min-height: 44px; height: auto; white-space: normal; }
+  .rule-item :deep(.el-checkbox__label) { white-space: normal; }
   .rule-grid { grid-template-columns: 1fr; }
   .dict-head { align-items: flex-start; flex-direction: column; }
   .page-actions { right: 12px; bottom: 12px; }

@@ -1,10 +1,11 @@
 export default {
   lh: {
+    exportHint: "Sélectionnez une classe pour exporter",
     from: "Date de début",
     to: "Date de fin",
     jump: "Voir les semaines déficitaires et les écarts",
     title: "Volume horaire",
-    note: "Pour vérifier le planning. Utilisez les chiffres validés par l’école pour les rapports officiels.",
+    note: "« Terminés » indique que l’heure de fin prévue est passée, sans confirmation nécessaire de l’enseignant. Pour les rapports officiels, utilisez les chiffres validés par l’école.",
     april: "Dès avril",
     october: "Dès octobre",
     custom: "Personnalisé",
@@ -14,7 +15,7 @@ export default {
     campus: "Campus",
     all: "Total des classes",
     total: "Unités de cours",
-    done: "Assurées",
+    done: "Terminés",
     planned: "Planifiées",
     weekCount: "Semaines de cours",
     average: "Moyenne hebdo.",

@@ -16,7 +16,7 @@ const dict = useDict()
 const route = useRoute()
 const router = useRouter()
 
-const roles = ref<Role[]>([])
+const roles = ref<(Role & { canEdit?: boolean })[]>([])
 const permGroups = ref<PermGroup[]>([])
 const loading = ref(false)
 const saving = ref(false)
@@ -25,8 +25,27 @@ const current = ref<number | 'new' | null>(null)
 const form = reactive<RoleForm>({ name: '', description: '', dataScope: 'SELF', sort: 50, readOnly: false, permissions: [] })
 const isSuper = ref(false)
 const checked = ref<Set<string>>(new Set())
+const snapshot = () => JSON.stringify([form, isSuper.value, [...checked.value].sort()])
+const original = ref(snapshot())
+const dirty = computed(() => snapshot() !== original.value)
+function canSwitch() {
+  if (saving.value || loading.value) return false
+  if (!dirty.value) return true
+  ElMessage.warning(t('system.ux.switchRole'))
+  return false
+}
+function discard() {
+  if (currentRole.value) select(currentRole.value)
+  else createNew()
+}
 
 const currentRole = computed(() => (typeof current.value === 'number' ? roles.value.find((r) => r.id === current.value) : undefined))
+const locked = computed(() => currentRole.value?.canEdit === false)
+const blocked = (code: string) => code.startsWith('system.') && !auth.can(code)
+function scopeBlocked(scope: string) {
+  const scopes = ['SELF', 'CAMPUS', 'ALL']
+  return !auth.can('*') && scopes.indexOf(scope) > scopes.indexOf(auth.me?.dataScope ?? 'SELF')
+}
 const isSystemRole = computed(() => !!currentRole.value?.isSystem)
 /** 只有超级管理员可以编辑 / 创建拥有「*」的角色 */
 const canTouchSuper = computed(() => (auth.me?.perms ?? []).includes('*'))
@@ -53,6 +72,7 @@ function select(r: Role) {
   Object.assign(form, { name: r.name, description: r.description ?? '', dataScope: r.dataScope, sort: r.sort, readOnly: r.readOnly })
   isSuper.value = r.permissions.includes('*')
   checked.value = new Set(r.permissions.filter((c) => c !== '*'))
+  original.value = snapshot()
   router.replace({ query: { id: String(r.id) } })
 }
 
@@ -61,6 +81,7 @@ function createNew() {
   Object.assign(form, { name: '', description: '', dataScope: 'SELF', sort: 50, readOnly: false })
   isSuper.value = false
   checked.value = new Set()
+  original.value = snapshot()
   router.replace({ query: {} })
 }
 
@@ -72,23 +93,28 @@ function toggle(code: string, on: boolean) {
 }
 function groupState(g: PermGroup) {
   const n = g.items.filter((i) => checked.value.has(i.code)).length
-  return { all: n === g.items.length, some: n > 0 && n < g.items.length, n }
+  const all = g.items.every(i => blocked(i.code) || checked.value.has(i.code))
+  return { all: all && n > 0, some: n > 0 && !all, n }
 }
 function toggleGroup(g: PermGroup, on: boolean) {
   const s = new Set(checked.value)
-  g.items.forEach((i) => (on ? s.add(i.code) : s.delete(i.code)))
+  g.items.filter(i => !blocked(i.code)).forEach((i) => (on ? s.add(i.code) : s.delete(i.code)))
   checked.value = s
 }
 const total = computed(() => permGroups.value.reduce((n, g) => n + g.items.length, 0))
 
 async function save() {
   if (!form.name.trim()) return ElMessage.warning(t('system.role.required'))
-  const body: RoleForm = { ...form, permissions: isSuper.value ? ['*'] : [...checked.value] }
+  const body: RoleForm = { ...form, updatedAt: currentRole.value?.updatedAt, permissions: isSuper.value ? ['*'] : [...checked.value] }
   saving.value = true
   try {
     let id: number
     if (current.value === 'new') id = (await systemApi.createRole(body)).id
-    else id = (await systemApi.updateRole(current.value as number, body)).id
+    else {
+      const saved = await systemApi.updateRole(current.value as number, body)
+      id = saved.id
+      if (currentRole.value?.id === id) Object.assign(currentRole.value, saved)
+    }
     ElMessage.success(t('system.role.saved'))
     await load(id)
     if (auth.me) auth.fetchMe()
@@ -125,17 +151,18 @@ const permLabel = (code: string, name: string) => {
         <div class="list-head">
           <h3 class="page-title" style="margin: 0">{{ t('system.fields.roles') }}</h3>
           <span class="spacer" />
-          <el-button type="primary" size="small" icon="Plus" @click="createNew">{{ t('common.create') }}</el-button>
+          <el-button size="small" icon="Plus" @click="canSwitch() && createNew()">{{ t('system.role.create') }}</el-button>
         </div>
         <div
           v-for="r in roles"
           :key="r.id"
           class="role-item"
           :class="{ active: current === r.id }"
-          @click="select(r)"
+          @click="current !== r.id && canSwitch() && select(r)"
         >
           <div class="ri-top">
             <span class="ri-name">{{ r.name }}</span>
+            <el-tag v-if="current === r.id && dirty" type="warning">{{ t('system.role.unsaved') }}</el-tag>
             <el-tag v-if="r.isSystem" size="small" type="warning" disable-transitions>{{ t('system.role.builtIn') }}</el-tag>
             <el-tag v-if="r.readOnly" size="small" type="info" disable-transitions>{{ t('system.role.readOnlyTag') }}</el-tag>
             <span class="spacer" />
@@ -151,18 +178,20 @@ const permLabel = (code: string, name: string) => {
         </div>
       </div>
 
-      <div class="page-card role-edit">
+      <div class="page-card role-edit" :inert="saving || loading">
         <template v-if="current !== null">
           <div class="list-head">
             <h3 class="page-title" style="margin: 0">{{ current === 'new' ? t('system.role.create') : t('system.role.edit') }}</h3>
+            <el-tag v-if="dirty" type="warning">{{ t('system.role.unsaved') }}</el-tag>
             <span class="spacer" />
-            <el-button v-if="currentRole && !currentRole.isSystem" type="danger" plain size="small" icon="Delete" @click="remove">{{
+            <el-button v-if="dirty" link @click="discard">{{ t('system.ux.discard') }}</el-button>
+            <el-button v-if="currentRole && !currentRole.isSystem" type="danger" plain size="small" icon="Delete" :disabled="locked" @click="remove">{{
               t('common.delete')
             }}</el-button>
-            <el-button type="primary" size="small" :loading="saving" icon="Check" @click="save">{{ t('common.save') }}</el-button>
+            <el-button type="primary" size="small" :loading="saving" icon="Check" :disabled="locked" @click="save">{{ t('system.ux.saveRole') }}</el-button>
           </div>
 
-          <el-form label-width="90px" class="role-form">
+          <el-form :disabled="locked" label-width="90px" class="role-form">
             <el-form-item :label="t('system.fields.roleName')" required>
               <el-input v-model="form.name" maxlength="30" :disabled="isSystemRole" />
               <div v-if="isSystemRole" class="muted">{{ t('system.role.systemHint') }}</div>
@@ -170,7 +199,7 @@ const permLabel = (code: string, name: string) => {
             <el-form-item :label="t('system.fields.description')"><el-input v-model="form.description" maxlength="200" /></el-form-item>
             <el-form-item :label="t('system.fields.scope')">
               <el-radio-group v-model="form.dataScope">
-                <el-radio v-for="o in dict.options('dataScopes')" :key="o.value" :value="o.value">{{ o.label }}</el-radio>
+                <el-radio v-for="o in dict.options('dataScopes')" :key="o.value" :value="o.value" :disabled="scopeBlocked(String(o.value))">{{ o.label }}</el-radio>
               </el-radio-group>
               <div class="muted" style="width: 100%">{{ t('system.role.scopeHint') }}</div>
             </el-form-item>
@@ -197,7 +226,7 @@ const permLabel = (code: string, name: string) => {
                 <el-checkbox
                   :model-value="isSuper || groupState(g).all"
                   :indeterminate="!isSuper && groupState(g).some"
-                  :disabled="isSuper"
+                  :disabled="isSuper || locked || g.items.every(i => blocked(i.code))"
                   @change="(v: unknown) => toggleGroup(g, !!v)"
                 >
                   <b>{{ permGroupLabel(g) }}</b>
@@ -209,7 +238,7 @@ const permLabel = (code: string, name: string) => {
                   v-for="i in g.items"
                   :key="i.code"
                   :model-value="isSuper || checked.has(i.code)"
-                  :disabled="isSuper"
+                  :disabled="isSuper || locked || blocked(i.code)"
                   @change="(v: unknown) => toggle(i.code, !!v)"
                 >
                   {{ permLabel(i.code, i.name) }}
@@ -232,7 +261,7 @@ const permLabel = (code: string, name: string) => {
 .role-item { padding: 10px 12px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; margin-bottom: 4px; }
 .role-item:hover { background: var(--el-fill-color-light); }
 .role-item.active { background: var(--xh-primary-soft); border-color: var(--el-color-primary-light-7); }
-.ri-top { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.ri-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; overflow-wrap: anywhere; }
 .ri-name { font-weight: 600; }
 .role-item.active .ri-name { color: var(--xh-primary); }
 .role-form { max-width: 640px; }
@@ -252,6 +281,8 @@ const permLabel = (code: string, name: string) => {
 .pg-items .el-checkbox { margin-right: 0; height: 28px; }
 .perm-groups.disabled { opacity: 0.75; }
 @media (max-width: 767px) {
+  .list-head .el-button, .pg-items .el-checkbox { min-height: 44px; height: auto; }
+  .role-edit :deep(.el-checkbox__label) { white-space: normal; }
   .roles-layout { grid-template-columns: 1fr; gap: 0; }
   .perm-groups { grid-template-columns: 1fr; }
 }

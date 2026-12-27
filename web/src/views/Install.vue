@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { localName } from '@/utils/edu'
 import type { PresetRule, PresetSummary } from '@/modules/grades/api'
 import PresetRules from '@/modules/grades/components/PresetRules.vue'
+import { timezoneOptions } from '@/utils/time'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -36,6 +37,8 @@ const dbTested = ref(false)
 const dbVersion = ref('')
 /** 目标库里已有的表数量；大于 0 时须确认清空才能继续 */
 const existingTables = ref(0)
+let dbRevision = 0
+let resetProof = ''
 const resetExisting = ref(false)
 /** 连接失败的完整原因（常驻显示，便于排查） */
 const dbError = ref('')
@@ -68,10 +71,7 @@ watch(recommended, (keys) => { presetRules.value = [...keys] })
 const longRequest = { silent: true, timeout: 10 * 60_000 }
 const environmentOk = computed(() => !!environment.value?.nodeOk && !!environment.value?.serverWritable && !!environment.value?.prismaWritable)
 const databaseFieldsVisible = computed(() => db.type !== 'sqlite')
-const timezones = [
-  'Asia/Tokyo', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Singapore', 'Europe/London',
-  'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'UTC',
-]
+const timezones = timezoneOptions()
 
 function errorMessage(error: unknown) {
   return (error as { response?: { data?: { message?: string } }; message?: string }).response?.data?.message ||
@@ -117,17 +117,21 @@ function dbPayload() {
 
 async function testDatabase() {
   if (databaseFieldsVisible.value && (!db.host.trim() || !db.database.trim())) return ElMessage.warning(t('install.dbRequired'))
+  const revision = ++dbRevision
   dbTesting.value = true
   dbTested.value = false
   dbError.value = ''
   try {
-    const result = (await http.post<{ ok: boolean; version: string; existingTables?: number }>('/install/test-db', { token: token.value.trim(), db: dbPayload() }, longRequest)).data
+    const result = (await http.post<{ ok: boolean; version: string; existingTables?: number; resetProof: string }>('/install/test-db', { token: token.value.trim(), db: dbPayload() }, longRequest)).data
+    if (revision !== dbRevision) return
+    resetProof = result.resetProof
     dbTested.value = result.ok
     dbVersion.value = result.version
     existingTables.value = result.existingTables ?? 0
     resetExisting.value = false
     ElMessage.success(t('install.dbConnected'))
   } catch (error) {
+    if (revision !== dbRevision) return
     dbError.value = errorMessage(error)
     ElMessage.error(dbError.value)
   } finally {
@@ -163,6 +167,7 @@ async function startInstall() {
       admin: { staffNo: setup.staffNo.trim(), name: setup.adminName.trim(), password: setup.password, email: setup.email.trim() },
       demoData: setup.demoData,
       keepDemoPasswords: setup.demoData && setup.keepDemoPasswords,
+      resetProof,
       resetExisting: resetExisting.value,
       preset: setup.preset,
       presetRules: presetRules.value,
@@ -206,9 +211,14 @@ function goLogin() {
 
 watch(() => db.type, (type) => {
   db.port = type === 'postgresql' ? 5432 : 3306
-  dbTested.value = false
-  dbVersion.value = ''
 })
+watch(db, () => {
+  dbRevision++
+  dbTested.value = false
+  dbVersion.value = dbError.value = resetProof = ''
+  existingTables.value = 0
+  resetExisting.value = false
+}, { flush: 'sync' })
 watch(() => runStatus.log, async () => {
   await nextTick()
   if (logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight
@@ -246,7 +256,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
         </div>
         <div v-if="environment" class="check-list">
           <div>
-            <span>{{ t('install.nodeVersion') }} · {{ environment.node }}</span>
+            <span>{{ t('install.nodeVersion') }} · {{ environment.node }}<template v-if="!environment.nodeOk"><br>{{ t('install.nodeRequirement') }}</template></span>
             <el-tag :type="environment.nodeOk ? 'success' : 'danger'">{{ t(environment.nodeOk ? 'install.passed' : 'install.failed') }}</el-tag>
           </div>
           <div>
@@ -351,6 +361,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
         </div></el-form>
         <el-checkbox v-model="setup.demoData">{{ t('install.demoData') }}</el-checkbox>
         <div v-if="setup.demoData" class="demo-opt">
+          <p class="hint">{{ t('install.demoCampuses') }}</p>
           <el-checkbox v-model="setup.keepDemoPasswords">{{ t('install.keepDemoPasswords') }}</el-checkbox>
           <p class="hint">{{ t('install.keepDemoHint') }}</p>
         </div>

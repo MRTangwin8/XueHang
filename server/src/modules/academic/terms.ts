@@ -26,10 +26,12 @@ async function save(req: FastifyRequest, id?: number) {
   if (!!b.regStart !== !!b.regEnd || (b.regStart && b.regEnd && b.regStart >= b.regEnd) ||
     (b.changeEnd && (!b.regEnd || b.changeEnd < b.regEnd))) throw badRequest('请检查选课期和修改期的先后顺序')
   const row = await atomic(async tx => {
+    if (id) await tx.academicTerm.updateMany({ where: { id }, data: { updatedAt: new Date() } })
     const tz = await campusTz(tx, b.campusId)
     const data = { ...b, startDate: zonedDateTime(b.startDate, '00:00', tz), endDate: zonedDateTime(b.endDate, '00:00', tz) }
     if (!id) return tx.academicTerm.create({ data })
     const old = await termFor(tx, id, me)
+    if (old.campusId !== b.campusId && await tx.promotionReview.count({ where: { termId: id } })) throw badRequest('已有进级或毕业判定，不能删除学期或更换校区')
     if (old.campusId !== b.campusId && await tx.academicSection.count({ where: { termId: id } })) throw badRequest('已有开讲科目，不能更换校区')
     await tx.classGroup.updateMany({ where: { section: { termId: id }, campusId: old.campusId, deletedAt: null }, data: { startDate: data.startDate, endDate: data.endDate } })
     return tx.academicTerm.update({ where: { id }, data })
@@ -58,7 +60,9 @@ export function registerTerms(app: FastifyInstance) {
   app.delete('/terms/:id', manage, async req => {
     const { id } = parse(zIdParam, req.params)
     await atomic(async tx => {
+      await tx.academicTerm.updateMany({ where: { id }, data: { updatedAt: new Date() } })
       await termFor(tx, id, staff(req))
+      if (await tx.promotionReview.count({ where: { termId: id } })) throw badRequest('已有进级或毕业判定，不能删除学期或更换校区')
       if (await tx.academicSection.count({ where: { termId: id } })) throw badRequest('已有开讲科目，不能删除学期')
       await tx.academicTerm.update({ where: { id }, data: { deletedAt: new Date() } })
     })

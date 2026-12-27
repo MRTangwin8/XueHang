@@ -1,5 +1,9 @@
 export default {
   pt: {
+    monthFlags: "本月有异常",
+    allOpen: "全部未处理预警",
+    saveAlert: "保存指导并关闭预警",
+    monthShare: "本月计入 {part} 小时，整班次 {total} 小时",
     title: '打工时间', portal: { title: '打工时间' }, students: '学生', alerts: '预警', vacations: '长期休业', hint: '只填学则规定的春 / 夏 / 冬长期休业，黄金周和一般节假日不算',
     all: '全部', alert: '未处理预警', over: '本月超标', unreported: '未申报', nojob: '没打工', worked: '有打工', search: '学号或姓名', student: '学号 / 姓名', visa: '在留资格', unknown: '在留资格未登记', permit: '资格外活动许可',
     VALID: '有效', NONE: '无有效许可', EXPIRED: '过期', UNKNOWN: '未核实', jobs: '打工单位', total: '本月合计', max: '最高连续 7 天', report: '月度申报', kind: '预警类型', range: '日期范围', peak: '峰值 / 合计', record: '指导记录', close: '处理', OPEN: '未处理', CLOSED: '已关闭', WEEK: '连续 7 天超时', DAY: '长假单日超时', CHECK: '需人工确认', PERMIT: '无有效许可',

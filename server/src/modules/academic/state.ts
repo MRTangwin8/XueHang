@@ -1,6 +1,11 @@
-interface SessionState { status: string; startAt: Date; roomId: number | null }
-export function noticeState(s: SessionState) {
+interface SessionState { status: string; startAt: Date; endAt?: Date; roomId: number | null }
+export function legacyState(s: SessionState) {
   return s.status === 'CANCELLED' ? 'CANCELLED' : s.startAt.toISOString() + ':' + (s.roomId ?? '')
+}
+
+export function noticeState(s: SessionState) {
+  const state = legacyState(s)
+  return s.endAt && state !== 'CANCELLED' ? s.endAt.toISOString() + ':' + state : state
 }
 
 /** 仅对开讲科目的课次调用。手排补讲没有原定时间和教室。 */

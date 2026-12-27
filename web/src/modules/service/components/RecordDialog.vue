@@ -92,8 +92,11 @@ async function save() {
       nextActionDue: form.nextAction.trim() && form.nextActionDue ? toApi(form.nextActionDue, '23:59') : null,
       content: form.content,
     }
-    if (props.target?.record) await interviewApi.updateRecord(props.target.record.id, body)
-    else await interviewApi.createRecord({ ...body, slotId: props.target?.slot?.id ?? null })
+    if (props.target?.record) {
+      const record = props.target.record
+      Object.assign(record, await interviewApi.updateRecord(record.id, { ...body, updatedAt: record.updatedAt }))
+    }
+    else await interviewApi.createRecord({ ...body, slotId: props.target?.slot?.id ?? null, bookedAt: props.target?.slot?.bookedAt })
     ElMessage.success(tr('service.text.recordSaved'))
     emit('saved')
     emit('close')

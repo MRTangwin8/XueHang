@@ -14,14 +14,19 @@ const loading = ref(false)
 
 const langLabel = (codes: LocaleCode[]) => codes.map((c) => LOCALES.find((l) => l.code === c)?.name ?? c).join(' / ')
 
-onMounted(async () => {
+const failed = ref(false)
+async function load() {
   loading.value = true
+  failed.value = false
   try {
     rows.value = await reportApi.portalList()
+  } catch {
+    failed.value = true
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(load)
 </script>
 
 <template>
@@ -32,15 +37,17 @@ onMounted(async () => {
         <div v-loading="loading" class="list">
           <div v-for="r in rows" :key="r.id" class="report-card" @click="router.push(`/portal/reports/${r.id}`)">
             <div class="rc-main">
-              <div class="rc-title">{{ r.title || `${fmtDate(r.fromDate)} – ${fmtDate(r.toDate)}` }}</div>
-              <div class="meta">
-                {{ t('report.period') }}: {{ fmtDate(r.fromDate) }} – {{ fmtDate(r.toDate) }} · {{ langLabel(r.langs) }}
+              <div class="rc-title">{{ r.title || `${r.from ?? fmtDate(r.fromDate)} – ${r.to ?? fmtDate(r.toDate)}` }}</div>
+              <div v-if="r.title" class="meta">
+                {{ t('report.period') }}: {{ r.from ?? fmtDate(r.fromDate) }} – {{ r.to ?? fmtDate(r.toDate) }}
               </div>
+              <div v-if="r.langs.length" class="meta">{{ langLabel(r.langs) }}</div>
               <div v-if="r.publishedAt" class="meta">{{ t('report.status.PUBLISHED') }}: {{ fmtDateTime(r.publishedAt) }}</div>
             </div>
             <el-button type="primary" plain size="small">{{ t('common.view') }}</el-button>
           </div>
-          <el-empty v-if="!loading && !rows.length" :description="t('report.portalEmpty')" />
+          <el-button v-if="failed" link type="primary" @click="load">{{ t('service.text.sectionRetry') }}</el-button>
+          <el-empty v-else-if="!loading && !rows.length" :description="t('report.portalEmpty')" />
         </div>
       </div>
     </PortalSurface>
@@ -60,6 +67,6 @@ onMounted(async () => {
   cursor: pointer;
 }
 .report-card:hover { border-color: var(--xh-primary); background: #fafbfe; }
-.rc-main { min-width: 0; }
+.rc-main { min-width: 0; overflow-wrap: anywhere; }
 .rc-title { font-weight: 600; font-size: 15px; margin-bottom: 4px; overflow-wrap: anywhere; }
 </style>

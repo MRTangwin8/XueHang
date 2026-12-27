@@ -67,11 +67,13 @@ export const useSite = defineStore('site', () => {
     }
   }
   async function save(patch: Partial<SiteConfig>) {
-    config.value = await api.put<SiteConfig>('/site', patch)
+    const keys = (Object.keys(patch) as (keyof SiteConfig)[]).filter(k => JSON.stringify(patch[k]) !== JSON.stringify(config.value[k]))
+    const pick = (source: Partial<SiteConfig>) => Object.fromEntries(keys.map(k => [k, source[k]]))
+    config.value = await api.put<SiteConfig>('/site', { ...pick(patch), original: pick(config.value) })
     applyTheme()
   }
   async function reset() {
-    config.value = await api.post<SiteConfig>('/site/reset')
+    config.value = await api.post<SiteConfig>('/site/reset', { original: config.value })
     applyTheme()
   }
   function applyTheme() {

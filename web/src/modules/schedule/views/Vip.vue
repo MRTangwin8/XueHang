@@ -9,8 +9,9 @@ import DictTag from '@/components/DictTag.vue'
 import StudentSelect from '@/components/StudentSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useAuth } from '@/stores/auth'
+import { useDict } from '@/stores/dict'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
-import { fmtDate, fmtMonthDay } from '@/utils/time'
+import { fmtDay, fmtMonthDay, toApi } from '@/utils/time'
 import { scheduleApi, type SessionPreset, type VipDetail, type VipListItem } from '../api'
 import { timeRange } from '../utils'
 import HoursBar from '../components/HoursBar.vue'
@@ -22,9 +23,10 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const dict = useDict()
 const isMobile = useIsMobile()
 const canManage = computed(() => auth.can('vip.manage'))
-const canBook = computed(() => auth.can(['schedule.edit', 'schedule.own']))
+const canBook = computed(() => !auth.me?.readOnly && auth.can(['schedule.edit', 'schedule.own']))
 const dlgWidth = useDialogWidth('560px')
 
 const q = reactive({
@@ -39,14 +41,27 @@ const items = ref<VipListItem[]>([])
 const total = ref(0)
 const loading = ref(false)
 
+const failed = ref(false)
+let request = 0
+const filtered = computed(() => !!(q.q || q.campusId || q.status || q.teacherId || q.page > 1))
+function clearFilters() {
+  const watched = !!(q.campusId || q.status || q.teacherId)
+  Object.assign(q, { q: '', campusId: null, status: '', page: 1, teacherId: null })
+  if (!watched) search()
+}
 async function load() {
+  const seq = ++request
+  failed.value = false
   loading.value = true
   try {
     const r = await scheduleApi.vipList({ ...q })
+    if (seq !== request) return
     items.value = r.items
     total.value = r.total
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 function search() {
@@ -64,14 +79,16 @@ onMounted(load)
 // ---------------- 新建 / 编辑 ----------------
 const editVisible = ref(false)
 const editId = ref<number | null>(null)
+let version: string | undefined
 const saving = ref(false)
 const form = reactive({ studentId: null as number | null, name: '', subject: '', totalHours: 10, teacherIds: [] as number[],
   expireAt: null as string | null, note: '' })
 function openEdit(p?: VipListItem | VipDetail) {
   editId.value = p?.id ?? null
+  version = p?.updatedAt
   Object.assign(form, p
     ? { studentId: p.studentId, name: p.name, subject: p.subject ?? '', totalHours: p.totalHours, teacherIds: p.teachers.map((t) => t.id),
-      expireAt: p.expireAt ? fmtDate(p.expireAt) : null, note: p.note ?? '' }
+      expireAt: p.expireAt ? fmtDay(p.expireAt) : null, note: p.note ?? '' }
     : { studentId: null, name: '', subject: '', totalHours: 10, teacherIds: [], expireAt: null, note: '' })
   editVisible.value = true
 }
@@ -86,11 +103,10 @@ async function save() {
   if (form.totalHours < minTotal.value) return ElMessage.warning(t('schedule.totalHoursCannotBeLessThanConfirmed', { p0: minTotal.value }))
   saving.value = true
   try {
-    await scheduleApi.saveVip({ ...form, name: form.name.trim(), expireAt: form.expireAt || null }, editId.value ?? undefined)
+    await scheduleApi.saveVip({ ...form, updatedAt: version, name: form.name.trim(), expireAt: form.expireAt ? toApi(form.expireAt) : null }, editId.value ?? undefined)
     ElMessage.success(t('common.saved'))
     editVisible.value = false
-    load()
-    if (detail.value && detail.value.id === editId.value) openDetail(detail.value.id)
+    await Promise.all([load(), detail.value && detail.value.id === editId.value ? openDetail(detail.value.id) : undefined])
   } finally {
     saving.value = false
   }
@@ -125,13 +141,30 @@ const detailVisible = ref(false)
 const detail = ref<VipDetail | null>(null)
 const detailLoading = ref(false)
 const showCancelled = ref(false)
-async function openDetail(id: number) {
-  detailVisible.value = true
+const failedDetail = ref<number>()
+let detailRequest = 0
+async function openDetail(id: number, nextId?: number) {
+  const seq = ++detailRequest
+  failedDetail.value = undefined
+  if (detail.value?.id !== id) detail.value = null
+  detailVisible.value = !nextId
   detailLoading.value = true
   try {
-    detail.value = await scheduleApi.vip(id)
+    const result = await scheduleApi.vip(id)
+    if (seq !== detailRequest) return
+    if (nextId && result.sessions.some(s => s.id === nextId && s.teacherId === auth.me?.id)) {
+      openSession(nextId)
+      return
+    }
+    detail.value = result
+    if (nextId) detailVisible.value = true
+  } catch {
+    if (seq === detailRequest) {
+      failedDetail.value = id
+      if (nextId) detailVisible.value = true
+    }
   } finally {
-    detailLoading.value = false
+    if (seq === detailRequest) detailLoading.value = false
   }
 }
 const detailSessions = computed(() => (detail.value?.sessions ?? []).filter((s) => showCancelled.value || s.status !== 'CANCELLED'))
@@ -140,13 +173,13 @@ const refreshAll = () => {
   if (detailVisible.value && detail.value) openDetail(detail.value.id)
 }
 
-async function confirmSession(id: number) {
+async function confirmSession(id: number, updatedAt?: string) {
   try {
     await ElMessageBox.confirm(t('schedule.confirmThisSessionHasBeenCompletedIts'), t('schedule.confirmSession'), { type: 'info' })
   } catch {
     return
   }
-  await scheduleApi.confirm(id)
+  await scheduleApi.confirm(id, updatedAt)
   ElMessage.success(t('schedule.confirmed'))
   refreshAll()
 }
@@ -154,8 +187,8 @@ async function confirmSession(id: number) {
 // ---------------- 约课 ----------------
 const bookVisible = ref(false)
 const preset = ref<SessionPreset | null>(null)
-function book(p: VipListItem | VipDetail) {
-  preset.value = { kind: 'VIP', repeat: true, vipPackageId: p.id, campusId: p.student.campusId,
+function book(p: VipListItem | VipDetail, repeat = false) {
+  preset.value = { kind: 'VIP', repeat, vipPackageId: p.id, campusId: p.student.campusId,
     teacherId: !auth.can('schedule.edit') ? auth.me?.id : p.teachers.length === 1 ? p.teachers[0].id : null }
   bookVisible.value = true
 }
@@ -164,6 +197,11 @@ const currentId = ref<number | null>(null)
 function openSession(id: number) {
   currentId.value = id
   drawer.value = true
+}
+function openNext(p: VipListItem) {
+  if (!p.nextSession) return
+  if (auth.can('schedule.view')) openSession(p.nextSession.id)
+  else openDetail(p.id, auth.can('schedule.own') ? p.nextSession.id : undefined)
 }
 const teacherNames = (p: { teachers: { name: string }[] }) => p.teachers.map((t) => t.name).join(t('schedule.listSeparator'))
 const onPkgRow = (r: VipListItem) => openDetail(r.id)
@@ -186,30 +224,36 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
         </el-select>
         <UserSelect v-if="canManage" v-model="q.teacherId" identity="TEACHER" :placeholder="t('schedule.allTeachers')" />
         <CampusSelect v-model="q.campusId" :placeholder="t('common.allCampuses')" />
-        <el-button type="primary" @click="search">{{ t('schedule.search') }}</el-button>
+        <el-button :type="canManage ? 'default' : 'primary'" @click="search">{{ t('schedule.search') }}</el-button>
       </div>
 
-      <div v-if="isMobile" v-loading="loading" class="cards">
+      <el-result v-if="failed" icon="error" :title="t('schedule.loadFailed')">
+        <template #extra><el-button @click="load">{{ t('common.refresh') }}</el-button></template>
+      </el-result>
+      <el-empty v-else-if="!items.length && !loading" :description="t(filtered ? 'schedule.noVipMatch' : 'schedule.noLessonPackages')">
+        <el-button v-if="filtered" @click="clearFilters">{{ t('schedule.clearFilters') }}</el-button>
+        <el-button v-else-if="canManage" link type="primary" @click="openEdit()">{{ t('schedule.newLessonPackage') }}</el-button>
+      </el-empty>
+      <div v-else-if="isMobile" v-loading="loading" class="cards">
         <div v-for="p in items" :key="p.id" class="vcard" @click="openDetail(p.id)">
           <div class="vc-head"><b>{{ p.student.name }}</b><span class="muted">{{ p.name }}</span><span class="spacer" /><DictTag
             dict="vipStatuses"
             :value="p.status"
           /></div>
-          <el-button v-if="canBook && p.status === 'ACTIVE'" link type="primary" @click.stop="book(p)">{{ t('schedule.bookLesson') }}</el-button>
+          <el-button v-if="canBook && !p.student.deletedAt && p.status === 'ACTIVE'" link type="primary" @click.stop="book(p)">{{ t('schedule.bookOne') }}</el-button>
           <HoursBar :total="p.totalHours" :used="p.usedHours" :pending="p.pendingHours" />
           <div class="muted" style="margin-top: 6px">{{
             p.teachers.map((t) => t.name).join(t('schedule.listSeparator'))
-          }}<template v-if="p.nextSession"> {{
+          }}<el-button v-if="p.nextSession" class="next-link" link type="primary" @click.stop="openNext(p)"> {{
             t('schedule.nextSessionSummary', { p0: fmtMonthDay(p.nextSession.startAt), p1: timeRange(p.nextSession) })
-          }}</template>
+          }} {{ p.nextSession.room?.name }}</el-button>
           </div>
         </div>
-        <el-empty v-if="!items.length && !loading" :description="t('schedule.noLessonPackages')" />
       </div>
       <el-table v-else v-loading="loading" :data="items" @row-click="onPkgRow" row-class-name="clickable">
         <el-table-column :label="t('schedule.student')" min-width="120">
           <template #default="{ row }: any">
-          <b>{{ row.student.name }}</b>
+          <b>{{ row.student.name }}</b> <DictTag dict="vipStatuses" :value="row.status" />
           <div class="muted">{{ row.student.studentNo }} · {{ row.student.campus?.name }}</div>
           </template>
         </el-table-column>
@@ -224,31 +268,27 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
         </el-table-column>
         <el-table-column :label="t('schedule.nextLesson')" min-width="150">
           <template #default="{ row }: any">
-            <template v-if="row.nextSession">{{
+            <el-button v-if="row.nextSession" class="next-link" link type="primary" @click.stop="openNext(row)">{{
               fmtMonthDay(row.nextSession.startAt)
-            }} {{
+            }}<br />{{
               timeRange(row.nextSession)
             }}<div class="muted">{{
               row.nextSession.room?.name
             }}</div>
-            </template>
+            </el-button>
             <span v-else class="muted">—</span>
           </template>
-        </el-table-column>
-        <el-table-column :label="t('common.status')" width="80">
-        <template #default="{ row }: any">
-        <DictTag dict="vipStatuses" :value="row.status" />
-        </template>
         </el-table-column>
         <el-table-column v-if="canManage || canBook" :label="t('common.operation')" width="185" fixed="right">
           <template #default="{ row }: any">
             <div @click.stop>
-              <el-button v-if="canBook && row.status === 'ACTIVE'" link type="primary" @click="book(row)">{{ t('schedule.bookLesson') }}</el-button>
+              <el-button v-if="canBook && !row.student.deletedAt && row.status === 'ACTIVE'" link type="primary" @click="book(row)">{{ t('schedule.bookOne') }}</el-button>
               <el-button v-if="canManage" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
               <el-dropdown v-if="canManage" trigger="click" class="more">
                 <el-button link type="primary">{{ t('common.more') }}</el-button>
                 <template #dropdown>
                   <el-dropdown-menu>
+                    <el-dropdown-item v-if="canBook && !row.student.deletedAt && row.status === 'ACTIVE'" @click="book(row, true)">{{ t('schedule.repeatBook') }}</el-dropdown-item>
                     <el-dropdown-item @click="toggleFinish(row)">{{ row.status === 'ACTIVE' ? t('schedule.completed') : t('common.restore') }}</el-dropdown-item>
                     <el-dropdown-item @click="remove(row)">{{ t('common.delete') }}</el-dropdown-item>
                   </el-dropdown-menu>
@@ -257,7 +297,6 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
             </div>
           </template>
         </el-table-column>
-        <template #empty><el-empty :description="t('schedule.noLessonPackages')" /></template>
       </el-table>
       <div class="pager">
         <el-pagination
@@ -279,7 +318,8 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
       append-to-body
     >
       <div v-loading="detailLoading">
-        <template v-if="detail">
+        <div v-if="failedDetail">{{ t('schedule.loadFailed') }} <el-button @click="openDetail(failedDetail)">{{ t('common.refresh') }}</el-button></div>
+        <template v-else-if="detail">
           <div class="stat-grid d-stats">
             <div class="stat"><div class="stat-label">{{ t('schedule.totalHours') }}</div><div class="stat-value">{{ detail.totalHours }}h</div></div>
             <div class="stat">
@@ -302,14 +342,14 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
             <el-descriptions-item :label="t('schedule.teacher')">{{
               detail.teachers.map((t) => t.name).join(t('schedule.listSeparator'))
             }}</el-descriptions-item>
-            <el-descriptions-item :label="t('schedule.validity')">{{ detail.expireAt ? fmtDate(detail.expireAt) : '—' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('schedule.validity')">{{ fmtDay(detail.expireAt) || '—' }}</el-descriptions-item>
             <el-descriptions-item :label="t('schedule.order')">{{ detail.order?.orderNo ?? '—' }}</el-descriptions-item>
             <el-descriptions-item v-if="detail.note" :label="t('common.remark')" :span="2">{{ detail.note }}</el-descriptions-item>
           </el-descriptions>
 
           <div class="d-actions">
-            <template v-if="canBook && detail.status === 'ACTIVE'">
-              <el-button type="primary" icon="Plus" @click="book(detail)">{{ t('schedule.bookLesson') }}</el-button>
+            <template v-if="canBook && !detail.student.deletedAt && detail.status === 'ACTIVE'">
+              <el-button type="primary" icon="Plus" @click="book(detail)">{{ t('schedule.bookOne') }}</el-button>
             </template>
             <el-button v-if="canManage" icon="Edit" @click="openEdit(detail)">{{ t('common.edit') }}</el-button>
             <el-button v-if="canManage" @click="toggleFinish(detail)">{{
@@ -335,7 +375,7 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
             </el-table-column>
             <el-table-column label="" width="70">
               <template #default="{ row }: any">
-                <el-button v-if="row.canEdit && row.status === 'SCHEDULED' && isPast(row.startAt)" link type="primary" @click.stop="confirmSession(row.id)">{{
+                <el-button v-if="canBook && row.canEdit && row.status === 'SCHEDULED' && isPast(row.startAt) && (!dict.rules?.vipRecordRequired || row.hasRecord)" link type="primary" @click.stop="confirmSession(row.id, row.updatedAt)">{{
                   t('common.confirmTitle')
                 }}</el-button>
                 <el-button v-else link @click.stop="openSession(row.id)">{{ t('common.detail') }}</el-button>
@@ -389,6 +429,11 @@ const isPast = (iso: string) => new Date(iso).getTime() <= Date.now()
 </template>
 
 <style scoped>
+.next-link { width: 100%; white-space: normal; height: auto; min-height: 44px; }
+.next-link :deep(span) { display: block; overflow-wrap: anywhere; line-height: 1.45; text-align: left; }
+.next-link { justify-content: flex-start; }
+.vc-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+.vcard > .el-button { min-height: 44px; }
 .more { margin-left: 12px; vertical-align: middle; }
 .cards { display: flex; flex-direction: column; gap: 10px; }
 .vcard { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; cursor: pointer; }

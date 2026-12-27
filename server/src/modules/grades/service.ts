@@ -93,6 +93,12 @@ export function assertManage(me: StaffPrincipal) {
 export const passLine = (s: SubjectDef) => (s.pass ?? null) != null ? Number(s.pass) : Math.round(s.max * 0.6 * 100) / 100
 const round = (n: number) => Math.round(n * 100) / 100
 
+export function assessmentFullMark(conf: AssessmentSubjects) {
+  return conf.totalMode === 'avg'
+    ? conf.subjects.reduce((sum, s) => sum + s.max, 0) / (conf.subjects.length || 1)
+    : conf.subjects.reduce((sum, s) => sum + s.max, 0)
+}
+
 interface ScoreRow {
   studentId: number
   scores: string | null
@@ -120,7 +126,7 @@ export function computeStats(conf: AssessmentSubjects, rows: ScoreRow[]) {
     }
   })
   const totals = present.map((r) => r.total).filter((v): v is number => typeof v === 'number')
-  const fullMark = conf.totalMode === 'avg' ? Math.max(0, ...conf.subjects.map((s) => s.max)) : conf.subjects.reduce((a, s) => a + s.max, 0)
+  const fullMark = assessmentFullMark(conf)
   // 分布：按总分占满分的百分比分 5 档
   const bands = [0, 0, 0, 0, 0] // <60, 60-70, 70-80, 80-90, >=90
   for (const t of totals) {
@@ -135,6 +141,8 @@ export function computeStats(conf: AssessmentSubjects, rows: ScoreRow[]) {
     summary: {
       students: rows.length,
       entered: totals.length,
+      completed: parsed.filter(r => r.absent || (r.total != null && (conf.totalMode === 'manual' ||
+        conf.subjects.every(s => Number.isFinite(r.map[s.key]))))).length,
       absent: parsed.filter((r) => r.absent).length,
       fullMark,
       avg: totals.length ? round(totals.reduce((a, b) => a + b, 0) / totals.length) : null,

@@ -41,6 +41,7 @@ export interface Item {
 }
 
 export interface Unit {
+  updatedAt?: string
   id: number
   title: string
   summary: string | null
@@ -161,7 +162,7 @@ export const courseApi = {
     api.get<{ id: number; title: string; status: string; dueAt: string; maxScore: number | null; session: { startAt: string } | null }[]>(`/course/classes/${id}/assignments`),
   papers: (q?: string) => api.get<{ id: number; title: string; status: string; openAt: string | null; closeAt: string | null }[]>('/course/papers', { q }),
   createUnit: (classId: number, b: UnitForm) => api.post<{ id: number }>(`/course/classes/${classId}/units`, b),
-  updateUnit: (id: number, b: Partial<UnitForm>) => api.put(`/course/units/${id}`, b),
+  updateUnit: (id: number, b: Partial<UnitForm> & { updatedAt?: string }) => api.put<{ updatedAt: string }>(`/course/units/${id}`, b),
   removeUnit: (id: number) => api.delete(`/course/units/${id}`),
   moveUnit: (id: number, dir: -1 | 1) => api.post(`/course/units/${id}/move`, { dir }),
   batch: (classId: number, b: { action: 'publish' | 'hide' | 'schedule' | 'resort'; unitIds?: number[]; daysBefore?: number; time?: string }) =>
@@ -175,7 +176,7 @@ export const courseApi = {
   remind: (id: number) => api.post<{ sent: number }>(`/course/items/${id}/remind`),
   copyTargets: (id: number) => api.get<{ id: number; name: string; status: string; startDate: string | null }[]>(`/course/classes/${id}/copy-targets`),
   copyPreview: (id: number, b: { targetId: number; unitIds: number[]; startSessionId?: number | null }) => api.post<CopyPreview>(`/course/classes/${id}/copy/preview`, b),
-  copy: (id: number, b: { targetId: number; unitIds: number[]; startSessionId?: number | null; copyHomework: boolean }) =>
+  copy: (id: number, b: { targetId: number; unitIds: number[]; startSessionId?: number | null; copyHomework: boolean; mapping: CopyPreview['mapping'] }) =>
     api.post<{ units: number; homework: number; homeworkSkipped: number; skippedQuizzes: number }>(`/course/classes/${id}/copy`, b),
 
   portalClasses: () => api.get<PortalClass[]>('/course/portal/classes'),

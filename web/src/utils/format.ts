@@ -58,3 +58,6 @@ export async function downloadFile(url: string, filename: string) {
   a.click()
   URL.revokeObjectURL(a.href)
 }
+
+/** 复制配置类数据。structuredClone 遇到 Vue 的响应式对象会报错，页面里的表单数据一律用这个 */
+export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))

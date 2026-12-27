@@ -9,8 +9,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/http'
-import { useDialogWidth, wageMoney } from '@/utils/format'
-import { fmtDateTime } from '@/utils/time'
+import { clone, useDialogWidth, wageMoney } from '@/utils/format'
+import { fmtDateTime, tz } from '@/utils/time'
 import { useDict } from '@/stores/dict'
 
 type Kind = 'CLASS' | 'VIP' | 'OTHER'
@@ -70,7 +70,23 @@ async function load() {
   }
 }
 async function save() {
-  const c = await api.put<Config>('/service/wage/rules', cfg)
+  if (!saved.value) return
+  const old: Config = JSON.parse(saved.value)
+  function diff(before: object, after: object) {
+    const values = Object.entries(after).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(Reflect.get(before, key)))
+    return { changes: Object.fromEntries(values), before: Object.fromEntries(values.map(([key]) => [key, Reflect.get(before, key)])) }
+  }
+  const fields = ({ rules, ...rest }: Config) => ({ ...rest, order: rules.map(r => r.id) })
+  const edits = []
+  for (const rule of cfg.rules) {
+    const prev = old.rules.find(r => r.id === rule.id)
+    const edit = diff(prev ?? {}, rule)
+    if (Object.keys(edit.changes).length) edits.push({ id: rule.id, ...edit })
+  }
+  for (const rule of old.rules) {
+    if (!cfg.rules.some(r => r.id === rule.id)) edits.push({ id: rule.id, before: rule, changes: {} })
+  }
+  const c = await api.put<Config>('/service/wage/rules', { ...diff(fields(old), fields(cfg)), edits })
   Object.assign(cfg, c)
   saved.value = JSON.stringify(cfg)
   ElMessage.success(t('wage.saved'))
@@ -113,7 +129,7 @@ const editIndex = ref(-1)
 const form = reactive<Rule & { dates: [string, string] | null }>({} as Rule & { dates: [string, string] | null })
 function openRule(i = -1, role: Rule['role'] = 'base') {
   editIndex.value = i
-  const r: Rule = i >= 0 ? structuredClone(cfg.rules[i]) : {
+  const r: Rule = i >= 0 ? clone(cfg.rules[i]) : {
     id: `r${Date.now().toString(36)}`, name: '', enabled: true, kinds: [], campusIds: [], teacherIds: [], classGroupIds: [],
     minStudents: null, maxStudents: null, mode: 'hour', rateType: 'fixed', rate: role === 'bonus' ? 20 : 0, effectiveFrom: null, effectiveTo: null,
     days: role === 'bonus' ? 'offday' : 'any', timeFrom: null, timeTo: null, role, bonusType: 'percent',
@@ -125,7 +141,7 @@ function saveRule() {
   if (!form.name.trim()) return ElMessage.warning(t('wage.needName'))
   if (form.minStudents != null && form.maxStudents != null && form.maxStudents < form.minStudents) return ElMessage.warning(t('wage.badRange'))
   const { dates, ...r } = form
-  const rule: Rule = { ...structuredClone(r), name: r.name.trim(), effectiveFrom: dates?.[0] ?? null, effectiveTo: dates?.[1] ?? null, timeFrom: r.timeFrom || null, timeTo: r.timeTo || null }
+  const rule: Rule = { ...clone(r), name: r.name.trim(), effectiveFrom: dates?.[0] ?? null, effectiveTo: dates?.[1] ?? null, timeFrom: r.timeFrom || null, timeTo: r.timeTo || null }
   if (editIndex.value >= 0) cfg.rules[editIndex.value] = rule
   else cfg.rules.push(rule)
   editOpen.value = false
@@ -141,7 +157,7 @@ async function runPreview() {
 }
 
 // ---------------- 补生成 ----------------
-const month = ref(new Date().toISOString().slice(0, 7))
+const month = ref(tz().format('YYYY-MM'))
 async function backfill() {
   if (dirty.value) return ElMessage.warning(t('wage.saveFirst'))
   await ElMessageBox.confirm(t('wage.backfillConfirm', { month: month.value }), t('common.confirmTitle'), { type: 'info' })
@@ -260,7 +276,7 @@ onMounted(async () => {
       </div>
       <p class="muted intro">{{ t('wage.holidaysIntro') }}</p>
       <div class="holidays">
-        <el-date-picker v-model="cfg.holidays" type="dates" value-format="YYYY-MM-DD" :placeholder="t('wage.pickHolidays')" style="width: 260px" />
+        <el-date-picker :model-value="cfg.holidays" @update:model-value="cfg.holidays = $event ?? []" type="dates" value-format="YYYY-MM-DD" :placeholder="t('wage.pickHolidays')" style="width: 260px" />
         <el-tag v-for="d in sortedHolidays" :key="d" closable disable-transitions @close="removeHoliday(d)">{{ d }}</el-tag>
       </div>
       <div class="save-bar">
@@ -276,7 +292,7 @@ onMounted(async () => {
         <el-select v-model="previewId" filterable :placeholder="t('wage.pickSession')" style="width: 420px; max-width: 100%">
           <el-option v-for="s in sessions" :key="s.id" :value="s.id" :label="`${fmtDateTime(s.startAt)} ${s.title} · ${s.teacher?.name ?? ''}`" />
         </el-select>
-        <el-button type="primary" :disabled="!previewId" @click="runPreview">{{ t('wage.runPreview') }}</el-button>
+        <el-button :disabled="!previewId" @click="runPreview">{{ t('wage.runPreview') }}</el-button>
       </div>
       <el-alert v-if="preview" :type="preview.ruleName ? 'success' : 'warning'" :closable="false" show-icon
         :title="`${preview.session.title}（${preview.session.teacher ?? ''}）：${wageMoney(preview.amount)}`">
@@ -397,7 +413,7 @@ onMounted(async () => {
 <style scoped>
 .intro { margin: 0 0 12px; font-size: 13px; line-height: 1.7; }
 .switches { display: flex; flex-wrap: wrap; gap: 14px 28px; }
-.sw { display: flex; align-items: center; gap: 8px; }
+.sw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .flat { margin: 0; }
 .rules { display: grid; gap: 8px; }
 .rule { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--xh-border); border-radius: 10px; }
@@ -417,6 +433,15 @@ onMounted(async () => {
 .bonus-head { margin-top: 22px; }
 .rule.bonus .no { background: var(--el-color-warning-light-9); color: var(--el-color-warning); }
 .holidays { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.holidays :deep(.el-input__inner) { text-overflow: ellipsis; }
+@media (max-width: 767px) {
+  .rules { grid-template-columns: minmax(0, 1fr); }
+  .rule, .rule-name { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .rule-ops { flex-basis: 100%; justify-content: flex-end; }
+  .rule-ops .el-button { margin: 0; width: 44px; min-height: 44px; }
+  .sw :deep(.el-radio-button__inner) { white-space: normal; line-height: 1.4; padding: 12px; }
+  .sw :deep(.el-radio-button) { max-width: 100%; }
+}
 .basis-alert { margin-top: 12px; }
 .pct { margin-left: 6px; }
 .pre { white-space: pre-line; }

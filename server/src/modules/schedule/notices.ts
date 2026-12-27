@@ -5,6 +5,7 @@
  * 按人合并成一条。因此连续改几次只发最后结果，改回原样则不发；批量改一组课也只收到一条。
  * 同一位操作人还在改别的课时先等着，好一起发，最多等十分钟。
  */
+import { withLock } from '../../lib/lock'
 import type { FastifyInstance } from 'fastify'
 import type { Prisma, Session } from '../../generated/prisma/client'
 import type { Tx } from '../../lib/prisma'
@@ -13,7 +14,7 @@ import { mailIfEnabled } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { RULES } from '../../dict'
 import { translate, type Lang } from '../../i18n'
-import { noticeState } from '../academic/state'
+import { legacyState, noticeState } from '../academic/state'
 
 const QUIET_MS = 2 * 60_000, MAX_WAIT_MS = 10 * 60_000
 /** 一条通知最多列出几节课 */
@@ -28,6 +29,11 @@ const known = (s: Known) => ({ status: s.status, startAt: s.startAt, endAt: s.en
 /** 记下一批课次改动前的安排（before 为空 = 新排的课）。须与改动在同一事务内调用 */
 export async function recordChanges(tx: Tx, rows: { id: number; before: Known | null }[], by: ChangeBy = {}) {
   if (by.notify === false) return RULES.academicEnabled ? skipLectureNotice(tx, rows) : undefined
+  // 旧状态没有下课时间，改课时先补上原下课时间，避免定时任务把新时间当成基线。
+  if (RULES.academicEnabled) for (const { id, before } of rows) {
+    if (!before || !('noticeState' in before) || before.noticeState !== legacyState(before) || before.status === 'CANCELLED') continue
+    await tx.session.updateMany({ where: { id, noticeState: before.noticeState }, data: { noticeState: noticeState(before) } })
+  }
   if (!RULES.scheduleNotice || !rows.length) return
   // 同一批用同一时刻，发送时不会被静默期切成两条
   const actorId = by.id ?? null, updatedAt = new Date()
@@ -47,10 +53,11 @@ export async function recordChanges(tx: Tx, rows: { id: number; before: Known | 
 async function skipLectureNotice(tx: Tx, rows: { id: number; before: Known | null }[]) {
   const before = new Map(rows.map(r => [r.id, r.before]))
   const now = await tx.session.findMany({ where: { id: { in: rows.map(r => r.id) }, classGroup: { section: { isNot: null } } },
-    select: { id: true, status: true, startAt: true, roomId: true, noticeState: true, updatedAt: true } })
+    select: { id: true, status: true, startAt: true, endAt: true, roomId: true, noticeState: true, updatedAt: true } })
   for (const s of now) {
     const old = before.get(s.id)
-    if (s.noticeState !== (old ? noticeState(old) : null)) continue
+    // 升级前存的状态不含下课时间
+    if (s.noticeState !== (old ? noticeState(old) : null) && !(old && s.noticeState === legacyState(old))) continue
     await tx.session.updateMany({ where: { id: s.id }, data: { noticeState: noticeState(s), updatedAt: s.updatedAt } })
   }
 }
@@ -199,8 +206,9 @@ export async function sendReminders(now = new Date()): Promise<number> {
     where: { status: 'SCHEDULED', startAt: { gt: now, lte: new Date(+now + hours * 3_600_000) }, notice: null }, select: { id: true, startAt: true, remindedFor: true },
   })).filter(s => +s.startAt !== +(s.remindedFor ?? 0)).slice(0, 500).map(s => s.id)
   if (!ids.length) return 0
-  const rows = await prisma.session.findMany({ where: { id: { in: ids } }, include, orderBy: { startAt: 'asc' } })
-  const mails = await prisma.$transaction(async tx => {
+  const mails = await withLock('schedule', async tx => {
+    const rows = await tx.session.findMany({ where: { id: { in: ids }, status: 'SCHEDULED', notice: null,
+      startAt: { gt: now, lte: new Date(+now + RULES.lessonRemindHours * 3_600_000) } }, include, orderBy: { startAt: 'asc' } })
     const box = new Outbox()
     for (const s of rows) {
       if (!await markReminded(tx, s)) continue

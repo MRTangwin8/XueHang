@@ -9,7 +9,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { http } from '@/api/http'
-import { fmtDateTime } from '@/utils/time'
+import { fmtDateTime, toApi, tz } from '@/utils/time'
 import { fmtSize } from '@/modules/homework/api'
 import AssignmentDialog from '@/modules/homework/components/AssignmentDialog.vue'
 import { COURSE_ACCEPT, courseApi, SECTIONS, UPLOAD_URL, type CourseFile, type Item, type ItemKind, type Section, type Unit } from '../api'
@@ -30,6 +30,7 @@ const form = ref({
   assignmentId: null as number | null,
 })
 const busy = ref(0)
+let generation = 0
 const saving = ref(false)
 const papers = ref<{ id: number; title: string; status: string; openAt: string | null; closeAt: string | null }[]>([])
 const assignments = ref<{ id: number; title: string; status: string; dueAt: string; maxScore: number | null; session: { startAt: string } | null }[]>([])
@@ -41,6 +42,8 @@ const title = computed(() => t(props.editing ? 'course.itemDialog.editTitle' : '
 const inUnit = computed(() => new Set((props.unit?.items ?? []).map((i) => (kind.value === 'QUIZ' ? i.paper?.id : i.assignment?.id)).filter(Boolean)))
 
 watch(visible, async (v) => {
+  generation++
+  busy.value = 0
   if (!v) return
   const e = props.editing
   Object.assign(form.value, {
@@ -67,15 +70,17 @@ async function searchPapers(q: string) {
 }
 
 async function upload(opt: UploadRequestOptions) {
+  const current = generation
   busy.value++
   try {
     const fd = new FormData()
     fd.append('file', opt.file)
     const r = await http.post<CourseFile>(UPLOAD_URL, fd, { timeout: 300000 })
+    if (current !== generation) return
     // 编辑时是「更换文件」：只保留新文件
     form.value.files = props.editing ? [r.data] : [...form.value.files, r.data]
   } finally {
-    busy.value--
+    if (current === generation) busy.value--
   }
 }
 const removeFile = (i: number) => (form.value.files = form.value.files.filter((_, k) => k !== i))
@@ -125,7 +130,8 @@ async function hwCreated(id: number) {
 const hwDefaultDue = computed(() => {
   const s = props.unit?.session
   if (!s) return null
-  const d = new Date(new Date(s.startAt).getTime() + 7 * 86_400_000)
+  const next = tz(s.startAt).add(7, 'day')
+  const d = new Date(toApi(next.format('YYYY-MM-DD'), next.format('HH:mm')))
   return d > new Date() ? d : null
 })
 </script>

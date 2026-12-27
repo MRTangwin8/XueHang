@@ -78,7 +78,7 @@ export interface CheckinResult { sessionId: number; title: string; status: strin
 
 export const learningApi = {
   profile: (studentId: number, days = 30) => api.get<LearningProfile>(`/learning/students/${studentId}`, { days }),
-  alerts: (params: { kind?: AlertKind; status?: 'open' | 'acked' | 'all'; mine?: boolean; q?: string }) =>
+  alerts: (params: { page?: number; pageSize?: number; kind?: AlertKind; status?: 'open' | 'acked' | 'all'; mine?: boolean; q?: string }) =>
     api.get<{ rows: AlertRow[]; counts: { open: number; acked: number }; enabled: boolean }>('/learning/alerts', params),
   ack: (id: number, note?: string) => api.post(`/learning/alerts/${id}/ack`, { note: note || null }),
   checkin: (sessionId: number) => api.get<CheckinState>(`/learning/checkin/sessions/${sessionId}`),

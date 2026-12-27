@@ -57,6 +57,9 @@ export interface FollowUp {
 }
 
 export interface CustomerDetail extends Customer {
+  campus: (IdName & { timezone: string; deletedAt: string | null }) | null
+  canTrial: boolean
+  lastTrial: { status: string; note: string | null; session: { title: string; startAt: string } } | null
   followUps: FollowUp[]
   canEdit: boolean
 }
@@ -151,6 +154,7 @@ export interface DailyReport {
 }
 
 export interface Overview {
+  previous: { from: string; to: string; newCustomers: number; signedInPeriod: number } | null
   from: string
   to: string
   summary: {
@@ -159,7 +163,7 @@ export interface Overview {
     visits: number
     visitCustomers: number
     signedOfNew: number
-    conversionRate: number
+    conversionRate: number | null
     signedInPeriod: number
   }
   byChannel: { id: number | null; name: string; total: number; signed: number; rate: number }[]
@@ -182,13 +186,13 @@ export interface RankingRow {
   orders: number
   payable: Money
   paid: Money
-  conversionRate: number
+  conversionRate: number | null
 }
 export interface Ranking {
   from: string
   to: string
   items: RankingRow[]
-  total: { newCustomers: number; followUps: number; signed: number; orders: number; payable: Money; paid: Money }
+  total: { newCustomers: number; followUps: number; signed: number; orders: number; payable: Money; paid: Money; conversionRate: number | null }
 }
 
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null && v !== false))
@@ -206,7 +210,7 @@ export const crmApi = {
   claim: (id: number) => api.post(`/crm/customers/${id}/claim`),
   release: (ids: number[]) => api.post<{ count: number }>('/crm/customers/release', { ids }),
   assign: (ids: number[], ownerId: number) => api.post<{ count: number }>('/crm/customers/assign', { ids, ownerId }),
-  addFollowUp: (id: number, body: Record<string, unknown>) => api.post<FollowUp>(`/crm/customers/${id}/follow-ups`, body),
+  addFollowUp: (id: number, body: Record<string, unknown>) => api.post<FollowUp & { updatedAt: string }>(`/crm/customers/${id}/follow-ups`, body),
   deleteFollowUp: (id: number) => api.delete(`/crm/follow-ups/${id}`),
 
   // 渠道
@@ -229,8 +233,8 @@ export const crmApi = {
     api.get<{ date: string; report: DailyReport | null; stats: { newCustomers: number; visits: number; followUps: number } }>('/crm/daily/today', clean({ date })),
   dailyMine: (params: Record<string, unknown>) => api.get<Paged<DailyReport>>('/crm/daily/mine', clean(params)),
   saveDaily: (body: Record<string, unknown>) => api.put<DailyReport>('/crm/daily', body),
-  dailyAll: (params: Record<string, unknown>) => api.get<Paged<DailyReport> & { unread: number }>('/crm/daily', clean(params)),
-  readDaily: (id: number) => api.post(`/crm/daily/${id}/read`),
+  dailyAll: (params: Record<string, unknown>) => api.get<Paged<DailyReport> & { unread: number; submitted: number; missing: number | null; people: NonNullable<DailyReport['user']>[] }>('/crm/daily', clean(params)),
+  readDaily: (id: number, updatedAt: string) => api.post(`/crm/daily/${id}/read`, { updatedAt }),
 
   // 统计
   overview: (params: Record<string, unknown>) => api.get<Overview>('/crm/stats/overview', clean(params)),

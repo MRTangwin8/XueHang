@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "Selecionar aluno",
+    planHint: "Selecione um aluno para ver instituições de interesse, andamento das inscrições e orientações.",
+    targetCount: "Instituições de interesse: {n}",
+    addTarget: "Adicionar instituição de interesse",
+    emptyPlan: "Este aluno ainda não tem um plano de ingresso.",
     active: "Não arquivado",
     limit: "Até 500 resultados são exibidos. Refine os filtros.",
     title: "Admissão universitária",

@@ -25,7 +25,7 @@ const blocks = computed(() => {
 })
 const first = computed(() => Math.floor(Math.min(480, ...blocks.value.map(b => b.a)) / 60))
 const last = computed(() => Math.ceil(Math.max(1320, ...blocks.value.map(b => b.b)) / 60))
-const height = 34
+const height = 28
 function pick(e: MouseEvent) {
   const y = e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top
   emit('pick', hm(first.value * 60 + Math.floor(y * 2 / height) * 30))
@@ -33,7 +33,7 @@ function pick(e: MouseEvent) {
 </script>
 <template>
   <aside>
-    <strong>{{ plan.day.date }}</strong>
+    <strong>{{ plan.day.date }}</strong><div class="muted">{{ t('schedule.timelineHint') }}</div>
     <div class="axis" @click.self="pick">
       <div v-for="n in last - first" :key="n" class="hour" :style="{ height: height + 'px' }"><span>{{ hm((first + n - 1) * 60) }}</span></div>
       <div v-for="b in blocks" :key="b.id" class="block" :class="{ current: !b.id }" :title="b.label"

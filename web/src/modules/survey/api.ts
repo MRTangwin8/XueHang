@@ -13,6 +13,7 @@ export interface Question {
   options: string[]
 }
 export interface Definition {
+  updatedAt?: string
   title: string
   kind: Kind
   anonymous: boolean
@@ -56,7 +57,7 @@ export const surveys = {
   list: (page: number, q: string) => api.get<Paged<Row>>(path, { page, q }),
   detail: (id: number) => api.get<Detail>(`${path}/${id}`),
   create: (b: Definition) => api.post<{ id: number }>(path, b),
-  edit: (id: number, b: Definition) => api.put(`${path}/${id}`, b),
+  edit: (id: number, b: Definition) => api.put<{ id: number; updatedAt: string }>(`${path}/${id}`, b),
   remove: (id: number) => api.delete(`${path}/${id}`),
   act: (id: number, action: Action) => api.post<{ notified: number }>(`${path}/${id}/${action}`),
   report: (id: number, classGroupId?: number) => api.get<Report>(`${path}/${id}/report`, { classGroupId }),
@@ -65,5 +66,5 @@ export const surveys = {
   evaluation: (r: Evaluation) => api.get<Report>(`/survey/mine/${r.id}/${r.classGroupId}`),
   portal: () => api.get<RequestRow[]>('/survey/portal/list'),
   form: (id: number, token?: string) => api.get<Form>(formPath(id, token)),
-  submit: (id: number, answers: Answers, token?: string, guest?: object) => api.post<{ thanksText: string | null }>(formPath(id, token), { answers, ...guest }),
+  submit: (id: number, answers: Answers, token?: string, guest?: object) => api.post<{ thanksText: string | null }>(formPath(id, token), { answers, ...guest }, { silent: !!token }),
 }

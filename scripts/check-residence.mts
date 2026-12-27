@@ -70,7 +70,14 @@ try {
   const info = { status: '永住者', cardLast4: 'Ab12', note: 'private', expiresAt: '2026-04-30', passportExpiresAt: '2026-04-30', workPermit: true }
   for (const cardLast4 of ['123', 'XX1234567890', '123!']) await request(manager.token, 'PUT', path, { ...info, cardLast4 }, 400)
   await request(manager.token, 'PUT', path, { ...info, note: 'AB12345678CD' }, 400)
-  await request(manager.token, 'PUT', path, info)
+  const prior = (await get()).info.updatedAt
+  const profile = () => db.student.findUniqueOrThrow({ where: { id: a.id }, select: { updatedAt: true } })
+  const original = await profile()
+  const saved = await request(manager.token, 'PUT', path, { ...info, updatedAt: prior })
+  assert.deepEqual(await profile(), original)
+  await request(manager.token, 'PUT', path, { ...info, workPermit: false, updatedAt: prior }, 409)
+  await request(manager.token, 'PUT', path, { ...info, updatedAt: null }, 409)
+  assert.equal(saved.updatedAt, (await get()).info.updatedAt)
   assert.equal(JSON.parse((await get()).logs[0].before).status, '留学')
   assert.equal((await request(manager.token, 'GET', 'students/' + a.id)).visaStatus, '永住者')
   assert.ok(!('visaStatus' in await request(sales.token, 'GET', 'students/' + a.id)))
@@ -101,6 +108,10 @@ try {
   await session('2026-02-06', null, 90, true)
   await session('2026-02-07', 'PRESENT', 90, false, true)
   const list = async () => (await request(manager.token, 'GET', 'residence/students?month=2026-02')).items[0].stats
+  for (const q of ['lic', 'E1', 'SECRET', 'W2']) {
+    const found = await request(manager.token, 'GET', 'residence/students?month=2026-02&q=' + q)
+    assert.deepEqual(found.items.map((s: any) => s.id), ['lic', 'E1'].includes(q) ? [a.id] : [])
+  }
   const m = await list()
   assert.deepEqual([m.expected, m.attended, m.leave, m.missing], [6, 4, 1, 1])
   RULES.residenceLeaveCounts = true
@@ -131,6 +142,10 @@ try {
   RULES.residencePortal = true
   const pending = async () => (await request(manager.token, 'GET', 'service/dashboard')).todos.find((t: {key:string}) => t.key === 'residence')?.count
   assert.equal(await pending(), 1)
+  const guidance = (await request(manager.token, 'GET', 'residence/cases')).items[0]
+  assert.equal(guidance.currentRate, 50)
+  assert.equal(guidance.missing, 1)
+  assert.equal((await request(manager.token, 'GET', 'residence/students?month=2026-03&period=previous')).items[0].missing, 1)
   const [todo] = await db.residenceCase.findMany()
   assert.equal(await db.residenceCase.count(), 1)
   assert.equal(todo.rate, 50)
@@ -140,6 +155,20 @@ try {
     const book = new (require('exceljs').Workbook)(); await book.xlsx.load(res.rawPayload)
     return book.worksheets[0]
   }
+  const { saveSmtp } = await import('../server/src/lib/mail.ts')
+  await saveSmtp({ enabled: true, host: 'smtp.invalid', fromAddress: 'school@example.org', fromName: 'School', port: 465,
+    user: '', secure: true, notifyByEmail: false, siteUrl: 'https://school.example.org/' })
+  await db.guardianContact.create({ data: { studentId: a.id, name: 'Parent', slot: 1, relation: 'MOTHER', language: 'ja',
+    email: 'parent@example.org', low: true, expiry: true, createdById: manager.id } })
+  RULES.guardianEnabled = true
+  let attempts = 0
+  const mail = async () => ++attempts > 2
+  await runResidence(now, mail)
+  await runResidence(now, mail)
+  await runResidence(now, mail)
+  assert.equal(attempts, 4)
+  assert.equal(await db.guardianLink.count({ where: { month: { not: null } } }), 2)
+  RULES.guardianEnabled = false
   const noSessions = await lowSheet('month=2026-03')
   assert.equal(noSessions.getCell('I2').value, null); assert.match(noSessions.getCell('L2').value, /OPEN/)
   await request(other.token, 'POST', `residence/cases/${todo.id}/close`, { record: 'no' }, 404)
@@ -151,7 +180,7 @@ try {
   await request(manager.token, 'PUT', path, { ...info, expiresAt: '2026-05-30' })
   await runResidence(now)
   assert.equal(await db.residenceReminder.count(), 3)
-  await saveRules({ residenceEnabled: false }); await saveRules({ residenceEnabled: true })
+  await saveRules({ residenceEnabled: false }); await saveRules({ residenceEnabled: true, residenceLateRule: 2 })
   assert.equal((await get()).info.status, '永住者')
   assert.equal((await request(manager.token, 'GET', `residence/students?month=2026-02&classId=${group.id}&low=50`)).total, 0)
   assert.equal((await request(manager.token, 'GET', `residence/students?month=2026-02&classId=${group.id}&low=51`)).total, 1)
@@ -179,6 +208,37 @@ try {
   assert.equal(history.cumulative, 400 / 7)
   const recent = await request(manager.token, 'GET', 'residence/students?month=2026-03')
   assert.equal(recent.items[0].recent, history.cumulative)
+  // 模拟 v1.6.0：一个联系人有签发凭据，另一个没有；两者都不能收到历史补发。
+  const { migrateGuardianEvents } = await import('../server/src/modules/residence/upgrade.ts')
+  await db.setting.delete({ where: { key: 'migrated.guardianEvents.v1' } })
+  const legacy = await db.student.create({ data: { campusId, studentNo: 'LEGACY', name: 'Legacy', enrolledAt: now } })
+  const studentId = legacy.id, issued = new Date('2027-03-02T03:00Z'), expiresAt = new Date('2027-04-16')
+  await db.residenceInfo.create({ data: { studentId, status: '留学', expiresAt } })
+  await db.residenceReminder.create({ data: { studentId, kind: 'RESIDENCE', threshold: 60, expiresAt, createdAt: issued } })
+  await db.residenceCase.create({ data: { studentId, month: '2027-02', rate: 40, createdAt: issued } })
+  const parent = { studentId, name: 'Legacy', relation: 'MOTHER', language: 'ja', low: true, expiry: true, createdById: manager.id }
+  const { id: contactId } = await db.guardianContact.create({ data: { ...parent, slot: 1, email: 'legacy@example.org' } })
+  await db.guardianContact.create({ data: { ...parent, slot: 2, email: 'unknown@example.org' } })
+  const noLog = await db.student.create({ data: { campusId, studentNo: 'NOLOG', name: 'NoLog', enrolledAt: now,
+    residence: { create: { status: '留学', expiresAt } } } })
+  await db.guardianContact.create({ data: { ...parent, studentId: noLog.id, slot: 1, email: 'nolog@example.org' } })
+  for (const kind of ['expiry', 'low', 'manual']) {
+    const link = await db.guardianLink.create({ data: { contactId, createdAt: issued, expiresAt, tokenHash: randomUUID(),
+      ...(kind === 'expiry' && { revokedAt: issued, viewCount: 1 }) } })
+    await db.operationLog.create({ data: { action: 'issue', entity: 'GuardianLink', entityId: String(link.id), detail: JSON.stringify({ contactId, kind }) } })
+  }
+  await Promise.all([migrateGuardianEvents(issued), migrateGuardianEvents(issued)])
+  RULES.guardianEnabled = true
+  const deliveries: string[] = []
+  const capture = async (to: string) => { deliveries.push(to); return true }
+  await runResidence(issued, capture)
+  assert.deepEqual(deliveries, [])
+  const oldLinks = await db.guardianLink.findMany({ where: { contactId }, orderBy: { id: 'asc' } })
+  assert.deepEqual(oldLinks.map(l => l.month), ['expiry:2027-04-16', 'low:2027-02', null])
+  assert.equal(oldLinks[1].revokedAt, null)
+  await db.residenceInfo.update({ where: { studentId }, data: { expiresAt: new Date('2028-04-16') } })
+  await runResidence(new Date('2028-03-02T03:00Z'), capture)
+  assert.deepEqual(deliveries.sort(), ['legacy@example.org', 'unknown@example.org'])
   console.log('PASS residence', checks, 'HTTP checks + three workbooks')
 } finally {
   await app.close(); await db.$disconnect(); unlinkSync(file); rmdirSync(join(dir, 'uploads')); rmdirSync(dir)

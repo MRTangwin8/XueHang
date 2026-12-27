@@ -79,7 +79,7 @@ export default async function(app:FastifyInstance) {
   const manage={preHandler:perm('residence.manage')}
   app.get('/filings',manage,req=>{
     if (!RULES.residenceEnabled) throw forbidden()
-    return prisma.immigrationFiling.findMany({where:{cancelled:false,student:studentScope(staff(req))},include:{student:{select:studentFields},change:{select:{type:true,effectiveOn:true}}},orderBy:{dueOn:'asc'}})
+    return prisma.immigrationFiling.findMany({where:{cancelled:false,student:studentScope(staff(req))},include:{student:{select:{...studentFields,campus:{select:{timezone:true}}}},change:{select:{type:true,effectiveOn:true}}},orderBy:{dueOn:'asc'}})
   })
   app.post('/filings/:id',manage,async req=>{
     if (!RULES.residenceEnabled) throw forbidden()

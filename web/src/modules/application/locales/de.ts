@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "Noch keine Bescheinigungen ausgestellt. Prüfen Sie den Stand Ihrer Anträge.",
+    absenceHint: "Wenn Sie im Unterricht fehlen werden, informieren Sie zuerst die Lehrkraft. Bei einem von der Schule anerkannten Grund reichen Sie einen Antrag auf Freistellung ein.",
+    certKinds: "Schulbesuch, Abschluss oder voraussichtlicher Abschluss",
+    issue: "Zur Ausstellung",
+    review: "Antrag prüfen",
+    awaitIssue: "Genehmigt. Eine befugte Person stellt die Bescheinigung aus.",
+    issued: "Bescheinigung ausgestellt",
+    standalone: "Ohne Antrag ausstellen",
+    byRequest: "Auf Antrag ausstellen",
+    unavailable: "Für diesen Antrag ist keine Ausstellung möglich. Gehen Sie zurück und prüfen Sie ihn.",
     "menu": {
       "manage": "Anträge",
       "types": "Antragsarten",
@@ -33,7 +43,9 @@ export default {
       "DONE": "Abgeschlossen",
       "CANCELLED": "Zurückgezogen"
     },
+    "reassignHint": "Die aktuelle Betreuungsperson übernimmt die erste Prüfung. Ist niemand verfügbar, übernehmen Sie diese selbst.",
     "actions": {
+      "REASSIGN": "Neu zuweisen",
       "SUBMIT": "Antrag stellen",
       "RESUBMIT": "Erneut einreichen",
       "APPROVE": "Genehmigen",
@@ -58,9 +70,9 @@ export default {
     "needFile": "Anhang erforderlich",
     "attachments": "Antragsunterlagen",
     "resultFiles": "Ergebnisdateien",
-    "setupHint": "Voreingestellte Antragsarten sind standardmäßig deaktiviert. Nach der Aktivierung können Studierende an den gewählten Standorten Anträge stellen. Änderungen gelten nur für neue Anträge.",
-    "teacherHint": "Bei Studierenden ohne betreuende Lehrkraft prüft das Studienbüro den Antrag direkt.",
-    "manualHint": "Aktualisieren Sie bei Bedarf nach Abschluss die Studierendendaten manuell. Der Status ändert sich nicht automatisch.",
+    "setupHint": "Voreingestellte Antragsarten sind standardmäßig deaktiviert. Nach der Aktivierung können Schüler an den gewählten Standorten Anträge stellen. Änderungen gelten nur für neue Anträge.",
+    "teacherHint": "Bei Schülern ohne betreuende Lehrkraft prüft das Studienbüro den Antrag direkt.",
+    "manualHint": "Aktualisieren Sie bei Bedarf nach Abschluss die Schülerdaten manuell. Der Status ändert sich nicht automatisch.",
     "fileHint": "Bis zu 5 Dateien: PDF, JPG, PNG, WebP, Word oder Excel.",
     "fileNeeded": "Bitte Antragsunterlagen hochladen",
     "limit": "Höchstens 5 Dateien möglich",

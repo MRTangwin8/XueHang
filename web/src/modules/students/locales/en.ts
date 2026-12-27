@@ -1,6 +1,11 @@
 export default {
   students: {
     messages: {
+      prefillFailed: "Could not load customer details. Retry or return to the customer.",
+      moreProfile: "More contact and personal details",
+      pendingOrder: "Student record created. Order pending.",
+      resumeOrder: "Continue creating the order",
+      openProfile: "Open student record",
       japaneseProficiency: "Japanese proficiency",
       toefl: "TOEFL",
       toeic: "TOEIC",
@@ -102,7 +107,7 @@ export default {
       assignedContract: "Assigned: {p1} · Contract: {p2}",
       sales: "· Sales: {p1}",
       paid: "Paid {p1} / {p2}",
-      courseEnrollmentPayment: "Course enrollment & payment",
+      courseEnrollmentPayment: "New order",
       interview: "Interview",
       student: "Student",
       assignedContract2: "Assigned / Contract",
@@ -123,6 +128,9 @@ export default {
       prefilledFromCustomerTheCustomerWillBe: "Prefilled from customer “{p1}”. The customer will be marked as contracted after enrollment.",
       nextCoursePayment: "Next: Course payment",
       previous: "Previous",
+      submitAndPay: "Submit enrollment and record payment",
+      viewOrder: "View order",
+      viewAndPay: "View order / Record payment",
       submitEnrollment: "Submit enrollment",
       enrollmentSuccessful: "Enrollment successful",
       studentIdPortalUsername: "Student ID (portal username)",

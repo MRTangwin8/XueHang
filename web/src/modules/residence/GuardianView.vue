@@ -3,20 +3,21 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
 import LangSwitcher from '@/components/LangSwitcher.vue'
-const { t } = useI18n(), data = ref<any>(), failed = ref(false)
+const { t } = useI18n(), data = ref<any>(), failed = ref('')
 const tags = ['referrer', 'robots'].map((name, i) => {
   const tag = document.createElement('meta'); tag.name = name; tag.content = i ? 'noindex, nofollow' : 'no-referrer'; document.head.append(tag); return tag
 })
 onBeforeUnmount(() => tags.forEach(tag => tag.remove()))
+const token = new URLSearchParams(location.hash.slice(1)).get('t')
+history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
 async function read() {
-  const token = new URLSearchParams(location.hash.slice(1)).get('t')
-  history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
-  if (!token) { failed.value = true; return }
+  failed.value = ''
+  if (!token) { failed.value = 'invalid'; return }
   try {
     const res = await fetch('/api/guardian-view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
-    if (!res.ok) { failed.value = true; return }
+    if (!res.ok) { failed.value = res.status === 403 ? 'disabled' : res.status === 404 ? 'invalid' : 'network'; return }
     const view = await res.json(); await setLocale(view.language); data.value = view
-  } catch { failed.value = true }
+  } catch { failed.value = 'network' }
 }
 const pct = (n: number | null) => n == null ? '—' : n.toFixed(1) + '%'
 void read()
@@ -24,7 +25,9 @@ void read()
 <template>
   <main>
     <header><h2>{{t('res.guardian')}}</h2><LangSwitcher /></header>
-    <el-result v-if="failed" icon="warning" :title="t('res.invalid')" />
+    <el-result v-if="failed" icon="warning" :title="t('res.'+failed)">
+      <template v-if="failed==='network'" #extra><el-button type="primary" @click="read">{{t('res.retry')}}</el-button></template>
+    </el-result>
     <p v-else-if="!data">{{t('common.loading')}}</p>
     <template v-else>
       <section><h2>{{data.name}}</h2>{{data.classes.join(' · ')}}<p v-if="data.expiresAt">{{t('res.expiresAt')}} · {{data.expiresAt}}</p></section>

@@ -62,6 +62,7 @@ function isHttpUrl(raw: string): boolean {
 }
 
 async function save() {
+  if (!data.value || data.value.session.id !== props.sessionId) return
   const cleanedLinks: MakeupLink[] = []
   for (const l of form.links) {
     const title = l.title.trim()
@@ -73,7 +74,7 @@ async function save() {
   }
   saving.value = true
   try {
-    await makeupApi.saveSession(props.sessionId, { note: form.note.trim() || null, links: cleanedLinks })
+    await makeupApi.saveSession(props.sessionId, { updatedAt: data.value.pack.updatedAt, note: form.note.trim() || null, links: cleanedLinks })
     ElMessage.success(t('common.saved'))
     await load()
   } finally {

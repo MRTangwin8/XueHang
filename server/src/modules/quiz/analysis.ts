@@ -5,7 +5,7 @@
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
 import { badRequest } from '../../lib/errors'
-import { isObjective, parseJson, type DrawRule, type Option, type QuestionType, type Snapshot } from './service'
+import { isObjective, effectiveFullMark, parseJson, scaledScore, type DrawRule, type Option, type QuestionType, type Snapshot } from './service'
 
 export type AnalysisBasis = 'first' | 'best' | 'last'
 export type AnalysisFlag = 'easy' | 'hard' | 'lowD' | 'negD' | 'distractor' | 'unused'
@@ -135,7 +135,7 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
     where: { id: paperId },
     select: {
       drawRules: true,
-      items: { orderBy: [{ sort: 'asc' }, { id: 'asc' }], select: { questionId: true, sort: true } },
+      items: { where: { question: { deletedAt: null } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }], select: { questionId: true, sort: true, points: true } },
     },
   })
   const hasDrawRules = parseJson<DrawRule[]>(paper.drawRules, []).length > 0
@@ -146,7 +146,7 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
   const attemptWhere: Prisma.QuizAttemptWhereInput = {
     paperId,
     kind: 'PAPER',
-    status: 'SUBMITTED',
+    status: 'SUBMITTED', needsGrading: false,
     ...(allowedStudentIds != null
       ? { studentId: { in: allowedStudentIds } }
       : includeGuests
@@ -172,7 +172,7 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
     if (!prev) {
       byStudent.set(a.studentId, a)
     } else if (basis === 'best') {
-      if (a.score > prev.score) byStudent.set(a.studentId, a)
+      if (a.score / (a.maxScore || 1) > prev.score / (prev.maxScore || 1)) byStudent.set(a.studentId, a)
     } else if (basis === 'last') {
       byStudent.set(a.studentId, a)
     }
@@ -191,7 +191,8 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
   selected.forEach((a, idx) => attemptOrder.set(a.id, idx))
 
   // 总分概览 & 百分制直方图
-  const scores = selected.map((a) => a.score)
+  const maxScore = await effectiveFullMark(prisma, paperId, paper)
+  const scores = selected.map(a => scaledScore(a, maxScore))
   const sortedScores = [...scores].sort((a, b) => a - b)
   const rawMean = scores.reduce((s, v) => s + v, 0) / n
   const rawMedian = n % 2 === 1 ? sortedScores[(n - 1) / 2] : (sortedScores[n / 2 - 1] + sortedScores[n / 2]) / 2
@@ -446,7 +447,7 @@ export async function paperAnalysis(paperId: number, opts: PaperAnalysisOpts = {
       sd: round1(Math.sqrt(scoreVar)),
       max: Math.max(...scores),
       min: Math.min(...scores),
-      maxScore: Math.max(...selected.map((a) => a.maxScore)),
+      maxScore,
       kr20,
     },
     histogram,

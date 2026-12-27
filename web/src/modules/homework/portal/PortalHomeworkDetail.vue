@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 学生端 · 作业详情：要求与附件、提交 / 重交、老师的评语与批改文件、提交记录 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -15,24 +15,40 @@ import DueText from '../components/DueText.vue'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const id = Number(route.params.id)
+const id = computed(() => Number(route.params.id))
 const d = ref<PortalDetail | null>(null)
 const loading = ref(false)
 const editing = ref(false)
 const text = ref('')
 const files = ref<FileRef[]>([])
 const sending = ref(false)
+const uploading = ref(false)
+const submission = ref<HTMLElement | null>(null)
+const failed = ref(false)
 
+let request = 0
 async function load() {
+  const seq = ++request
   loading.value = true
+  failed.value = false
   try {
-    d.value = await homeworkApi.portalDetail(id)
+    const detail = await homeworkApi.portalDetail(id.value)
+    if (seq !== request) return
+    d.value = detail
     editing.value = false
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
-onMounted(load)
+watch(id, () => {
+  d.value = null
+  text.value = ''
+  files.value = []
+  sending.value = false
+  load()
+}, { immediate: true })
 
 const latest = computed(() => d.value?.submissions[0] ?? null)
 const canSubmit = computed(() => !!d.value && !d.value.block)
@@ -47,22 +63,27 @@ function startEdit() {
 }
 
 async function submit() {
-  if (!d.value) return
-  const body = { text: text.value.trim() || null, files: files.value.map((f) => f.url) }
+  if (!d.value || uploading.value || sending.value) return
+  const detail = d.value
+  const body = { updatedAt: detail.updatedAt ?? latest.value?.updatedAt, text: text.value.trim() || null, files: files.value.map((f) => f.url) }
   if (d.value.submitType === 'text' && !body.text) return ElMessage.warning(t('homework.portal.needText'))
   if (d.value.submitType === 'file' && !body.files.length) return ElMessage.warning(t('homework.portal.needFile'))
   if (!body.text && !body.files.length) return ElMessage.warning(t('homework.portal.needSomething'))
   const late = new Date(d.value.dueAt).getTime() < Date.now() && d.value.state !== 'RETURNED'
   if (late) await ElMessageBox.confirm(t('homework.portal.lateConfirm'), t('common.confirmTitle'), { type: 'warning' })
+  if (detail !== d.value) return
   sending.value = true
   try {
-    await homeworkApi.submit(id, body)
+    await homeworkApi.submit(detail.id, body)
+    if (detail !== d.value) return
     ElMessage.success(t('homework.portal.submitted'))
     text.value = ''
     files.value = []
     await load()
+    await nextTick()
+    if (id.value === detail.id && !failed.value) submission.value?.scrollIntoView({ block: 'start' })
   } finally {
-    sending.value = false
+    if (id.value === detail.id) sending.value = false
   }
 }
 </script>
@@ -72,14 +93,15 @@ async function submit() {
     <PortalSurface>
       <el-button link icon="ArrowLeft" class="back" @click="router.back()">{{ t('common.back') }}</el-button>
       <div v-loading="loading" class="stack">
-        <template v-if="d">
+        <el-empty v-if="failed" :description="t('homework.loadFailed')"><el-button @click="load">{{ t('common.refresh') }}</el-button></el-empty>
+        <template v-else-if="d">
           <section class="page-card">
             <div class="row">
               <h2 class="title">{{ d.title }}</h2>
-              <StateTag :state="d.state" portal />
+              <StateTag :state="d.state" :blocked="!!d.block" :closed="d.status === 'CLOSED'" portal />
             </div>
             <div class="meta">
-              <DueText :due="d.dueAt" :done="d.state !== 'TODO' && d.state !== 'RETURNED'" :returned="d.state === 'RETURNED'" />
+              <DueText :due="d.dueAt" :done="!!d.block || (d.state !== 'TODO' && d.state !== 'RETURNED')" :returned="d.state === 'RETURNED'" />
               <span v-if="d.classGroupName"> · {{ d.classGroupName }}</span>
               <span v-if="d.teacherName"> · {{ d.teacherName }}</span>
             </div>
@@ -95,7 +117,7 @@ async function submit() {
           <!-- 老师的批改（最新一次） -->
           <section v-if="latest && (latest.status === 'GRADED' || latest.status === 'RETURNED')" :class="['page-card', 'feedback', latest.status === 'RETURNED' ? 'returned' : 'graded']">
             <div class="row">
-              <h3 class="page-title">{{ latest.status === 'RETURNED' ? t('homework.portal.returnedTitle') : t('homework.portal.gradedTitle') }}</h3>
+              <h3 class="page-title">{{ latest.status === 'RETURNED' ? t(d.block ? 'homework.state.RETURNED' : 'homework.portal.returnedTitle') : t('homework.portal.gradedTitle') }}</h3>
               <b v-if="latest.score != null" class="score">{{ latest.score }} <small>/ {{ d.maxScore }}</small></b>
             </div>
             <p v-if="latest.feedback" class="preserve">{{ latest.feedback }}</p>
@@ -108,15 +130,15 @@ async function submit() {
           <section v-if="showForm" class="page-card">
             <h3 class="page-title">{{ latest ? t('homework.portal.resubmitTitle') : t('homework.portal.submitTitle') }}</h3>
             <el-input v-if="d.submitType !== 'file'" v-model="text" type="textarea" :autosize="{ minRows: 5, maxRows: 16 }" maxlength="20000" show-word-limit :placeholder="t('homework.portal.textPh')" />
-            <div v-if="d.submitType !== 'text'" class="files"><HwUpload v-model="files" portal /></div>
+            <div v-if="d.submitType !== 'text'" class="files"><HwUpload v-model="files" :disabled="sending" @update:uploading="uploading = $event" portal /></div>
             <div class="btns">
-              <el-button v-if="latest" @click="editing = false">{{ t('common.cancel') }}</el-button>
-              <el-button type="primary" size="large" class="submit-button" :loading="sending" @click="submit">{{ t('homework.portal.submit') }}</el-button>
+              <el-button v-if="latest" :disabled="uploading || sending" @click="editing = false">{{ t('common.cancel') }}</el-button>
+              <el-button type="primary" size="large" class="submit-button" :loading="sending" :disabled="uploading" @click="submit">{{ t(latest ? 'homework.portal.resubmitTitle' : 'homework.portal.submitTitle') }}</el-button>
             </div>
           </section>
 
           <!-- 已提交的内容 -->
-          <section v-if="latest" class="page-card">
+          <section v-if="latest" ref="submission" class="page-card submission">
             <div class="row">
               <h3 class="page-title">{{ t('homework.portal.mySubmission') }}</h3>
               <el-button v-if="canSubmit && !editing" type="primary" plain @click="startEdit">{{ d.state === 'RETURNED' ? t('homework.portal.resubmit') : t('homework.portal.edit') }}</el-button>
@@ -147,7 +169,9 @@ async function submit() {
 <style scoped>
 .stack > .page-card, .stack > .el-alert { margin: 0; }
 .back { margin-bottom: 8px; }
-.title { margin: 0; font-size: 20px; }
+.row { flex-wrap: wrap; }
+.submission { scroll-margin-top: 72px; }
+.title { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .body { margin: 12px 0; line-height: 1.8; }
 .files { margin-top: 12px; }
 .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }

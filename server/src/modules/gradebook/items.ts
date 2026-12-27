@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Gradebook, GradebookItem } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { audit } from '../../lib/audit'
+import { stale, zVersion } from '../../lib/version-guard'
 import { badRequest, forbidden } from '../../lib/errors'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { prisma, type Tx } from '../../lib/prisma'
@@ -19,7 +20,7 @@ const itemBody = z.object({
 })
 const createBody = itemBody.partial({ sourceId: true, subjectKey: true, maxScore: true, fromDate: true, toDate: true, visible: true })
 const editBody = itemBody.omit({ source: true, sourceId: true, subjectKey: true }).partial().strict()
-const scoreBody = z.array(z.object({ studentId: zId, score: z.number().nonnegative().nullish(), excused: z.boolean().optional(),
+const scoreBody = z.array(z.object({ studentId: zId, updatedAt: zVersion.nullable(), score: z.number().nonnegative().nullish(), excused: z.boolean().optional(),
   note: z.string().trim().max(1000).nullish() })).min(1).max(2000)
 
 function checkFields(data: z.infer<typeof createBody>) {
@@ -103,19 +104,25 @@ export function registerItems(app: FastifyInstance) {
   })
   app.put('/items/:id/scores', guard, async req => {
     const entries = parse(scoreBody, req.body)
-    const id = await withItem(req, async (tx, item, book) => {
+    const { id, versions } = await withItem(req, async (tx, item, book) => {
       const ids = entries.map(e => e.studentId)
       const count = await tx.classGroupStudent.count({ where: { classGroupId: book.classGroupId, studentId: { in: ids }, student: { deletedAt: null } } })
       if (count !== ids.length) throw badRequest('学员重复或不在本班')
-      for (const { studentId, ...fields } of entries) {
+      const versions = []
+      for (const { studentId, updatedAt, ...fields } of entries) {
         if (fields.score !== undefined && item.source !== 'MANUAL') throw badRequest('仅手动列可录入分数')
         if (fields.score != null && fields.score > item.maxScore!) throw badRequest('分数不能超过满分')
         const pair = { itemId: item.id, studentId }, data = { ...fields, updatedById: staff(req).id }
-        await tx.gradebookScore.upsert({ where: { itemId_studentId: pair }, create: { ...pair, ...data }, update: data })
+        const where = { itemId_studentId: pair }
+        if (updatedAt !== undefined) {
+          const current = await tx.gradebookScore.findUnique({ where })
+          if ((current?.updatedAt.toISOString() ?? null) !== updatedAt) throw stale()
+        }
+        versions.push(await tx.gradebookScore.upsert({ where, create: { ...pair, ...data }, update: data, select: { studentId: true, updatedAt: true } }))
       }
-      return item.id
+      return { id: item.id, versions }
     })
     await audit(req, 'score', 'GradebookItem', id, { studentIds: entries.map(e => e.studentId) })
-    return { ok: true }
+    return { ok: true, versions }
   })
 }

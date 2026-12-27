@@ -16,6 +16,7 @@ import { useDict } from '@/stores/dict'
 import { useEdu } from '@/utils/edu'
 import { money, useIsMobile } from '@/utils/format'
 import OrderCreateDialog from '@/modules/orders/components/OrderCreateDialog.vue'
+import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
 import { ordersApi, cleanParams, type Product } from '@/modules/orders/api'
 import { studentsApi, type StudentRow } from '../api'
 
@@ -56,14 +57,21 @@ function readQuery() {
   pageSize.value = Number(q.pageSize) || 20
 }
 
+const failed = ref(false)
+let revision = 0
 async function load() {
+  const seq = ++revision
+  failed.value = false
   loading.value = true
   try {
     const r = await studentsApi.list(cleanParams({ scope: props.scope, ...filters, page: page.value, pageSize: pageSize.value }))
+    if (seq !== revision) return
     rows.value = r.items
     total.value = r.total
+  } catch {
+    if (seq === revision) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === revision) loading.value = false
   }
 }
 
@@ -110,6 +118,14 @@ const R = (r: unknown) => r as StudentRow
 /** 学员预警提示文字：如「连续缺席、作业逾期」 */
 const alertTip = (kinds: string[]) => kinds.map((k) => t(`learning.kind.${k}`)).join('、')
 const orderDlg = ref(false)
+const drawer = ref(false)
+const drawerId = ref<number | null>(null)
+function viewOrder(id: number) {
+  drawerId.value = id
+  drawer.value = true
+}
+const orderAction = (status: string) => t(!auth.me?.readOnly && auth.can('order.pay') && ['UNPAID', 'PARTIAL'].includes(status)
+  ? 'students.messages.viewAndPay' : 'students.messages.viewOrder')
 const orderStudent = ref<StudentRow | null>(null)
 function openOrder(s: StudentRow) {
   orderStudent.value = s
@@ -133,7 +149,7 @@ async function restore(s: StudentRow) {
         :placeholder="t('students.messages.nameStudentIdRomanizedNamePhoneLanguage')"
         clearable
         prefix-icon="Search"
-        style="width: 260px"
+        style="width: 320px"
         @keyup.enter="search"
         @clear="search"
       />
@@ -171,8 +187,9 @@ async function restore(s: StudentRow) {
       style="margin-bottom: 12px"
     />
     <!-- 手机：卡片列表 -->
-    <div v-if="isMobile" v-loading="loading" class="cards">
-      <el-empty v-if="!rows.length && !loading" :description="t('students.messages.noStudents')" />
+    <el-button v-if="failed" @click="load">{{ t('crm.messages.retryLoad') }}</el-button>
+    <div v-else-if="isMobile" v-loading="loading" class="cards">
+      <el-empty v-if="!rows.length && !loading" :description="t('students.messages.noStudents')"><el-button v-if="Object.values(filters).some(Boolean)" @click="reset">{{ t('common.reset') }}</el-button></el-empty>
       <div v-for="s in rows" :key="s.id" class="s-card" @click="detail(s)">
         <div class="s-top">
           <span class="s-name">{{ s.name }}</span>
@@ -201,13 +218,14 @@ async function restore(s: StudentRow) {
             {{ t('students.messages.sales', { p1: s.sales?.name ?? '—' }) }}
           </template>
         </div>
-        <div v-if="s.latestOrder" class="s-line">
+        <button v-if="s.latestOrder" type="button" class="s-line order-link" @click.stop="viewOrder(s.latestOrder.id)">
           {{
             t('students.messages.paid', { p1: money(s.latestOrder.paidAmount, s.latestOrder.currency),
             p2: money(s.latestOrder.payableAmount, s.latestOrder.currency) })
           }}
           <DictTag dict="orderStatuses" :value="s.latestOrder.status" />
-        </div>
+          <b>{{ orderAction(s.latestOrder.status) }}</b>
+        </button>
         <div class="s-actions" @click.stop>
           <el-button v-if="canOrder && !trash" size="small" type="primary" plain @click="openOrder(s)">
             {{ t('students.messages.courseEnrollmentPayment') }}
@@ -222,7 +240,7 @@ async function restore(s: StudentRow) {
     <!-- 桌面：表格 -->
     <el-table v-else v-loading="loading" :data="rows" @row-dblclick="(r: unknown) => detail(R(r))">
       <el-table-column :label="t('students.messages.student')" min-width="150" fixed>
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <el-button link type="primary" class="name-btn" @click="detail(R(row))">{{ row.name }}</el-button>
           <el-tooltip v-if="row.alerts?.length" :content="alertTip(row.alerts)">
             <router-link :to="`/students/${row.id}?tab=learning`" class="alert-link" @click.stop><el-icon class="alert-ic"><WarningFilled /></el-icon></router-link>
@@ -230,13 +248,12 @@ async function restore(s: StudentRow) {
           <div class="muted">{{ row.studentNo }}<template v-if="row.nameAlt"> · {{ row.nameAlt }}</template></div>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.campus')" width="100"><template #default="{ row }">{{ row.campus?.name }}</template></el-table-column>
+      <el-table-column :label="t('common.campus')" width="114"><template #default="{ row }: any">{{ row.campus?.name }}</template></el-table-column>
       <el-table-column v-if="edu.show('subjectCategory')" :label="edu.label('subjectCategory')" width="100">
-        <template #default="{ row }">{{ dict.label('subjectCategories', row.subjectCategory) }}</template>
+        <template #default="{ row }: any">{{ dict.label('subjectCategories', row.subjectCategory) }}</template>
       </el-table-column>
-      <el-table-column v-if="edu.show('languageSchool')" prop="languageSchool" :label="edu.label('languageSchool')" min-width="140" show-overflow-tooltip />
       <el-table-column :label="t('orders.messages.orderItems')" min-width="170">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <div v-if="row.packageName">{{ row.packageName }}</div>
           <span v-else class="muted">{{ t('students.messages.noPackageSelected') }}</span>
           <el-tag v-if="row.classMode" size="small" effect="plain" :type="row.classMode === 'CLASS' ? 'primary' : 'warning'" disable-transitions>
@@ -244,40 +261,42 @@ async function restore(s: StudentRow) {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('students.messages.assignedContract2')" width="130">
-        <template #default="{ row }">{{ row.mainTeacher?.name ?? '—' }} / {{ row.contractTeacher?.name ?? '—' }}</template>
-      </el-table-column>
-      <el-table-column v-if="!isTeacher && scope !== 'sales'" :label="t('students.messages.sales2')" width="100">
-        <template #default="{ row }">
-          {{ row.sales?.name ?? '—' }}
+      <el-table-column v-if="showMoney" :label="t('students.messages.orderPaidDue')" min-width="200">
+        <template #default="{ row }: any">
+          <button v-if="row.latestOrder" type="button" class="order-link" @dblclick.stop @click="viewOrder(row.latestOrder.id)">
+            <span>{{ money(row.latestOrder.paidAmount, row.latestOrder.currency) }}</span> / <span>{{ money(row.latestOrder.payableAmount, row.latestOrder.currency) }}</span><br />
+            <DictTag dict="orderStatuses" :value="row.latestOrder.status" />
+            <span>{{ orderAction(row.latestOrder.status) }}</span>
+          </button>
+          <span v-else class="muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="showMoney" :label="t('students.messages.orderPaidDue')" min-width="180">
-        <template #default="{ row }">
-          <template v-if="row.latestOrder">
-            <div>{{ money(row.latestOrder.paidAmount, row.latestOrder.currency) }} / {{ money(row.latestOrder.payableAmount, row.latestOrder.currency) }}</div>
-            <DictTag dict="orderStatuses" :value="row.latestOrder.status" />
-          </template>
-          <span v-else class="muted">—</span>
+      <el-table-column v-if="edu.show('languageSchool')" prop="languageSchool" :label="edu.label('languageSchool')" min-width="140" show-overflow-tooltip />
+      <el-table-column :label="t('students.messages.assignedContract2')" width="130">
+        <template #default="{ row }: any">{{ row.mainTeacher?.name ?? '—' }} / {{ row.contractTeacher?.name ?? '—' }}</template>
+      </el-table-column>
+      <el-table-column v-if="!isTeacher && scope !== 'sales'" :label="t('students.messages.sales2')" width="100">
+        <template #default="{ row }: any">
+          {{ row.sales?.name ?? '—' }}
         </template>
       </el-table-column>
       <el-table-column prop="enrollTerm" :label="t('students.messages.enrollmentTerm')" width="100" />
       <el-table-column :label="t('common.status')" width="80">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <DictTag dict="studentStatuses" :value="row.status" />
         </template>
       </el-table-column>
       <el-table-column :label="t('common.operation')" :width="isTeacher ? 130 : 160" fixed="right">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <el-button link type="primary" @click="detail(R(row))">{{ t('common.detail') }}</el-button>
           <el-button v-if="canOrder && !trash" link type="primary" @click="openOrder(R(row))">{{ t('students.messages.courseEnrollmentPayment') }}</el-button>
           <el-button v-if="isTeacher" link type="primary" icon="ChatDotRound" @click="interview(R(row))">{{ t('students.messages.interview') }}</el-button>
           <el-button v-if="trash" link type="warning" @click="restore(R(row))">{{ t('common.restore') }}</el-button>
         </template>
       </el-table-column>
-      <template #empty><el-empty :description="t('students.messages.noStudents')" /></template>
+      <template #empty><el-empty v-if="!loading" :description="t('students.messages.noStudents')"><el-button v-if="Object.values(filters).some(Boolean)" @click="reset">{{ t('common.reset') }}</el-button></el-empty></template>
     </el-table>
-    <div class="pager">
+    <div v-if="!failed" class="pager">
       <el-pagination
         :current-page="page"
         :page-size="pageSize"
@@ -290,6 +309,7 @@ async function restore(s: StudentRow) {
       />
     </div>
     <OrderCreateDialog v-model="orderDlg" :student="orderStudent" @created="load" />
+    <OrderDrawer v-model="drawer" :order-id="drawerId" @changed="load" />
   </div>
 </template>
 
@@ -301,7 +321,10 @@ async function restore(s: StudentRow) {
 .s-top .spacer { flex: 1; }
 .s-name { font-weight: 650; font-size: 15px; }
 .s-line { font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.s-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.order-link { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; cursor: pointer; color: var(--xh-primary); line-height: 1.5; }
+.order-link > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.s-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.s-actions .el-button { min-height: 44px; height: auto; white-space: normal; margin: 0; }
 .s-actions:empty { display: none; }
 .alert-ic { color: var(--el-color-danger); vertical-align: middle; margin-left: 4px; }
 .alert-link { display: inline-flex; }

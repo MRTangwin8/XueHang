@@ -1,5 +1,6 @@
 /** 项目根目录：node --import tsx scripts/check-schedule-notice.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { createRequire } from 'node:module'
 import { readdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,10 +39,12 @@ try {
     }
   }
 } finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 const { sendChanges, sendReminders } = await import('../server/src/modules/schedule/notices.ts')
 const { toIcs, fold } = await import('../server/src/modules/schedule/calendar.ts')
 const { RULES } = await import('../server/src/dict.ts')
@@ -183,6 +186,16 @@ try {
   RULES.lessonRemindHours = 24
   const row = await db.session.findUniqueOrThrow({ where: { id } })
   const before = new Date(+row.startAt - 3_600_000)
+  const find = db.session.findMany
+  db.session.findMany = (async (...args: any[]) => {
+    const rows = await find(...args)
+    db.session.findMany = find
+    await db.session.update({ where: { id }, data: { startAt: new Date(+row.startAt + 7 * 86400000), endAt: new Date(+row.endAt + 7 * 86400000) } })
+    return rows
+  }) as typeof find
+  try { assert.equal(await sendReminders(before), 0) } finally { db.session.findMany = find }
+  assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).remindedFor, null)
+  await db.session.update({ where: { id }, data: { startAt: row.startAt, endAt: row.endAt, updatedAt: row.updatedAt } })
   // 两个实例同时提醒：只发一份
   assert.deepEqual((await Promise.all([sendReminders(before), sendReminders(before)])).sort(), [0, 3])
   assert.equal(await sendReminders(before), 0)
@@ -250,6 +263,7 @@ try {
   assert.ok(toIcs('n', [{ id: 1, title: 'a\r\nb\\', startAt: now, endAt: now, createdAt: now, updatedAt: now, location: '', description: '' }]).includes('DTSTART:20260102T030405Z\r\nDTEND:20260102T030405Z\r\nSUMMARY:a\\nb\\\\'))
   console.log(`课程变动通知与日历订阅：${checks} 次接口检查通过`)
 } finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   unlinkSync(file)

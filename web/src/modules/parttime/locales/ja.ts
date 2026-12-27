@@ -1,15 +1,19 @@
 export default {
   pt: {
+    monthFlags: "対象月に異常あり",
+    allOpen: "全期間の未対応アラート",
+    saveAlert: "指導記録を保存してアラートを閉じる",
+    monthShare: "当月分 {part} 時間、シフト全体 {total} 時間",
     title: "アルバイト時間",
     portal: {
       title: "アルバイト時間"
     },
     students: "学生",
-    alerts: "警告",
+    alerts: "アラート",
     vacations: "長期休業",
     hint: "学則で定めた春・夏・冬の長期休業のみ登録してください。ゴールデンウィークや通常の休日・祝日は対象外です。",
     all: "すべて",
-    alert: "未対応の警告",
+    alert: "未対応のアラート",
     over: "今月の上限超過",
     unreported: "未申告",
     nojob: "勤務なし",
@@ -27,7 +31,7 @@ export default {
     total: "今月の合計",
     max: "連続7日間の最大値",
     report: "月次申告",
-    kind: "警告の種類",
+    kind: "アラートの種類",
     range: "対象期間",
     peak: "最大値／合計",
     record: "指導記録",

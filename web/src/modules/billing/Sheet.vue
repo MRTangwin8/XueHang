@@ -16,7 +16,9 @@ const method=computed(()=>dictLabels[code.value]?.paymentMethods?.[s.value.metho
 const has=(rate:string)=>s.value.lines.some((l:any)=>l.tax===rate)
 </script>
 <template>
-  <article v-if="s" class="sheet" :lang="lang || doc.lang">
+  <el-alert v-if="doc.state === 'OUTDATED'" type="warning" :closable="false"
+    :title="doc.serial + ' · ' + t('billing.state.OUTDATED')" :description="t('billing.portal.waitInvoice')" />
+  <article v-else-if="s" class="sheet" :lang="lang || doc.lang">
     <div class="number">No. {{doc.serial}}<br>{{receipt?text.paid:text.issued}}　{{date(doc.issuedOn)}}</div>
     <h1>{{receipt?text.RECEIPT:text.INVOICE}}</h1>
     <strong v-if="doc.state==='VOID'||doc.state==='CANCELLED'" class="badge">{{text.void}}</strong>

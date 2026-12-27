@@ -16,10 +16,17 @@ const campus = computed(() => campuses.value.find(c => c.id === Number(route.que
 const visible = ref(false)
 const stampKeys = ['regStart', 'regEnd', 'changeEnd'] as const
 const form = ref({ id: 0, name: '', startDate: '', endDate: '', regStart: '', regEnd: '', changeEnd: '', creditCap: null as number | null, status: 'PLANNING', note: '' })
-async function load() { rows.value = await academic.terms() }
+const savedId = ref<number>()
+const failed = ref(false)
+async function load() {
+  failed.value = false
+  try { rows.value = await academic.terms() } catch (e) { failed.value = true; throw e }
+}
 onMounted(async () => {
-  campuses.value = (await academic.campuses()).items
-  await load()
+  try {
+    campuses.value = (await academic.campuses()).items
+    await load()
+  } catch { failed.value = true; return }
   await nextTick()
   if (route.hash === '#periods') document.getElementById('periods')?.scrollIntoView()
 })
@@ -34,7 +41,8 @@ function save() {
   run(async () => {
     const f = form.value
     const times = Object.fromEntries(stampKeys.map(k => [k, f[k] ? dayjs.tz(f[k], campus.value.timezone).toISOString() : null]))
-    await academic.save('terms', f.id, { ...f, campusId: campus.value.id, ...times })
+    const result = await academic.save('terms', f.id, { ...f, campusId: campus.value.id, ...times })
+    savedId.value = result.id
     visible.value = false
     await load()
   })
@@ -47,21 +55,23 @@ function save() {
         <el-option v-for="c in campuses" :key="c.id" :value="c.id" :label="c.name" />
       </el-select>
       <span class="spacer" />
-      <el-button v-if="writable && campus" type="primary" @click="edit()">{{ t('common.add') }} · {{ t('academic.term') }}</el-button>
+      <el-button v-if="writable && campus" type="primary" @click="edit()">{{ t('academic.setupTerm') }}</el-button>
     </div>
-    <div v-if="campus" class="layout">
+    <el-alert v-if="failed" type="error" :title="t('academic.loadFailed')" :closable="false" />
+    <div v-else-if="campus" class="layout">
       <div class="page-card">
         <el-table :data="rows.filter(r => r.campusId === campus.id)">
           <template v-if="writable" #empty>
             <el-button type="primary" link icon="Plus" @click="edit()">{{ t('academic.setupTerm') }}</el-button>
           </template>
-          <el-table-column :label="t('academic.term')" min-width="145">
-            <template #default="{ row }: any"><strong>{{ row.name }}</strong><br><el-tag size="small">{{ t('academic.' + row.status) }}</el-tag></template>
+          <el-table-column :label="t('academic.term')" min-width="168">
+            <template #default="{ row }: any"><div><strong>{{ row.name }}</strong></div>
+              <el-button v-if="writable && row.status !== 'CLOSED'" link :type="savedId === row.id ? 'primary' : 'default'" @click="$router.push({ path: '/academic/sections', query: { termId: row.id } })">{{ t('academic.openSection') }} →</el-button>
+              <div v-if="row.creditCap != null">{{ t('academic.creditCap') }}: {{ row.creditCap }}</div><el-tag size="small">{{ t('academic.' + row.status) }}</el-tag></template>
           </el-table-column>
-          <el-table-column :label="t('academic.dates')" width="130"><template #default="{ row }: any">{{ local(row.startDate, campus.timezone, 'YYYY-MM-DD') }}<br>{{ local(row.endDate, campus.timezone, 'YYYY-MM-DD') }}</template></el-table-column>
-          <el-table-column :label="t('academic.registration')" min-width="165"><template #default="{ row }: any">{{ local(row.regStart, campus.timezone) || '—' }}<br>{{ local(row.regEnd, campus.timezone) }}</template></el-table-column>
-          <el-table-column :label="t('academic.changeEnd')" min-width="160"><template #default="{ row }: any">{{ local(row.changeEnd, campus.timezone) || '—' }}</template></el-table-column>
-          <el-table-column prop="creditCap" :label="t('academic.creditCap')" width="95" />
+          <el-table-column :label="t('academic.dates')" width="108"><template #default="{ row }: any">{{ local(row.startDate, campus.timezone, 'YYYY-MM-DD') }}<br>{{ local(row.endDate, campus.timezone, 'YYYY-MM-DD') }}</template></el-table-column>
+          <el-table-column :label="t('academic.registration')" min-width="146"><template #default="{ row }: any">{{ local(row.regStart, campus.timezone) || '—' }}<br>{{ local(row.regEnd, campus.timezone) }}</template></el-table-column>
+          <el-table-column :label="t('academic.changeEnd')" min-width="146"><template #default="{ row }: any">{{ local(row.changeEnd, campus.timezone) || '—' }}</template></el-table-column>
           <el-table-column v-if="writable" :label="t('common.operation')" width="115" fixed="right"><template #default="{ row }: any">
             <el-button link type="primary" @click="edit(row)">{{ t('common.edit') }}</el-button>
             <el-button link type="danger" @click="remove('terms', row, load)">{{ t('common.delete') }}</el-button>
@@ -90,5 +100,5 @@ function save() {
 .layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(340px, 30%); gap:16px; align-items:start }
 .layout > div { min-width:0 }
 .dates { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:0 12px }
-@media(max-width:1200px){ .layout { grid-template-columns: minmax(0,1fr) } }
+@media(max-width:1360px){ .layout { grid-template-columns: minmax(0,1fr) } }
 </style>

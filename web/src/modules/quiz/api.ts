@@ -6,6 +6,7 @@ export const QUESTION_TYPES: QuestionType[] = ['single', 'multi', 'judge', 'orde
 export interface Option { id: string; text: string }
 export interface Question {
   id: number
+  updatedAt?: string
   type: QuestionType
   stem: string
   options: Option[]
@@ -26,6 +27,7 @@ export interface Question {
 }
 export interface QuestionGroup {
   id: number
+  updatedAt?: string
   title: string
   content: string | null
   imageUrl: string | null
@@ -35,6 +37,7 @@ export interface QuestionGroup {
   questionCount?: number
 }
 export interface QuestionForm {
+  updatedAt?: string
   type: QuestionType
   stem: string
   options: Option[]
@@ -93,6 +96,7 @@ export interface PaperRow extends PaperSettings {
   createdAt: string
 }
 export interface PaperDetail extends PaperSettings {
+  versions: { settings: string; items: string; targets: string }
   id: number
   status: PaperStatus
   assignAll: boolean
@@ -135,7 +139,7 @@ export interface QuestionStat {
   choices: Record<string, number>
 }
 export interface PaperStats {
-  summary: { count: number; avg: number | null; max: number | null; min: number | null; maxScore: number | null; passRate: number | null }
+  summary: { count: number; pending: number; graded: number; avg: number | null; max: number | null; min: number | null; maxScore: number | null; passRate: number | null }
   questions: QuestionStat[]
 }
 export type AnalysisBasis = 'first' | 'best' | 'last'
@@ -212,6 +216,7 @@ export interface CheckResult {
   explanation: string | null
 }
 export interface AttemptView {
+  answersAccepted?: boolean
   id: number
   kind: 'PAPER' | 'PRACTICE' | 'REVIEW'
   status: 'IN_PROGRESS' | 'SUBMITTED'
@@ -228,7 +233,7 @@ export interface AttemptView {
 }
 export interface StaffAttempt extends AttemptRow {
   paperId: number
-  items: (AttemptItem & { correctAnswer: string[]; explanation: string | null })[]
+  items: (AttemptItem & { correctAnswer: string[]; explanation: string | null; updatedAt?: string })[]
 }
 export interface PortalPaper {
   id: number
@@ -242,8 +247,9 @@ export interface PortalPaper {
   passScore: number | null
   practiceMode?: boolean
   questionCount: number
-  attempts: { id: number; score: number; maxScore: number; submittedAt: string }[]
+  attempts: { id: number; score: number; maxScore: number; submittedAt: string; needsGrading: boolean }[]
   best: number | null
+  bestMaxScore: number | null
   inProgressId: number | null
   attemptsLeft: number | null
   canStart: boolean
@@ -265,7 +271,9 @@ export interface PublicInfo {
 }
 export interface ImportSummary { questions: number; groups: number; papers: number; errors: string[]; errorCount: number; dryRun: boolean; paperIds?: number[] }
 
-export type SaveAnswer = { itemId: number; answer: string[] | null }
+export type SaveAnswer = { itemId: number; answer: string[] | null; base?: string[] | null }
+export type SaveResult = { saved: number; at: string; accepted: Record<number, string[] | null> }
+export type TransferPlan = { needsNew: boolean; existing: { campusId: number; campus: { name: string }; kind: string; examDate: string }[] }
 export interface WrongItem {
   questionId: number
   type: QuestionType
@@ -294,7 +302,7 @@ export const quizApi = {
   batchQuestions: (ids: number[], b: { practiceOpen?: boolean; delete?: boolean }) => api.post<{ updated: number }>('/quiz/questions/batch', { ids, ...b }),
   groups: (q?: string) => api.get<QuestionGroup[]>('/quiz/groups', { q }),
   createGroup: (b: Partial<QuestionGroup>) => api.post<QuestionGroup>('/quiz/groups', b),
-  updateGroup: (id: number, b: Partial<QuestionGroup>) => api.put(`/quiz/groups/${id}`, b),
+  updateGroup: (id: number, b: Partial<QuestionGroup>) => api.put<{ updatedAt: string }>(`/quiz/groups/${id}`, b),
   deleteGroup: (id: number) => api.delete(`/quiz/groups/${id}`),
   importJson: (data: unknown, dryRun: boolean, createPapers: boolean) => api.post<ImportSummary>('/quiz/import', { data, dryRun, createPapers }),
   importExcel: (file: File, dryRun: boolean, createPapers: boolean) => {
@@ -306,15 +314,16 @@ export const quizApi = {
   papers: (params: object) => api.get<Paged<PaperRow>>('/quiz/papers', params),
   createPaper: (b: Partial<PaperSettings>) => api.post<PaperRow>('/quiz/papers', b),
   paper: (id: number) => api.get<PaperDetail>(`/quiz/papers/${id}`),
-  updatePaper: (id: number, b: PaperSettings) => api.put(`/quiz/papers/${id}`, b),
-  setItems: (id: number, items: { questionId: number; points: number }[], drawRules: DrawRule[]) => api.put(`/quiz/papers/${id}/items`, { items, drawRules }),
-  setTargets: (id: number, b: { assignAll: boolean; classGroupIds: number[]; studentIds: number[] }) => api.put(`/quiz/papers/${id}/targets`, b),
+  updatePaper: (id: number, b: PaperSettings, updatedAt?: string) => api.put<{ updatedAt: string }>(`/quiz/papers/${id}`, { ...b, updatedAt }),
+  setItems: (id: number, items: { questionId: number; points: number }[], drawRules: DrawRule[], updatedAt?: string) => api.put<{ updatedAt: string }>(`/quiz/papers/${id}/items`, { items, drawRules, updatedAt }),
+  setTargets: (id: number, b: { assignAll: boolean; classGroupIds: number[]; studentIds: number[] }, updatedAt?: string) => api.put<{ updatedAt: string }>(`/quiz/papers/${id}/targets`, { ...b, updatedAt }),
   setStatus: (id: number, status: PaperStatus) => api.post<{ ok: boolean; notified: number }>(`/quiz/papers/${id}/status`, { status }),
   setPublic: (id: number, enabled: boolean, regenerate = false) => api.post<{ publicEnabled: boolean; publicToken: string | null }>(`/quiz/papers/${id}/public`, { enabled, regenerate }),
   deletePaper: (id: number) => api.delete(`/quiz/papers/${id}`),
-  attempts: (id: number) => api.get<AttemptRow[]>(`/quiz/papers/${id}/attempts`),
-  grade: (id: number, grades: { itemId: number; score: number; feedback: string | null }[]) => api.post<{ score: number; maxScore: number; needsGrading: boolean }>(`/quiz/attempts/${id}/grade`, { grades }),
-  toGrades: (id: number, b: { kind: string; examDate: string; pick: 'best' | 'latest'; publish: boolean }) => api.post<{ assessmentIds: number[]; students: number }>(`/quiz/papers/${id}/to-grades`, b),
+  attempts: (id: number, page: number, kind: string) => api.get<Paged<AttemptRow>>(`/quiz/papers/${id}/attempts`, { page, pageSize: 50, kind: kind || undefined }),
+  grade: (id: number, grades: { itemId: number; score: number; feedback: string | null; updatedAt?: string }[]) => api.post<{ score: number; maxScore: number; needsGrading: boolean; versions: Record<number, string> }>(`/quiz/attempts/${id}/grade`, { grades }),
+  transferPlan: (id: number) => api.get<TransferPlan>(`/quiz/papers/${id}/to-grades`),
+  toGrades: (id: number, b: { kind?: string; examDate?: string; pick: 'best' | 'latest'; publish: boolean }) => api.post<{ assessmentIds: number[]; students: number }>(`/quiz/papers/${id}/to-grades`, b),
   stats: (id: number) => api.get<PaperStats>(`/quiz/papers/${id}/stats`),
   analysis: (id: number, params?: AnalysisParams) => api.get<PaperAnalysis>(`/quiz/papers/${id}/analysis`, params),
   attempt: (id: number) => api.get<StaffAttempt>(`/quiz/attempts/${id}`),
@@ -322,11 +331,11 @@ export const quizApi = {
 }
 
 export const portalQuizApi = {
-  papers: () => api.get<PortalPaper[]>('/quiz/portal/papers'),
+  papers: (page: number) => api.get<Paged<PortalPaper>>('/quiz/portal/papers', { page, pageSize: 20 }),
   start: (paperId: number) => api.post<{ attemptId: number }>(`/quiz/portal/papers/${paperId}/start`),
   view: (id: number) => api.get<AttemptView>(`/quiz/portal/attempts/${id}`),
-  save: (id: number, answers: SaveAnswer[]) => api.put<{ saved: number; at: string }>(`/quiz/portal/attempts/${id}/answers`, { answers }, { silent: true }),
-  check: (id: number, itemId: number, answer: string[] | null) => api.post<CheckResult>(`/quiz/portal/attempts/${id}/check`, { itemId, answer }, { silent: true }),
+  save: (id: number, answers: SaveAnswer[]) => api.put<SaveResult>(`/quiz/portal/attempts/${id}/answers`, { answers }, { silent: true }),
+  check: (id: number, itemId: number, answer: string[] | null, base: string[] | null) => api.post<CheckResult>(`/quiz/portal/attempts/${id}/check`, { itemId, answer, base }, { silent: true }),
   submit: (id: number, answers: SaveAnswer[]) => api.post<AttemptView>(`/quiz/portal/attempts/${id}/submit`, { answers }),
   play: (id: number, itemId: number, kind: 'audio' | 'gaudio') => api.post<{ used: number; limit: number | null }>(`/quiz/portal/attempts/${id}/play`, { itemId, kind }),
   wrong: () => api.get<WrongItem[]>('/quiz/portal/wrong'),
@@ -341,7 +350,7 @@ export const publicQuizApi = {
   info: (token: string) => api.get<PublicInfo>(`/quiz/public/${token}`),
   start: (token: string, b: { name: string; contact: string; consent: boolean; challengeToken: string; challengeAnswer: string; website: string }) => api.post<{ attemptId: number; token: string }>(`/quiz/public/${token}/start`, b),
   view: (id: number, token: string | null) => api.get<AttemptView>(`/quiz/public/attempts/${id}`, undefined, tokenHeader(token)),
-  save: (id: number, answers: SaveAnswer[], token: string | null) => api.put<{ saved: number; at: string }>(`/quiz/public/attempts/${id}/answers`, { answers }, { silent: true, ...tokenHeader(token) }),
+  save: (id: number, answers: SaveAnswer[], token: string | null) => api.put<SaveResult>(`/quiz/public/attempts/${id}/answers`, { answers }, { silent: true, ...tokenHeader(token) }),
   submit: (id: number, answers: SaveAnswer[], token: string | null) => api.post<AttemptView>(`/quiz/public/attempts/${id}/submit`, { answers }, tokenHeader(token)),
   play: (id: number, itemId: number, kind: 'audio' | 'gaudio', token: string | null) => api.post<{ used: number; limit: number | null }>(`/quiz/public/attempts/${id}/play`, { itemId, kind }, tokenHeader(token)),
 }

@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: 'Laden fehlgeschlagen. Bitte aktualisieren Sie die Seite.',
+    noMatch: 'Keine passenden Klassen',
     menu: { list: "Kursinhalte", space: "Kursinhalte", portal: "Meine Kurse", portalDetail: "Kursinhalte" },
     list: {
       active: "Laufend", finished: "Abgeschlossen", searchPh: "Nach Klassennamen suchen",

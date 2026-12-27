@@ -22,7 +22,8 @@ export const reissue = common.extend({proviso:z.string().max(2000).optional(),st
 export const receipt = reissue.extend({paymentId:zId})
 const snapshot = z.object({issuer,honorific,student:z.object({no:z.string(),name:z.string()}),orderNo:z.string(),lines,
   taxes:z.object({T10:z.number().int(),tax:z.number().int(),EXEMPT:z.number().int()}),note:z.string(),
-  source:invoice.shape.source.optional(),bank:z.string().optional(),installment:z.object({index:z.number().int(),total:z.number().int()}).optional(),
+  source:invoice.shape.source.optional(),bank:z.string().optional(),paidAmount:z.number().int().optional(),
+  installment:z.object({index:z.number().int(),total:z.number().int(),amount:z.number().int().optional()}).optional(),
   method:z.string().optional(),proviso:z.string().optional(),paidOn:z.iso.date().optional(),paidAt:z.iso.datetime().optional(),stampBox:z.boolean().optional()})
 export function readSnapshot(raw:string,mask=false) {
   try {
@@ -31,9 +32,9 @@ export function readSnapshot(raw:string,mask=false) {
     return mask ? {...data,issuer:issuer.parse(sample),bank:sample.bank,note:'',proviso:sample.proviso} : data
   } catch { return null }
 }
-export function scope(me:StaffPrincipal):Prisma.OrderWhereInput {
+export function scope(me:StaffPrincipal,history=false):Prisma.OrderWhereInput {
   const s = orderScope(me)
-  return {deletedAt:null,student:{deletedAt:null},...(s.kind==='all'?s.where:{OR:[{salesId:me.id},{student:{salesId:me.id}}]})}
+  return {deletedAt:null,...(!history && {student:{deletedAt:null}}),...(s.kind==='all'?s.where:{OR:[{salesId:me.id},{student:{salesId:me.id}}]})}
 }
 export const plan = {orderBy:{dueDate:'asc'},select:{dueDate:true,amount:true}} as const
 export const include = {installments:plan,items:{orderBy:[{sort:'asc'},{id:'asc'}]},package:{select:{name:true}},campus:{select:{timezone:true}},
@@ -50,23 +51,49 @@ export async function serial(tx:Tx,on:string,isReceipt:boolean) {
   if (seq.value>99999) throw conflict('本年度编号已用完')
   return `${isReceipt?'RCP':'INV'}-${year}-${String(seq.value).padStart(5,'0')}`
 }
-/** 这一期（或整张订单）是否已经有有效的请求书。应收改过以后，旧的「全部未收」请求书不再算数。 */
-export function covered(docs:{dueOn:string|null;settleAt:number|null;snapshot:string}[],payable:number,dueOn:string|null) {
+type Doc = {dueOn:string|null;settleAt:number|null;snapshot:string;amount:number}
+type Billed = {payableAmount:number;paidAmount:number;installments:{amount:number;dueDate:string}[]}
+/** 请求书开出后，应收金额或分期计划改过，单据上的金额已经对不上。 */
+export function outdated(o:Billed,d:Doc) {
+  if (d.settleAt==null) return false
+  if (d.settleAt>o.payableAmount) return true
+  const saved = readSnapshot(d.snapshot), source = saved?.source
+  if ((source==='balance' || source==='custom') && o.paidAmount < (saved?.paidAmount ?? d.settleAt-d.amount)) return true
+  if (source==='balance') return d.settleAt!==o.payableAmount
+  if (source!=='installment') return false
+  const i = o.installments.findIndex(r=>r.dueDate===d.dueOn)
+  const amount = saved?.installment?.amount
+  return i<0 || d.amount>o.installments[i].amount || (amount != null && (amount!==o.installments[i].amount ||
+    (saved?.paidAmount != null && Math.max(o.paidAmount,d.settleAt-amount)<saved.paidAmount))) ||
+    o.installments.slice(0,i+1).reduce((n,r)=>n+r.amount,0)!==d.settleAt
+}
+/** 这一期（或整张订单）是否已经有有效的请求书 */
+export function covered(docs:Doc[],o:Billed,dueOn:string|null) {
   return docs.some(d=>{
+    if (outdated(o,d)) return false
     const source = readSnapshot(d.snapshot)?.source
-    if (source==='balance') return d.settleAt===payable
+    if (source==='balance') return true
     return d.dueOn===dueOn || (source==='custom' && !dueOn)
   })
 }
+export const invoicePlan = {
+  where: { kind: 'INVOICE', voidedAt: null },
+  select: { settleAt: true, dueOn: true, snapshot: true, amount: true },
+} as const
+
+export function waitingForInvoice(o: Billed & { paidAmount: number; billingDocuments: Doc[] }, dueOn: string) {
+  const unpaid = o.billingDocuments.filter(d => d.settleAt != null && d.settleAt > o.paidAmount)
+  return unpaid.some(d => outdated(o, d)) && !covered(unpaid, o, dueOn)
+}
 // 在事务外只定位订单。事务的第一条语句是写入，避免先建立旧的读快照。
-export async function locked<T>(me:StaffPrincipal,id:number,fn:(tx:Tx,o:Order)=>Promise<T>) {
-  const version = await prisma.order.findFirst({where:{id,...scope(me)},select:{updatedAt:true}})
+export async function locked<T>(me:StaffPrincipal,id:number,fn:(tx:Tx,o:Order)=>Promise<T>,history=false) {
+  const version = await prisma.order.findFirst({where:{id,...scope(me,history)},select:{updatedAt:true}})
   if (!version) throw notFound()
   try {
     return await prisma.$transaction(async tx=>{
       const lock = await tx.order.updateMany({where:{id,deletedAt:null,updatedAt:version.updatedAt},data:{updatedAt:new Date(Math.max(Date.now(),+version.updatedAt+1))}})
       if (!lock.count) throw conflict('订单已变更，请刷新后重试')
-      const o = await tx.order.findFirst({where:{id,...scope(me)},include})
+      const o = await tx.order.findFirst({where:{id,...scope(me,history)},include})
       if (!o) throw notFound()
       return fn(tx,o)
     })
@@ -100,14 +127,14 @@ export async function prepare(tx:Tx,o:Order,b:Input,old?:BillingDocument) {
   if ('source' in b) {
     if (!['UNPAID','PARTIAL'].includes(o.status) || !balance) throw badRequest('订单无待缴金额')
     dueOn = b.dueOn ?? null
-    extra = {source:b.source,bank:cfg.bank}
+    extra = {source:b.source,bank:cfg.bank,paidAmount:o.paidAmount}
     if (b.source==='installment') {
       if (stale) throw badRequest(staleMessage)
       const i = installments.findIndex(r=>r.dueDate===dueOn)
       if (!installments[i]?.unpaid) throw badRequest('该期不存在或已付清')
       amount = installments[i].unpaid
       settleAt = installments.slice(0,i+1).reduce((n,r)=>n+r.amount,0)
-      extra.installment = {index:i+1,total:installments.length}
+      extra.installment = {index:i+1,total:installments.length,amount:installments[i].amount}
     } else if (b.source==='custom') {
       if (!b.amount || b.amount>balance) throw badRequest('金额须大于零且不能超过未收金额')
       amount = b.amount
@@ -143,7 +170,7 @@ export async function prepare(tx:Tx,o:Order,b:Input,old?:BillingDocument) {
   return {kind:paymentId?'RECEIPT':'INVOICE',orderId:o.id,campusId:o.campusId,studentId:o.studentId,paymentId,dueOn,issuedOn,amount,settleAt,
     currency:o.currency,lang:b.lang ?? old?.lang ?? cfg.defaultLang,addressee:b.addressee || old?.addressee || o.student.name,snapshot:data}
 }
-export async function issue(req:FastifyRequest,b:Input,batch=false) {
+export async function issue(req:FastifyRequest,b:Input,batch?:{expectedAmount?:number;index?:number|null;currency?:string}) {
   const me = staff(req)
   const orderId = 'orderId' in b ? b.orderId : 'replacesId' in b ? await locate(b.replacesId) :
     (await prisma.payment.findUnique({where:{id:b.paymentId},select:{orderId:true}}))?.orderId
@@ -155,7 +182,9 @@ export async function issue(req:FastifyRequest,b:Input,batch=false) {
     const replaced:number[] = []
     if ('source' in b) {
       const previous = await tx.billingDocument.findMany({where:{orderId,kind:'INVOICE',voidedAt:null,settleAt:{gt:o.paidAmount}}})
-      if (batch && (covered(previous,o.payableAmount,data.dueOn) || (!data.dueOn && o.installments.length))) throw conflict('待开项目已变更，请刷新')
+      if (batch && (covered(previous,o,data.dueOn) || (!data.dueOn && o.installments.length) ||
+        (batch.expectedAmount!=null && batch.expectedAmount!==data.amount) || (batch.currency && batch.currency!==data.currency) ||
+        (batch.index!=null && batch.index!==snapshot.installment?.index))) throw conflict('待开项目已变更，请刷新')
       if (b.voidPrevious ?? b.source!=='custom') {
         for (const d of previous) {
           // 「全部未收」已包含各分期；开某一期时只替换同一期和「全部未收」的旧单

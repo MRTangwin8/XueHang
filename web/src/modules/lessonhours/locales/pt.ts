@@ -1,10 +1,11 @@
 export default {
   lh: {
+    exportHint: "Selecione uma turma para exportar",
     from: "Data inicial",
     to: "Data final",
     jump: "Ver semanas abaixo da meta e diferenças",
     title: "Carga horária",
-    note: "Para conferir horários. Nos relatórios oficiais, use os dados validados pela escola.",
+    note: "“Encerradas” significa que o horário previsto de término já passou, mesmo sem confirmação do professor. Em relatórios oficiais, use os dados verificados pela escola.",
     april: "Desde abril",
     october: "Desde outubro",
     custom: "Personalizado",
@@ -14,7 +15,7 @@ export default {
     campus: "Campus",
     all: "Total das turmas",
     total: "Horas-aula",
-    done: "Ministradas",
+    done: "Encerradas",
     planned: "Agendadas",
     weekCount: "Semanas letivas",
     average: "Média semanal",

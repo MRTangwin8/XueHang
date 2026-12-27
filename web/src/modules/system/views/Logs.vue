@@ -2,8 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { actionLabel, entityLabel, systemApi, type LogQuery, type OpLog } from '../api'
-import UserSelect from '@/components/UserSelect.vue'
+import { actionLabel, entityLabel, systemApi, type LogFacets, type LogQuery, type OpLog } from '../api'
 import { useIsMobile } from '@/utils/format'
 import { dayjs, fmtDateTime, toApi } from '@/utils/time'
 
@@ -25,17 +24,18 @@ const query = reactive({
   pageSize: num(route.query.pageSize) ?? 50,
 })
 
-const userSel = computed({
-  get: () => query.userId,
-  set: (v: number | number[] | null | undefined) => (query.userId = typeof v === 'number' ? v : undefined),
-})
-
-const facets = ref<{ entities: string[]; actions: string[] }>({ entities: [], actions: [] })
+const facets = ref<LogFacets>({ entities: [], actions: [], operators: [] })
 const list = ref<OpLog[]>([])
 const total = ref(0)
-const loading = ref(false)
+const loading = ref(true)
+const failed = ref(false)
+let request = 0
+const filtered = ref(false)
+const emptyText = computed(() => filtered.value ? t('system.ux.logEmpty') : t('system.log.empty'))
 
 async function load() {
+  const id = ++request
+  failed.value = false
   const urlQ: Record<string, string> = {}
   if (query.userId) urlQ.userId = String(query.userId)
   if (query.entity) urlQ.entity = query.entity
@@ -61,10 +61,14 @@ async function load() {
   loading.value = true
   try {
     const r = await systemApi.logs(q)
+    if (id !== request) return
+    filtered.value = !!(q.userId || q.entity || q.action || q.from || q.q || query.page > 1)
     list.value = r.items
     total.value = r.total
+  } catch {
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 function search() {
@@ -72,8 +76,9 @@ function search() {
   load()
 }
 function reset() {
+  const autoSearch = !!(query.userId || query.entity || query.action || query.range)
   Object.assign(query, { userId: undefined, entity: undefined, action: undefined, q: '', range: null, page: 1 })
-  load()
+  if (!autoSearch) load()
 }
 watch(() => [query.userId, query.entity, query.action, query.range], search)
 
@@ -123,7 +128,11 @@ function toggleExpand(id: number) {
   <div class="page">
     <div class="page-card">
       <div class="toolbar">
-        <UserSelect v-model="userSel" :placeholder="t('system.log.operator')" />
+        <el-select v-model="query.userId" clearable filterable :placeholder="t('system.log.operator')">
+          <el-option v-for="u in facets.operators" :key="u.id" :value="u.id" :label="u.name">
+            <span>{{ u.name }}</span><span class="muted" style="float: right">{{ u.staffNo }}</span>
+          </el-option>
+        </el-select>
         <el-select v-model="query.entity" clearable filterable :placeholder="t('system.log.entityType')">
           <el-option v-for="e in facets.entities" :key="e" :value="e" :label="`${entityLabel(e)}${entityLabel(e) !== e ? `（${e}）` : ''}`" />
         </el-select>
@@ -139,13 +148,17 @@ function toggleExpand(id: number) {
           :range-separator="t('common.to')"
           :style="{ width: isMobile ? '100%' : '260px' }"
         />
-        <el-input v-model="query.q" :placeholder="t('system.log.search')" clearable prefix-icon="Search" @keyup.enter="search" @clear="search" />
-        <el-button type="primary" @click="search">{{ t('system.shared.query') }}</el-button>
+        <el-input v-model="query.q" :placeholder="t('system.log.search')" clearable @keyup.enter="search" @clear="search">
+          <template #append><el-button icon="Search" :aria-label="t('system.shared.query')" :title="t('system.shared.query')" @click="search" /></template>
+        </el-input>
         <el-button @click="reset">{{ t('common.reset') }}</el-button>
       </div>
 
-      <div v-if="isMobile" v-loading="loading">
-        <el-empty v-if="!loading && !list.length" :description="t('system.log.empty')" />
+      <el-empty v-if="failed" :description="t('system.ux.failed')"><el-button @click="load()">{{ t('common.refresh') }}</el-button></el-empty>
+      <div v-else-if="isMobile" v-loading="loading">
+        <el-empty v-if="!loading && !list.length" :description="emptyText">
+          <el-button v-if="filtered" link type="primary" @click="reset">{{ t('system.ux.resetFilters') }}</el-button>
+        </el-empty>
         <div v-for="l in list" :key="l.id" class="m-card">
           <div class="m-head">
             <el-tag size="small" :type="actionType(l.action)" disable-transitions>{{ actionLabel(l.action) }}</el-tag>
@@ -164,34 +177,38 @@ function toggleExpand(id: number) {
 
       <el-table v-else v-loading="loading" :data="list" row-key="id">
         <el-table-column type="expand" width="36">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <pre v-if="row.detail" class="json">{{ parseDetail(row.detail).text }}</pre>
             <div v-else class="muted" style="padding: 8px 16px">{{ t('system.log.noDetail') }}</div>
           </template>
         </el-table-column>
         <el-table-column :label="t('system.log.time')" width="150">
-          <template #default="{ row }">{{ fmtDateTime(row.createdAt) }}</template>
+          <template #default="{ row }: any">{{ fmtDateTime(row.createdAt) }}</template>
         </el-table-column>
         <el-table-column :label="t('system.log.operator')" width="140">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <template v-if="row.user">{{ row.user.name }} <span class="muted">{{ row.user.staffNo }}</span></template>
             <span v-else class="muted">{{ t('system.log.system') }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('system.log.action')" width="96">
-          <template #default="{ row }"><el-tag size="small" :type="actionType(row.action)" disable-transitions>{{ actionLabel(row.action) }}</el-tag></template>
+          <template #default="{ row }: any"><el-tag size="small" :type="actionType(row.action)" disable-transitions>{{ actionLabel(row.action) }}</el-tag></template>
         </el-table-column>
         <el-table-column :label="t('system.log.entity')" width="150">
-          <template #default="{ row }">{{ entityLabel(row.entity) }}<span v-if="row.entityId" class="muted"> #{{ row.entityId }}</span></template>
+          <template #default="{ row }: any">{{ entityLabel(row.entity) }}<span v-if="row.entityId" class="muted"> #{{ row.entityId }}</span></template>
         </el-table-column>
         <el-table-column :label="t('common.detail')" min-width="260">
-          <template #default="{ row }"><span class="summary">{{ parseDetail(row.detail).summary }}</span></template>
+          <template #default="{ row }: any"><span class="summary">{{ parseDetail(row.detail).summary }}</span></template>
         </el-table-column>
         <el-table-column prop="ip" label="IP" width="130" />
-        <template #empty><el-empty :description="t('system.log.empty')" /></template>
+        <template #empty>
+          <el-empty v-if="!loading" :description="emptyText">
+            <el-button v-if="filtered" link type="primary" @click="reset">{{ t('system.ux.resetFilters') }}</el-button>
+          </el-empty>
+        </template>
       </el-table>
 
-      <div class="pager">
+      <div v-if="!failed" class="pager">
         <el-pagination
           v-model:current-page="query.page"
           v-model:page-size="query.pageSize"
@@ -208,6 +225,11 @@ function toggleExpand(id: number) {
 </template>
 
 <style scoped>
+.toolbar > .el-input { width: 220px; }
+@media (min-width: 768px) {
+  .toolbar > .el-date-editor { flex: 0 1 260px; }
+  .toolbar > .el-select { width: 140px; }
+}
 .json {
   margin: 0 16px; padding: 10px 12px; background: var(--el-fill-color-light); border-radius: 8px;
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow: auto;

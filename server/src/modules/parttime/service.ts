@@ -32,12 +32,11 @@ export function collision(a: Shift, b: Shift) {
   return a.startMin < delta + b.endMin && delta + b.startMin < a.endMin
 }
 export function calculate(shifts: Shift[], p: Policy, from: string, to: string) {
-  const totals = new Map<string, number>(), invalid = new Map<string, number>()
+  const totals = new Map<string, number>()
   for (const s of shifts) {
     const [a, b] = split(s), next = plus(s.date, 1)
     totals.set(s.date, (totals.get(s.date) ?? 0) + a)
     totals.set(next, (totals.get(next) ?? 0) + b)
-    if (limited(p) && permit(p, s.date) !== 'VALID') invalid.set(s.date, (invalid.get(s.date) ?? 0) + a + b)
   }
   const days = [], window: { minutes: number; vacation: boolean }[] = []
   for (let date = plus(from, -6); date <= to; date = plus(date, 1)) {
@@ -52,7 +51,7 @@ export function calculate(shifts: Shift[], p: Policy, from: string, to: string) 
       if (regular > p.weekly) flags.push({ kind: 'WEEK', minutes: regular })
       else if ((regular > 0 && total > regular && total > p.weekly) || (window.every(d => d.vacation) && total > 2400)) flags.push({ kind: 'CHECK', minutes: total })
       if (vacation && minutes > p.daily) flags.push({ kind: 'DAY', minutes })
-      if (invalid.has(date)) flags.push({ kind: 'PERMIT', minutes: invalid.get(date)! })
+      if (minutes > 0 && permit(p, date) !== 'VALID') flags.push({ kind: 'PERMIT', minutes })
     }
     days.push({ date, minutes, vacation, total, regular, flags })
   }

@@ -58,13 +58,23 @@ watch(() => route.query.tab, (v) => {
 })
 const id = computed(() => Number(route.params.id))
 
+let request = 0
+const loadFailed = ref(false)
 async function load() {
-  if (!id.value) return
+  const seq = ++request
+  if (s.value?.id !== id.value) s.value = null
+  loadFailed.value = false
+  if (!id.value) { loading.value = false; return }
   loading.value = true
   try {
-    s.value = await studentsApi.get(id.value)
+    const student = await studentsApi.get(id.value)
+    if (seq === request) s.value = student
+  } catch (err: any) {
+    if (seq !== request) return
+    if ([403, 404].includes(err.response?.status)) s.value = null
+    else loadFailed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 watch(id, load, { immediate: true })
@@ -106,10 +116,11 @@ async function saveEdit() {
   if (!s.value || !editForm.value || !(await editRef.value?.validate())) return
   saving.value = true
   try {
-    await studentsApi.update(s.value.id, studentPayload(editForm.value))
+    const saved = await studentsApi.update(s.value.id, studentPayload(editForm.value))
+    editForm.value.updatedAt = saved.updatedAt
     ElMessage.success(t('students.messages.recordSaved'))
     editDlg.value = false
-    load()
+    await load()
   } finally {
     saving.value = false
   }
@@ -117,16 +128,26 @@ async function saveEdit() {
 
 // ---------- 状态 ----------
 const statusDlg = ref(false)
-const st = reactive({ status: 'ENROLLED', leftAt: today() as string | null })
+const st = reactive({ id: 0, updatedAt: undefined as string | undefined, status: 'ENROLLED', leftAt: today() as string | null })
+watch(id, () => { statusDlg.value = false })
 function openStatus() {
   if (!s.value) return
+  st.id = s.value.id
+  st.updatedAt = s.value.updatedAt
   st.status = s.value.status
   st.leftAt = s.value.leftAt ? fmtDate(s.value.leftAt) : today()
   statusDlg.value = true
 }
 async function saveStatus() {
-  if (!s.value) return
-  await studentsApi.setStatus(s.value.id, st.status, st.leftAt ? toApi(st.leftAt) : null)
+  if (!s.value || s.value.id !== st.id) return
+  const target = s.value
+  const { id, status, leftAt, updatedAt } = st
+  const date = leftAt ? toApi(leftAt) : null
+  const saved = await studentsApi.setStatus(id, status, date, updatedAt)
+  if (s.value !== target) return
+  target.updatedAt = saved.updatedAt
+  target.status = status
+  target.leftAt = status === 'LEFT' || status === 'GRADUATED' ? date : null
   ElMessage.success(t('students.messages.statusUpdated'))
   statusDlg.value = false
   load()
@@ -136,6 +157,7 @@ async function resetPassword() {
   if (!s.value) return
   await ElMessageBox.confirm(t('students.messages.theOldPasswordWillStopWorkingImmediately'), t('students.messages.resetPassword'), { type: 'warning' })
   const r = await studentsApi.resetPassword(s.value.id)
+  void load()
   await ElMessageBox.alert(t('students.messages.studentIdNewPasswordShownOnlyOnce', { p1: r.studentNo, p2: r.password }), t('profile.newPassword'), {
     dangerouslyUseHTMLString: true,
   })
@@ -160,6 +182,9 @@ async function restore() {
 const orderDlg = ref(false)
 const drawer = ref(false)
 const drawerId = ref<number | null>(null)
+const latestOrder = computed(() => s.value?.access.canViewOrders ? s.value.orders?.find(o => o.status !== 'CANCELLED') : undefined)
+const orderAction = (status: string) => t(!auth.me?.readOnly && auth.can('order.pay') && ['UNPAID', 'PARTIAL'].includes(status)
+  ? 'students.messages.viewAndPay' : 'students.messages.viewOrder')
 function openOrderDrawer(oid: number) {
   drawerId.value = oid
   drawer.value = true
@@ -173,7 +198,7 @@ const canBook = (p: Package) => !s.value?.deletedAt && p.status === 'ACTIVE' && 
   && (auth.can('schedule.edit') || (auth.can('schedule.own') && p.teachers.some((x) => x.teacher.id === auth.me?.id)))
 function book(p: Package) {
   const only = p.teachers.length === 1 ? p.teachers[0].teacher.id : null
-  bookPreset.value = { kind: 'VIP', repeat: true, vipPackageId: p.id, campusId: s.value?.campusId, teacherId: auth.can('schedule.edit') ? only : auth.me?.id }
+  bookPreset.value = { kind: 'VIP', repeat: false, vipPackageId: p.id, campusId: s.value?.campusId, teacherId: auth.can('schedule.edit') ? only : auth.me?.id }
   bookOpen.value = true
 }
 const teacherNames = (p: unknown) => (p as StudentDetail['vipPackages'][number]).teachers.map((t) => t.teacher.name).join('、')
@@ -186,6 +211,7 @@ function onMore(cmd: string) {
 
 <template>
   <div v-loading="loading" class="page">
+    <el-button v-if="loadFailed" @click="load">{{ t('crm.messages.retryLoad') }}</el-button>
     <template v-if="s">
       <!-- 头部 -->
       <div class="page-card head-card">
@@ -215,6 +241,7 @@ function onMore(cmd: string) {
           <el-button v-if="s.deletedAt && s.access.canDelete" type="warning" @click="restore">{{ t('students.messages.restoreStudent2') }}</el-button>
           <template v-else>
             <el-button v-if="s.access.canEdit" type="primary" icon="Edit" @click="openEdit">{{ t('students.messages.editRecord') }}</el-button>
+            <el-button v-if="latestOrder" icon="Tickets" @click="openOrderDrawer(latestOrder.id)">{{ orderAction(latestOrder.status) }}</el-button>
             <el-button v-if="canOrder" icon="ShoppingCart" @click="orderDlg = true">{{ t('students.messages.courseEnrollmentPayment') }}</el-button>
             <el-button v-if="s.access.byTeacher" icon="ChatDotRound" @click="router.push(`/service/interviews?studentId=${s.id}`)">
               {{ t('students.messages.interview') }}
@@ -247,8 +274,10 @@ function onMore(cmd: string) {
               <el-descriptions-item v-if="edu.show('nameAlt')" :label="edu.label('nameAlt')">{{ s.nameAlt }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('gender')" :label="edu.label('gender')">{{ dict.label('genders', s.gender) }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('birthday')" :label="edu.label('birthday')">{{ fmtDate(s.birthday) }}</el-descriptions-item>
-              <el-descriptions-item v-if="edu.show('phone')" :label="edu.label('phone')">{{ s.phone }}</el-descriptions-item>
-              <el-descriptions-item v-if="edu.show('phoneCn')" :label="edu.label('phoneCn')">{{ s.phoneCn }}</el-descriptions-item>
+              <el-descriptions-item v-for="key in (['phone', 'phoneCn'] as const).filter(k => edu.show(k))" :key="key" :label="edu.label(key)">
+                <a v-if="isMobile && s[key]" class="phone" :href="`tel:${s[key]}`">{{ s[key] }}</a>
+                <template v-else>{{ s[key] }}</template>
+              </el-descriptions-item>
               <el-descriptions-item v-if="edu.show('wechat')" :label="edu.label('wechat')">{{ s.wechat }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('email')" :label="edu.label('email')">{{ s.email }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('qq')" :label="edu.label('qq')">{{ s.qq }}</el-descriptions-item>
@@ -257,7 +286,10 @@ function onMore(cmd: string) {
                 {{ s.emergencyName }}
                 <template v-if="s.emergencyRelation">（{{ s.emergencyRelation }}）</template>
               </el-descriptions-item>
-              <el-descriptions-item v-if="edu.show('emergency')" :label="t('students.messages.emergencyPhone')">{{ s.emergencyPhone }}</el-descriptions-item>
+              <el-descriptions-item v-if="edu.show('emergency')" :label="t('students.messages.emergencyPhone')">
+                <a v-if="isMobile && s.emergencyPhone" class="phone" :href="`tel:${s.emergencyPhone}`">{{ s.emergencyPhone }}</a>
+                <template v-else>{{ s.emergencyPhone }}</template>
+              </el-descriptions-item>
               <el-descriptions-item v-if="edu.show('nationality')" :label="edu.label('nationality')">{{ s.nationality }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('visaStatus') && s.visaStatus !== undefined" :label="edu.label('visaStatus')">{{ dict.label(dict.rules?.residenceEnabled ? 'residenceStatuses' : 'visaStatuses', s.visaStatus) }}</el-descriptions-item>
               <el-descriptions-item v-if="edu.show('arrivedAt')" :label="edu.label('arrivedAt')">{{ fmtDate(s.arrivedAt) }}</el-descriptions-item>
@@ -321,25 +353,25 @@ function onMore(cmd: string) {
             <template v-if="examGroups.simple.length || examGroups.complex.length">
               <el-table v-if="examGroups.simple.length" :data="examGroups.simple" size="small">
                 <el-table-column :label="t('students.messages.exam')" min-width="140">
-                  <template #default="{ row }">{{ examName(row.examType) }}</template>
+                  <template #default="{ row }: any">{{ examName(row.examType) }}</template>
                 </el-table-column>
-                <el-table-column :label="t('students.messages.level')" width="90"><template #default="{ row }">{{ localName(row.level) }}</template></el-table-column>
-                <el-table-column :label="t('students.messages.score')" width="90"><template #default="{ row }">{{ row.score ?? '' }}</template></el-table-column>
+                <el-table-column :label="t('students.messages.level')" width="90"><template #default="{ row }: any">{{ localName(row.level) }}</template></el-table-column>
+                <el-table-column :label="t('students.messages.score')" width="90"><template #default="{ row }: any">{{ row.score ?? '' }}</template></el-table-column>
                 <el-table-column :label="t('students.messages.examDate')" min-width="110">
-                  <template #default="{ row }">{{ examSessionLabel(fmtDate(row.examDate)) }}</template>
+                  <template #default="{ row }: any">{{ examSessionLabel(fmtDate(row.examDate)) }}</template>
                 </el-table-column>
               </el-table>
               <template v-for="g in examGroups.complex" :key="g.def.code">
                 <h3 class="page-title sec">{{ localName(g.def.name) }}</h3>
                 <el-table :data="g.rows" size="small">
                   <el-table-column v-if="g.def.maxAttempts > 1" :label="t('students.messages.session')" width="70" fixed>
-                    <template #default="{ row }">{{ t('students.messages.session2', { p1: row.attempt ?? '-' }) }}</template>
+                    <template #default="{ row }: any">{{ t('students.messages.session2', { p1: row.attempt ?? '-' }) }}</template>
                   </el-table-column>
                   <el-table-column :label="t('students.messages.examSession')" width="110">
-                    <template #default="{ row }">{{ examSessionLabel(fmtDate(row.examDate)) }}</template>
+                    <template #default="{ row }: any">{{ examSessionLabel(fmtDate(row.examDate)) }}</template>
                   </el-table-column>
                   <el-table-column v-if="g.def.levels.length" :label="t('students.messages.level')" width="80">
-                    <template #default="{ row }">{{ localName(row.level) }}</template>
+                    <template #default="{ row }: any">{{ localName(row.level) }}</template>
                   </el-table-column>
                   <el-table-column v-for="k in g.subjects" :key="k.key" :label="localName(k.name)" min-width="70" align="center">
                     <template #default="{ row }: any">{{ subScore(row, k.key) }}</template>
@@ -374,35 +406,44 @@ function onMore(cmd: string) {
               <span class="spacer" />
               <el-button v-if="canOrder" type="primary" icon="Plus" @click="orderDlg = true">{{ t('students.messages.courseEnrollmentPayment') }}</el-button>
             </div>
-            <el-table :data="s.orders ?? []" size="small" @row-click="onOrderRow" class="click-rows">
+            <div v-if="isMobile" class="order-cards">
+              <button v-for="o in s.orders" :key="o.id" type="button" class="order-card" @click="openOrderDrawer(o.id)">
+                <b>{{ o.orderNo }} · {{ fmtDate(o.signedAt) }}</b>
+                <span>{{ itemNames(o) }} · {{ dict.label('classModes', o.classMode) }}</span>
+                <span>{{ t('students.messages.paid', { p1: money(o.paidAmount, o.currency), p2: money(o.payableAmount, o.currency) }) }}</span>
+                <span><DictTag dict="orderStatuses" :value="o.status" /> {{ orderAction(o.status) }}</span>
+              </button>
+              <el-empty v-if="!s.orders?.length" :description="t('students.messages.noOrders')" :image-size="60" />
+            </div>
+            <el-table v-else :data="s.orders ?? []" size="small" @row-click="onOrderRow" class="click-rows">
               <el-table-column prop="orderNo" :label="t('students.messages.orderNumber')" width="140" />
               <el-table-column :label="t('orders.messages.orderItems')" min-width="160">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ itemNames(row) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.classAssignment')" width="90">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ dict.label('classModes', row.classMode) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.amountDue')" width="110" align="right">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ money(row.payableAmount, row.currency) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.paid2')" width="110" align="right">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ money(row.paidAmount, row.currency) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('common.status')" width="90">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   <DictTag dict="orderStatuses" :value="row.status" />
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.contractDate')" width="100">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ fmtDate(row.signedAt) }}
                 </template>
               </el-table-column>
@@ -422,17 +463,17 @@ function onMore(cmd: string) {
               <el-table-column prop="name" :label="t('students.messages.class')" min-width="160" />
               <el-table-column prop="subject" :label="t('students.messages.subject')" width="120" />
               <el-table-column :label="t('students.messages.classTeacher')" width="100">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ row.teacher?.name }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.dateJoined')" width="100">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ fmtDate(row.joinedAt) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('common.status')" width="80">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   <DictTag dict="vipStatuses" :value="row.status" />
                 </template>
               </el-table-column>
@@ -477,12 +518,12 @@ function onMore(cmd: string) {
               <el-table-column prop="name" :label="t('students.messages.hourPackage')" min-width="160" />
               <el-table-column prop="subject" :label="t('students.messages.content')" min-width="120" />
               <el-table-column :label="t('students.messages.teacher')" width="120">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ teacherNames(row) }}
                 </template>
               </el-table-column>
               <el-table-column :label="t('students.messages.totalConfirmedPending')" width="160">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   {{ hours(row.totalHours) }}
                   /
                   {{ hours(row.usedHours) }}
@@ -491,13 +532,13 @@ function onMore(cmd: string) {
                 </template>
               </el-table-column>
               <el-table-column :label="t('common.status')" width="80">
-                <template #default="{ row }">
+                <template #default="{ row }: any">
                   <DictTag dict="vipStatuses" :value="row.status" />
                 </template>
               </el-table-column>
               <el-table-column width="80">
                 <template #default="{ row }: any">
-                  <el-button v-if="canBook(row)" link type="primary" @click="book(row)">{{ t('schedule.bookLesson') }}</el-button>
+                  <el-button v-if="canBook(row)" link type="primary" @click="book(row)">{{ t('schedule.bookOne') }}</el-button>
                 </template>
               </el-table-column>
               <template #empty><el-empty :description="t('students.messages.noVipHourPackages')" :image-size="60" /></template>
@@ -515,7 +556,7 @@ function onMore(cmd: string) {
         :close-on-click-modal="false"
         destroy-on-close
       >
-        <StudentForm v-if="editForm" ref="editRef" v-model="editForm" />
+        <StudentForm v-if="editForm" ref="editRef" v-model="editForm" :organization="s?.organization" />
         <template #footer>
           <el-button @click="editDlg = false">{{ t('common.cancel') }}</el-button>
           <el-button type="primary" :loading="saving" @click="saveEdit">{{ t('common.save') }}</el-button>
@@ -538,7 +579,7 @@ function onMore(cmd: string) {
       <OrderCreateDialog v-model="orderDlg" :student="s" @created="load" />
       <OrderDrawer v-model="drawer" :order-id="drawerId" @changed="load" />
     </template>
-    <el-empty v-else-if="!loading" :description="t('students.messages.studentNotFoundOrAccessDenied')" />
+    <el-empty v-else-if="!loading && !loadFailed" :description="t('students.messages.studentNotFoundOrAccessDenied')" />
   </div>
 </template>
 
@@ -563,6 +604,10 @@ function onMore(cmd: string) {
 .head-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; align-items: center; }
 .head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .head-actions .el-button { margin-left: 0; }
+.phone { display: inline-flex; align-items: center; min-height: 44px; color: var(--xh-primary); }
+.order-cards { display: grid; gap: 10px; }
+.order-card { display: grid; gap: 6px; padding: 12px; text-align: left; color: inherit; background: #fff; border: 1px solid var(--xh-border); border-radius: 10px; overflow-wrap: anywhere; }
+.order-card span:last-child { color: var(--xh-primary); }
 .sec { margin-top: 20px; }
 .adm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .adm-card {
@@ -578,5 +623,6 @@ function onMore(cmd: string) {
 .click-rows :deep(.el-table__row) { cursor: pointer; }
 @media (max-width: 767px) {
   .head-actions { width: 100%; }
+  .head-actions .el-button { height: auto; min-height: 44px; white-space: normal; }
 }
 </style>

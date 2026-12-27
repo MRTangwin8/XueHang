@@ -1,7 +1,7 @@
 import type { GradebookItem } from '../../generated/prisma/client'
-import { parseScores } from '../../lib/educonfig'
+import { computeTotal, parseScores } from '../../lib/educonfig'
 import type { Tx } from '../../lib/prisma'
-import { readSubjects } from '../grades/service'
+import { assessmentFullMark, readSubjects } from '../grades/service'
 import { latestByStudent } from '../homework/service'
 import { assessmentCell, attendanceCell, homeworkCell, quizCell, type Cell, type Settings } from './calc'
 
@@ -31,7 +31,7 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
   const now = roster?.now ?? new Date()
   const [papers, homework, exams, records] = await Promise.all([
     db.paper.findMany({
-      where: { ...filter('QUIZ'), targets: { some: { classGroupId: g.id } }, practiceMode: false, deletedAt: null },
+      where: { ...filter('QUIZ'), ...(!roster && { status: { in: ['PUBLISHED', 'CLOSED'] } }), targets: { some: { classGroupId: g.id } }, practiceMode: false, deletedAt: null },
       orderBy: { id: 'desc' }, select: {
         id: true, title: true, assessmentIds: true, closeAt: true, status: true,
         attempts: { where: { studentId, status: 'SUBMITTED', kind: 'PAPER' },
@@ -59,7 +59,9 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
   ])
   const sources = new Map<string, Source>()
   const add = (s: Source) => sources.set(key(s), s)
+  const drafts = new Set<number>()
   for (const p of papers) {
+    if (p.status === 'DRAFT') { drafts.add(p.id); continue }
     const deadlines = byStudent(p.overrides)
     const attempts = groupByStudent(p.attempts)
     add({ source: 'QUIZ', sourceId: p.id, subjectKey: null, name: p.title, maxScore: null,
@@ -73,13 +75,31 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
   }
   exams.sort((a, b) => Number(b.classGroupId === g.id) - Number(a.classGroupId === g.id))
   for (const exam of exams) {
-    const { subjects } = readSubjects(exam.subjects)
+    const conf = readSubjects(exam.subjects)
+    const mixedAverage = conf.totalMode === 'avg' && new Set(conf.subjects.map(s => s.max)).size > 1
     const scores = byStudent(exam.scores.map(s => ({ ...s, scores: parseScores(s.scores) })))
-    for (const subject of [null, ...subjects]) {
+    for (const subject of [null, ...conf.subjects]) {
       const subjectKey = subject?.key ?? null
+      const maxScore = subject?.max ?? assessmentFullMark(conf)
       add({ source: 'ASSESSMENT', sourceId: exam.id, subjectKey, sameClass: exam.classGroupId === g.id,
         name: subject ? exam.name + ' · ' + subject.name : exam.name, transfers: [],
-        maxScore: subject?.max ?? subjects.reduce((n, s) => n + s.max, 0), cell: id => assessmentCell(scores.get(id), subjects, subjectKey) })
+        maxScore, cell: id => {
+          const row = scores.get(id)
+          if (!subject && mixedAverage && row && !row.absent && row.total != null) {
+            const subjects = conf.subjects.filter(s => Number.isFinite(row.scores[s.key]))
+            if (subjects.length) {
+              const max = assessmentFullMark({ ...conf, subjects })
+              let score = row.total
+              // 旧平均分按步长取整可能越过小数满分。仅在能复算出原总分时还原未取整的平均分。
+              if (score > max && subjects.every(s => row.scores[s.key] >= 0 && row.scores[s.key] <= s.max) &&
+                computeTotal(subjects, row.scores, 'avg', conf.scoreStep) === score) {
+                score = subjects.reduce((sum, s) => sum + row.scores[s.key], 0) / subjects.length
+              }
+              return { status: 'scored', score, max, ...(subjects.length < conf.subjects.length && { incomplete: true }) }
+            }
+          }
+          return assessmentCell(row, subjectKey, maxScore)
+        } })
     }
   }
   const attendance = groupByStudent(records.map(r => ({ studentId: r.studentId, status: r.status, startAt: r.session.startAt })))
@@ -89,6 +109,7 @@ export async function loadSources(db: Tx, g: Group, items: Link[], roster?: { id
   return {
     options: () => [...sources.values()].map(s => ({ source: s.source, sourceId: s.sourceId, subjectKey: s.subjectKey,
       name: s.name, maxScore: s.maxScore, sameClass: s.sameClass, added: added.has(key(s)), duplicate: duplicates(s) })),
+    unpublished: (columns: GradebookItem[]) => columns.filter(i => i.source === 'QUIZ' && drafts.has(i.sourceId!)).map(i => i.name),
     warnings: (columns: GradebookItem[]) => columns.flatMap(i => {
       const s = sources.get(key(i))
       if (!s?.transfers.length) return []

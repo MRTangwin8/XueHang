@@ -9,7 +9,6 @@ import { prisma } from '../../lib/prisma'
 import { notifyStudent } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { uploadPath } from '../../lib/upload'
-import { campusTz } from '../service/util'
 import { effectiveDue, latestByStudent, stateOf } from './service'
 
 export async function remindDueSoon(now = new Date()) {
@@ -20,13 +19,18 @@ export async function remindDueSoon(now = new Date()) {
     take: 500,
   })
   if (!list.length) return 0
-  const ids = list.map((a) => a.id)
+  const ids: number[] = []
+  for (const a of list) {
+    const claimed = await prisma.assignment.updateMany({
+      where: { id: a.id, deletedAt: null, status: 'PUBLISHED', dueAt: a.dueAt, dueRemindedAt: null }, data: { dueRemindedAt: now },
+    })
+    if (claimed.count) ids.push(a.id)
+  }
+  if (!ids.length) return 0
   const [targets, subs] = await Promise.all([
     prisma.assignmentTarget.findMany({ where: { assignmentId: { in: ids }, exempt: false }, select: { assignmentId: true, studentId: true, dueAt: true } }),
     prisma.submission.findMany({ where: { assignmentId: { in: ids } }, select: { assignmentId: true, studentId: true, version: true, status: true } }),
   ])
-  // 先标记，避免任务重叠时重复提醒
-  await prisma.assignment.updateMany({ where: { id: { in: ids }, dueRemindedAt: null }, data: { dueRemindedAt: now } })
   const byAsg = new Map<number, typeof subs>()
   for (const s of subs) (byAsg.get(s.assignmentId) ?? byAsg.set(s.assignmentId, []).get(s.assignmentId)!).push(s)
   const latest = new Map([...byAsg].map(([aid, l]) => [aid, latestByStudent(l)]))
@@ -36,12 +40,11 @@ export async function remindDueSoon(now = new Date()) {
     const st = stateOf(false, latest.get(a.id)?.get(t.studentId))
     const due = effectiveDue(a, t)
     // 单独延期到 24 小时以后的不提醒
-    if ((st !== 'TODO' && st !== 'RETURNED') || due > soon) continue
+    if ((st !== 'TODO' && st !== 'RETURNED') || due <= now || due > soon) continue
     ;(perStudent.get(t.studentId) ?? perStudent.set(t.studentId, []).get(t.studentId)!).push({ title: a.title, due, campusId: a.campusId, id: a.id })
   }
   for (const [sid, items] of perStudent) {
-    const tz = await campusTz(items[0]!.campusId)
-    const lines = items.map((i) => `${i.title}（截止 ${fmtZoned(i.due, 'MM-DD HH:mm', tz)}）`).join('\n')
+    const lines = items.map((i) => `${i.title}（截止 ${fmtZoned(i.due, 'MM-DD HH:mm')}）`).join('\n')
     const title = items.length === 1 ? `作业即将截止：${items[0]!.title}` : `有 ${items.length} 份作业将在 24 小时内截止`
     await notifyStudent(sid, title, { content: lines, link: items.length === 1 ? `/portal/homework/${items[0]!.id}` : '/portal/homework' }).catch(() => undefined)
   }

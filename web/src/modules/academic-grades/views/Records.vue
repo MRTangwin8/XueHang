@@ -26,10 +26,11 @@ const applicable = computed(() => options.value?.programs.filter(p => p.active &
 const courses = computed(() => options.value?.courses.filter(c => !c.campusId || c.campusId === record.value?.student.campus.id))
 const name = computed(() => prior.value?.student.name ?? record.value?.student.name ?? '')
 async function loadOptions() { options.value = await grades.options() }
+const failed = ref(false)
 let revision = 0
 async function load(p = 1) {
   const v = ++revision
-  page.value = p; selected.value = []; loading.value = true
+  failed.value = false; page.value = p; selected.value = []; loading.value = true
   try {
     if (tab.value === 'issues') {
       const data = await grades.issues({ page: p, pageSize, q: serial.value.trim() || undefined })
@@ -39,7 +40,7 @@ async function load(p = 1) {
       if (v === revision) { students.value = data.items; total.value = data.total }
     }
   } catch {
-    if (v === revision) { students.value = []; issues.value = []; total.value = 0 }
+    if (v === revision) { failed.value = true; students.value = []; issues.value = []; total.value = 0 }
   } finally { if (v === revision) loading.value = false }
 }
 onMounted(() => Promise.all([loadOptions(), load()]))
@@ -123,32 +124,32 @@ async function invalidate(row: Issue) {
           <el-button @click="load()">{{ t('common.search') }}</el-button>
           <el-button v-if="writable" type="primary" :disabled="!selected.length" @click="assign">{{ t('transcript.assign') }}</el-button>
         </div>
-        <el-table :data="students" @selection-change="(rows: Student[]) => selected = rows">
+        <el-table :empty-text="failed ? t('academic.loadFailed') : t('common.noData')" :data="students" @selection-change="(rows: Student[]) => selected = rows">
           <el-table-column v-if="writable" type="selection" width="45" />
           <el-table-column prop="studentNo" :label="t('report.preview.studentNo')" min-width="120" />
           <el-table-column prop="name" :label="t('search.student')" min-width="125" />
-          <el-table-column :label="t('common.campus')" min-width="125"><template #default="{ row }">{{ options.campuses.find(c => c.id === row.campusId)?.name }}</template></el-table-column>
-          <el-table-column :label="t('academic.reg.program')" min-width="135"><template #default="{ row }">{{ options.programs.find(p => p.id === row.programId)?.name ?? '—' }}</template></el-table-column>
-          <el-table-column prop="academicYear" :label="t('academic.reg.year')" width="100" />
-          <el-table-column fixed="right" width="130"><template #default="{ row }"><el-button link type="primary" @click="view(row.id)">{{ t('transcript.record') }}</el-button></template></el-table-column>
+          <el-table-column :label="t('common.campus')" min-width="125"><template #default="{ row }: any">{{ options.campuses.find(c => c.id === row.campusId)?.name }}</template></el-table-column>
+          <el-table-column :label="t('academic.reg.program')" min-width="135"><template #default="{ row }: any">{{ options.programs.find(p => p.id === row.programId)?.name ?? '—' }}</template></el-table-column>
+          <el-table-column prop="academicYear" :label="t('academic.reg.year')" width="100"><template #default="{ row }: any">{{ row.academicYear ?? '—' }}</template></el-table-column>
+          <el-table-column :label="t('common.operation')" fixed="right" width="165"><template #default="{ row }: any"><el-button link type="primary" style="white-space:normal;line-height:1.4;height:auto" @click="view(row.id)">{{ t(writable ? 'transcript.viewIssue' : 'transcript.record') }}</el-button></template></el-table-column>
         </el-table>
       </template>
       <template v-else>
         <div class="toolbar"><el-input v-model="serial" :placeholder="`${t('transcript.serial')} / ${t('application.search')}`" clearable style="width:300px" @keyup.enter="load()" @clear="load()" />
           <el-button @click="load()">{{ t('common.search') }}</el-button></div>
-        <el-table :data="issues">
-          <el-table-column :label="t('transcript.serial')" width="170"><template #default="{ row }"><el-button type="primary" link @click="view(row.id, true)">{{ row.serial }}</el-button></template></el-table-column>
-          <el-table-column :label="t('search.student')" min-width="155"><template #default="{ row }">{{ row.student.name }} · {{ row.student.studentNo }}</template></el-table-column>
-          <el-table-column :label="t('transcript.language')" min-width="105"><template #default="{ row }">{{ language(row.lang) }}</template></el-table-column>
-          <el-table-column :label="t('transcript.issued')" min-width="160"><template #default="{ row }">{{ fmtDateTime(row.issuedAt) }}</template></el-table-column>
-          <el-table-column :label="t('common.status')" min-width="135"><template #default="{ row }">
+        <el-table :empty-text="failed ? t('academic.loadFailed') : t('common.noData')" :data="issues">
+          <el-table-column :label="t('transcript.serial')" width="170"><template #default="{ row }: any"><el-button type="primary" link @click="view(row.id, true)">{{ row.serial }}</el-button></template></el-table-column>
+          <el-table-column :label="t('search.student')" min-width="155"><template #default="{ row }: any">{{ row.student.name }} · {{ row.student.studentNo }}</template></el-table-column>
+          <el-table-column :label="t('transcript.language')" min-width="105"><template #default="{ row }: any">{{ language(row.lang) }}</template></el-table-column>
+          <el-table-column :label="t('transcript.issued')" min-width="160"><template #default="{ row }: any">{{ fmtDateTime(row.issuedAt) }}</template></el-table-column>
+          <el-table-column :label="t('common.status')" min-width="135"><template #default="{ row }: any">
             <el-tag :type="row.voidedAt ? 'danger' : 'success'">{{ t(row.voidedAt ? 'transcript.voided' : 'transcript.valid') }}</el-tag>
             <div v-if="row.voidReason">{{ row.voidReason }}</div>
             <div v-for="key in (['previous', 'replacement'] as const)" :key="key">
               <el-button v-if="row[key]" link type="primary" @click="view(row[key].id, true)">{{ t(`transcript.${key}`) }}: {{ row[key].serial }}</el-button>
             </div>
           </template></el-table-column>
-          <el-table-column v-if="writable" fixed="right" width="110"><template #default="{ row }">
+          <el-table-column v-if="writable" fixed="right" width="110"><template #default="{ row }: any">
             <el-button v-if="!row.voidedAt" :disabled="busy" link type="danger" @click="invalidate(row as Issue)">{{ t('transcript.void') }}</el-button>
             <el-button v-else-if="!row.replacement" :disabled="busy" link type="primary" @click="issue(row as Issue)">{{ t('transcript.reissue') }}</el-button>
           </template></el-table-column>

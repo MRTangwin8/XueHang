@@ -103,6 +103,8 @@ export interface ReportSnapshot {
 }
 
 export interface ReportSummary {
+  from?: string
+  to?: string
   id: number
   studentId: number
   campusId: number
@@ -125,6 +127,8 @@ export interface ReportDetail extends ReportSummary {
 }
 
 export interface PortalReportSummary {
+  from?: string
+  to?: string
   id: number
   title: string | null
   fromDate: string
@@ -163,7 +167,7 @@ export interface BatchResult {
 
 export const reportApi = {
   list: (q: object) => api.get<Paged<ReportSummary>>('/report', q),
-  classes: () => api.get<ReportClass[]>('/report/classes'),
+  classes: (q?: string) => api.get<ReportClass[]>('/report/classes', { q }),
   get: (id: number) => api.get<ReportDetail>(`/report/${id}`),
   create: (body: {
     studentId: number
@@ -175,6 +179,7 @@ export const reportApi = {
     include?: ReportInclude
   }) => api.post<ReportDetail>('/report', body),
   update: (id: number, body: {
+    updatedAt?: string
     title?: string | null
     fromDate?: string
     toDate?: string
@@ -182,10 +187,10 @@ export const reportApi = {
     comments?: ReportComments
     include?: ReportInclude
   }) => api.put<ReportDetail>(`/report/${id}`, body),
-  refresh: (id: number) => api.post<ReportDetail>(`/report/${id}/refresh`),
-  publish: (id: number) => api.post<ReportDetail>(`/report/${id}/publish`),
-  unpublish: (id: number) => api.post<ReportDetail>(`/report/${id}/unpublish`),
-  remove: (id: number) => api.delete<{ ok: boolean }>(`/report/${id}`),
+  refresh: (id: number, updatedAt?: string) => api.post<ReportDetail>(`/report/${id}/refresh`, { updatedAt }),
+  publish: (id: number, updatedAt?: string) => api.post<ReportDetail>(`/report/${id}/publish`, { updatedAt }),
+  unpublish: (id: number, updatedAt?: string) => api.post<ReportDetail>(`/report/${id}/unpublish`, { updatedAt }),
+  remove: (id: number, updatedAt?: string) => api.delete<{ ok: boolean }>(`/report/${id}`, { updatedAt }),
   batch: (body: { classGroupId: number; title?: string | null; fromDate: string; toDate: string; langs: LocaleCode[] }) =>
     api.post<BatchResult>('/report/batch', body),
 

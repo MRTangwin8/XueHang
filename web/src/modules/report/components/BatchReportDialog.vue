@@ -30,15 +30,22 @@ const form = reactive({
 
 const secondaryOptions = computed(() => LOCALES.filter((l) => l.code !== form.primaryLang))
 
-watch(() => props.modelValue, async (open) => {
-  if (!open) return
-  result.value = null
+let searchId = 0
+async function searchClasses(q = '') {
+  const id = ++searchId
   loadingClasses.value = true
   try {
-    classes.value = await reportApi.classes()
+    const rows = await reportApi.classes(q)
+    if (id === searchId) classes.value = rows
   } finally {
-    loadingClasses.value = false
+    if (id === searchId) loadingClasses.value = false
   }
+}
+watch(() => props.modelValue, open => {
+  if (!open) return
+  result.value = null
+  form.classGroupId = null
+  searchClasses()
 })
 
 watch(() => form.primaryLang, (p) => {
@@ -71,7 +78,7 @@ async function submit() {
   <el-dialog :model-value="modelValue" :title="t('report.batchCreate')" :width="dlgWidth" @close="emit('update:modelValue', false)">
     <el-form label-width="100px">
       <el-form-item :label="t('report.selectClass')" required>
-        <el-select v-model="form.classGroupId" v-loading="loadingClasses" filterable style="width: 100%" :placeholder="t('report.selectClass')">
+        <el-select v-model="form.classGroupId" :loading="loadingClasses" filterable remote :remote-method="searchClasses" style="width: 100%" :placeholder="t('report.selectClass')">
           <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="`${c.name}（${c.campusName} · ${c.studentCount}）`" />
         </el-select>
       </el-form-item>

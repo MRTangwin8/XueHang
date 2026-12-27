@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma'
 import { parse, zIdParam, zOptStr } from '../../lib/http'
 import { badRequest, conflict, notFound } from '../../lib/errors'
 import { perm } from '../../plugins/auth'
+import { withLock } from '../../lib/lock'
 import { audit } from '../../lib/audit'
 
 const P = perm('system.campus')
@@ -60,11 +61,14 @@ export default async function campusRoutes(app: FastifyInstance) {
 
   app.delete('/campuses/:id', { preHandler: P }, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    const old = await prisma.campus.findFirst({ where: { id, deletedAt: null } })
-    if (!old) throw notFound('校区不存在或已删除')
-    const left = await prisma.campus.count({ where: { deletedAt: null, id: { not: id } } })
-    if (left === 0) throw badRequest('至少保留一个校区')
-    await prisma.campus.update({ where: { id }, data: { deletedAt: new Date() } })
+    const old = await withLock('campus', async (tx) => {
+      const old = await tx.campus.findFirst({ where: { id, deletedAt: null } })
+      if (!old) throw notFound('校区不存在或已删除')
+      const left = await tx.campus.count({ where: { deletedAt: null, id: { not: id } } })
+      if (left === 0) throw badRequest('至少保留一个校区')
+      await tx.campus.update({ where: { id }, data: { deletedAt: new Date() } })
+      return old
+    })
     await audit(req, 'delete', 'Campus', id, { name: old.name })
     return { ok: true }
   })

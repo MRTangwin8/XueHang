@@ -151,7 +151,8 @@ export async function validateStudentInput(input: StudentInput) {
       if (e.level && def.levels.length && !def.levels.includes(e.level)) throw badRequest(`${def.name} 的等级「${e.level}」不在可选范围内`)
       const scores = cleanScores(def.subjects, e.scores as Record<string, unknown> | null, def.name)
       let score = e.score ?? null
-      if (def.subjects.length && def.totalMode !== 'manual') score = computeTotal(def.subjects, scores, def.totalMode, def.scoreStep) ?? score
+      if (def.subjects.length && def.totalMode !== 'manual' && e.scores != null)
+        score = computeTotal(def.subjects, scores, def.totalMode, def.scoreStep)
       if (score != null && (score < 0 || (def.scoreMax != null && score > def.scoreMax))) throw badRequest(`${def.name} 总分应在 0–${def.scoreMax} 之间`)
       let attempt = e.attempt ?? null
       if (def.maxAttempts > 1 && attempt == null) {
@@ -196,13 +197,13 @@ export function profileData(input: StudentInput, customFields: Record<string, un
 export async function replaceExamsAndAdmissions(
   tx: Tx,
   studentId: number,
-  exams: Prisma.StudentExamCreateManyInput[],
-  admissions: Prisma.StudentAdmissionCreateManyInput[],
+  exams: Prisma.StudentExamCreateManyInput[] | undefined,
+  admissions: Prisma.StudentAdmissionCreateManyInput[] | undefined,
 ) {
-  await tx.studentExam.deleteMany({ where: { studentId } })
-  await tx.studentAdmission.deleteMany({ where: { studentId } })
-  if (exams.length) await tx.studentExam.createMany({ data: exams.map((e) => ({ ...e, studentId })) })
-  if (admissions.length) await tx.studentAdmission.createMany({ data: admissions.map((a) => ({ ...a, studentId })) })
+  if (exams) await tx.studentExam.deleteMany({ where: { studentId } })
+  if (admissions) await tx.studentAdmission.deleteMany({ where: { studentId } })
+  if (exams?.length) await tx.studentExam.createMany({ data: exams.map((e) => ({ ...e, studentId })) })
+  if (admissions?.length) await tx.studentAdmission.createMany({ data: admissions.map((a) => ({ ...a, studentId })) })
 }
 
 // ------------------------------------------------------------------

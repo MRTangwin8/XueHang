@@ -1,10 +1,14 @@
 export default {
   pt: {
+    monthFlags: "Anomalies du mois",
+    allOpen: "Alertes ouvertes tous mois confondus",
+    saveAlert: "Enregistrer le suivi et clore l’alerte",
+    monthShare: "Ce mois-ci : {part} h ; service complet : {total} h",
     title: "Heures de travail à temps partiel",
     portal: {
       title: "Heures de travail à temps partiel"
     },
-    students: "Étudiants",
+    students: "Élèves",
     alerts: "Alertes",
     vacations: "Grandes vacances",
     hint: "Indiquez uniquement les vacances de printemps, d’été et d’hiver prévues au règlement. Excluez la Golden Week et les jours fériés ordinaires.",

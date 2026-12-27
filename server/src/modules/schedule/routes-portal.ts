@@ -1,4 +1,6 @@
 /** 学生端：我的课表 / 我的课时 / 确认课时 */
+import { stale, zVersion } from '../../lib/version-guard'
+import { withLock } from '../../lib/lock'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
@@ -36,7 +38,7 @@ async function studentTimetable(studentId: number, q: { from: Date; to: Date }, 
   })
   const now = Date.now()
   return sessions.map((s) => ({
-    id: s.id,
+    id: s.id, updatedAt: s.updatedAt,
     kind: s.kind,
     title: s.title,
     startAt: s.startAt,
@@ -100,13 +102,13 @@ export default async function (app: FastifyInstance) {
         totalHours: p.totalHours, usedHours: p.usedHours, pendingHours: p.pendingHours, remaining: remainingOf(p),
         teachers: teachers.map((t) => t.teacher),
         sessions: sessions.map(({ lessonRecord, ...s }) => ({
-          id: s.id, title: s.title, startAt: s.startAt, endAt: s.endAt, hours: s.hours, status: s.status,
+          id: s.id, updatedAt: s.updatedAt, title: s.title, startAt: s.startAt, endAt: s.endAt, hours: s.hours, status: s.status,
           confirmedAt: s.confirmedAt, confirmedBy: s.confirmedBy, room: s.room, teacher: s.teacher,
           record: lessonRecord?.studentVisible ? { content: lessonRecord.content, homework: lessonRecord.homework, performance: lessonRecord.performance } : null,
           canConfirm: RULES.vipStudentConfirm && s.status === 'SCHEDULED' && s.startAt.getTime() <= now && (!RULES.vipRecordRequired || !!lessonRecord),
           /** 已开课但老师还没填课堂记录（规则要求先填记录才能确认） */
           awaitingRecord: RULES.vipRecordRequired && s.status === 'SCHEDULED' && s.startAt.getTime() <= now && !lessonRecord,
-          autoConfirmAt: RULES.vipAutoConfirmEnabled && (!RULES.vipRecordRequired || !!lessonRecord) ? new Date(s.endAt.getTime() + autoMs) : null,
+          autoConfirmAt: s.status === 'SCHEDULED' && RULES.vipAutoConfirmEnabled && (!RULES.vipRecordRequired || !!lessonRecord) ? new Date(s.endAt.getTime() + autoMs) : null,
         })),
       })),
     }
@@ -115,16 +117,18 @@ export default async function (app: FastifyInstance) {
   app.post('/portal/sessions/:id/confirm', { preHandler: studentOnly }, async (req) => {
     const me = student(req)
     const { id } = parse(zIdParam, req.params)
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.body ?? {})
     if (!RULES.vipStudentConfirm) throw forbidden('学生端确认课时已关闭，请联系老师确认')
-    await prisma.$transaction(async (tx) => {
+    await withLock('schedule', async (tx) => {
       const s = await tx.session.findFirst({ where: { id, kind: 'VIP', vipPackage: { studentId: me.id } } })
       if (!s) throw notFound('课次不存在')
+      if (updatedAt && +s.updatedAt !== Date.parse(updatedAt)) throw stale()
       if (s.status === 'CONFIRMED') throw badRequest('该课次已确认')
       if (s.status !== 'SCHEDULED') throw badRequest('该课次已取消')
       if (s.startAt.getTime() > Date.now()) throw badRequest('课程尚未开始，不能确认')
       if (RULES.vipRecordRequired && !(await tx.lessonRecord.count({ where: { sessionId: id } })))
         throw badRequest('老师还没有填写课堂记录，暂时不能确认，请联系老师')
-      if (!(await confirmSession(tx, id, 'STUDENT'))) throw conflict('课次状态已变化，请刷新')
+      if (!(await confirmSession(tx, id, 'STUDENT', s.updatedAt))) throw conflict('课次状态已变化，请刷新')
     })
     await prisma.operationLog.create({ data: { action: 'studentConfirm', entity: 'Session', entityId: String(id), detail: JSON.stringify({ studentId: me.id }), ip: req.ip } })
     syncWageLater([id], app.log)

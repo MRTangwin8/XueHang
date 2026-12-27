@@ -12,8 +12,10 @@ const { t } = useI18n()
 const width = useDialogWidth('580px'), open = ref(false), busy = ref(false), studentId = ref(0)
 const row = computed(() => props.book.rows.find(r => r.studentId === studentId.value))
 const score = ref<number | null>(null), letter = ref(''), reason = ref('')
+let updatedAt: string | undefined
 function show(id: number) {
   studentId.value = id
+  updatedAt = row.value?.updatedAt
   score.value = null
   letter.value = reason.value = ''
   open.value = true
@@ -23,7 +25,7 @@ async function submit(revokeId?: number) {
   busy.value = true
   try {
     if (revokeId) await books.revoke(revokeId)
-    else await books.adjust(props.book.group.id, { studentId: studentId.value, score: score.value, letter: letter.value.trim() || null, reason: reason.value })
+    else await books.adjust(props.book.group.id, { studentId: studentId.value, updatedAt, score: score.value, letter: letter.value.trim() || null, reason: reason.value })
     open.value = false
     emit('saved')
   } finally { busy.value = false }

@@ -13,17 +13,19 @@ const { t } = useI18n()
 const el = ref<HTMLAudioElement>()
 const playing = ref(false)
 const busy = ref(false)
+const started = ref(false)
 const left = computed(() => (props.limit == null ? null : Math.max(0, props.limit - props.used)))
 
 async function play() {
   if (!el.value || busy.value || playing.value) return
   busy.value = true
   try {
-    if (props.register) {
+    if (!started.value && props.register) {
       const r = await props.register()
       emit('played', r.used)
     }
-    el.value.currentTime = 0
+    if (!started.value) el.value.currentTime = 0
+    started.value = true
     await el.value.play()
   } catch (e) {
     if (e instanceof Error && e.name === 'NotAllowedError') ElMessage.warning(t('quiz.player.audioBlocked'))
@@ -36,8 +38,8 @@ async function play() {
 <template>
   <audio v-if="limit == null" :src="src" controls preload="metadata" class="audio" />
   <div v-else class="limited">
-    <audio ref="el" :src="src" preload="auto" @play="playing = true" @ended="playing = false" @pause="playing = false" />
-    <el-button type="primary" plain :icon="playing ? 'VideoPause' : 'VideoPlay'" :loading="busy" :disabled="!playing && left === 0" @click="playing ? el?.pause() : play()">
+    <audio ref="el" :src="src" preload="auto" @play="playing = true" @ended="playing = started = false" @pause="playing = false" />
+    <el-button type="primary" plain :icon="playing ? 'VideoPause' : 'VideoPlay'" :loading="busy" :disabled="!started && left === 0" @click="playing ? el?.pause() : play()">
       {{ playing ? t('quiz.player.audioPlaying') : t('quiz.player.audioPlay') }}
     </el-button>
     <span class="muted">{{ t('quiz.player.audioLeft', { n: left }) }}</span>

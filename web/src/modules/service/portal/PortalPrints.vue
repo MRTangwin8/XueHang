@@ -30,6 +30,7 @@ const saving = ref(false)
 const cancelling = ref<number | null>(null)
 const quoteError = ref('')
 const uploadKey = ref(0)
+const uploading = ref(false)
 const isImage = computed(() => /\.(jpe?g|png)$/i.test(form.fileName))
 const isPdf = computed(() => /\.pdf$/i.test(form.fileName))
 /** 允许的文件格式来自「业务规则 → 资料打印」 */
@@ -50,15 +51,18 @@ function uploaded(f: UploadedFile) {
   form.fileUrl = f.url
   form.fileName = f.name
 }
+let request = 0
 async function load() {
+  const id = ++request
   loading.value = true
   failed.value = false
   try {
-    items.value = await portalApi.prints()
+    const result = await portalApi.prints()
+    if (id === request) items.value = result
   } catch {
-    failed.value = true
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 function scheduleQuote() {
@@ -99,7 +103,7 @@ watch(() => [
   form.copies
 ], scheduleQuote)
 async function submit() {
-  if (saving.value || quoting.value || !quote.value)
+  if (uploading.value || saving.value || quoting.value || !quote.value)
     return
   saving.value = true
   try {
@@ -146,24 +150,24 @@ onMounted(load)
 <template>
   <div class="page">
     <PortalSurface>
-      <section class="page-card guide">
-        <h3 class="page-title">{{ tr('service.text.printingInstructions') }}</h3>
-        <p v-for="g in guide" :key="g.label">
-          <strong v-if="g.label">{{ g.label }}：</strong>
-          {{ g.text }}
-        </p>
-      </section>
       <section class="page-card">
         <h3 class="page-title">{{ tr('service.text.submitPrintRequest') }}</h3>
+        <details class="guide">
+          <summary>{{ tr('service.text.printingInstructions') }}</summary>
+          <p v-for="(g, i) in guide" :key="i"><strong v-if="g.label">{{ g.label }}：</strong>{{ g.text }}</p>
+        </details>
         <el-form label-position="top" size="large" @submit.prevent="submit">
           <el-form-item :label="tr('service.text.fileToPrint')" required>
-            <FileUpload :key="uploadKey" kind="print" :accept="printAccept" :tip="tr('service.text.allowedFormats', { types: printTypeText })" @uploaded="uploaded" />
+            <FileUpload :key="uploadKey" v-model:uploading="uploading" kind="print" :accept="printAccept" :tip="tr('service.text.allowedFormats', { types: printTypeText })" @uploaded="uploaded" />
           </el-form-item>
           <el-form-item :label="tr('service.text.printMode')" required>
             <el-radio-group v-model="form.colorMode" :disabled="saving">
               <el-radio-button value="BW">{{ tr('service.text.blackAndWhite') }}</el-radio-button>
               <el-radio-button value="COLOR">{{ tr('service.text.color') }}</el-radio-button>
             </el-radio-group>
+          </el-form-item>
+          <el-form-item :label="tr('service.text.copies')" required>
+            <el-input-number v-model="form.copies" :min="1" :max="100" :precision="0" :disabled="saving" />
           </el-form-item>
           <el-form-item :label="tr('service.text.pages')">
             <div>
@@ -173,13 +177,9 @@ onMounted(load)
                 :max="2000"
                 :precision="0"
                 :disabled="isImage || saving"
-                :placeholder="isPdf || !form.fileName ? tr('service.text.autoDetectPdfPages') : tr('service.text.pages')"
               />
               <p class="meta">{{ isImage ? tr('service.text.imageCountsAs1Page') : isPdf || !form.fileName ? tr('service.text.pdfPagesAreDetectedAutomaticallyWhenPossibleEnterThe') : tr('service.text.officePagesHint') }}</p>
             </div>
-          </el-form-item>
-          <el-form-item :label="tr('service.text.copies')" required>
-            <el-input-number v-model="form.copies" :min="1" :max="100" :precision="0" :disabled="saving" />
           </el-form-item>
           <el-form-item :label="tr('common.remark')">
             <el-input v-model="form.note" type="textarea" :rows="3" />
@@ -205,7 +205,7 @@ onMounted(load)
               <el-button link @click="scheduleQuote">{{ tr('service.text.recalculatePrice') }}</el-button>
             </template>
           </div>
-          <el-button class="submit-button" type="primary" native-type="submit" :loading="saving" :disabled="!quote || quoting">
+          <el-button class="submit-button" type="primary" native-type="submit" :loading="saving" :disabled="uploading || !quote || quoting">
             {{ tr('service.text.submitPrintRequest') }}
           </el-button>
         </el-form>
@@ -246,7 +246,10 @@ onMounted(load)
 </template>
 
 <style scoped>
+summary { cursor: pointer; padding: 12px 0; color: var(--xh-primary); }
 .guide {
+  margin-bottom: 14px;
+  padding: 0 10px;
   background: var(--xh-primary-soft);
 }
 .guide p {

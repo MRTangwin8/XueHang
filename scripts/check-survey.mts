@@ -1,5 +1,6 @@
 /** 项目根目录：node --import tsx scripts/check-survey.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
@@ -21,12 +22,14 @@ const sql = execFileSync(process.execPath, [require.resolve('prisma/build/index.
 })
 const sqlite = new (require('better-sqlite3'))(file)
 try { sqlite.exec(sql) } finally { sqlite.close() }
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T12:00:00+09:00') })
 const { buildApp } = await import('../server/src/app.ts')
 const { prisma: db } = await import('../server/src/lib/prisma.ts')
 const { signToken } = await import('../server/src/plugins/auth.ts')
 const { RULES } = await import('../server/src/dict.ts')
 const { startOfZonedDay } = await import('../server/src/lib/time.ts')
 const app = await buildApp({ jobs: false })
+app.addHook('onRequest', async () => { mock.timers.tick(1) })
 let checks = 0
 async function request(token: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, expected = 200) {
   const res = await app.inject({ method, url: '/api/' + path, payload, headers: token ? { authorization: 'Bearer ' + token } : {} })
@@ -63,7 +66,11 @@ try {
   await request(reader, 'POST', surveys, definition, 403)
   const { id } = await request(manager, 'POST', surveys, definition)
   const path = `${surveys}/${id}`
-  await request(manager, 'PUT', path, { ...definition, title: 'Final' })
+  const original = await request(manager, 'GET', path)
+  const revised = await request(manager, 'PUT', path, { ...definition, title: 'Revised', updatedAt: original.updatedAt })
+  await request(manager, 'PUT', path, { ...definition, updatedAt: original.updatedAt }, 409)
+  assert.equal((await request(manager, 'GET', path)).title, 'Revised')
+  await request(manager, 'PUT', path, { ...definition, title: 'Final', updatedAt: revised.updatedAt })
   await request(other, 'GET', path, undefined, 404)
   await request(teacher.token, 'GET', path + '/report', undefined, 403)
   assert.equal((await request(manager, 'POST', path + '/publish')).notified, 3)
@@ -99,6 +106,8 @@ try {
   const mine = `survey/mine/${id}/${group}`
   await request(teacher.token, 'GET', mine, undefined, 404)
   await request(manager, 'POST', path + '/close')
+  await request(manager, 'POST', path + '/sync', undefined, 400)
+  await request(manager, 'POST', path + '/remind', undefined, 400)
   const summary = await request(teacher.token, 'GET', mine)
   assert.equal(summary.count, 3)
   assert.equal(summary.questions[2].average, 4)
@@ -146,22 +155,41 @@ try {
   const roster = await request(manager, 'GET', gp + '/recipients')
   assert.equal(roster.total, 4)
   assert.equal(roster.items.find((r: { name: string }) => r.name === 'A').answers[form.questions[0].id], 5)
+  const [otherTask] = await request(b.token, 'GET', list)
+  const [closing, submitting] = await Promise.all([
+    request(manager, 'POST', gp + '/close').then(() => db.surveyResponse.count({ where: { surveyId: general.id } })),
+    app.inject({ method: 'POST', url: '/api/survey/portal/' + otherTask.id, headers: { authorization: 'Bearer ' + b.token }, payload: { answers: { [form.questions[0].id]: 4 } } }),
+  ])
+  assert.ok([200, 400].includes(submitting.statusCode))
+  assert.equal(closing, submitting.statusCode === 200 ? 2 : 1)
+  assert.equal(await db.surveyResponse.count({ where: { surveyId: general.id } }), closing)
   const publicBody = { ...definition, kind: 'PUBLIC', publicToLead: true, questions: [qs[2]] }
   await request(manager, 'POST', surveys, publicBody, 400)
   const pub = await request(manager, 'POST', surveys, { ...publicBody, anonymous: false })
   const pp = surveys + '/' + pub.id
   await request(manager, 'POST', pp + '/publish')
   const url = 'survey/public/' + (await request(manager, 'GET', pp)).publicToken
+  const { newChallenge } = await import('../server/src/modules/quiz/service.ts')
+  const now = Date.now
+  let expired
+  try {
+    Date.now = () => now() - 31 * 60_000
+    expired = newChallenge()
+  } finally { Date.now = now }
+  const rejection = await request('', 'POST', url, { answers: {}, challengeToken: expired.token, challengeAnswer: '0' }, 400)
+  assert.equal(rejection.code, 'CHALLENGE_EXPIRED')
   const guest = await request('', 'GET', url)
   const payload = { answers: { [guest.questions[0].id]: 5 }, challengeToken: guest.challenge.token,
     challengeAnswer: guest.challenge.question.match(/\d+/g).map(Number).reduce((x: number, y: number) => x + y), phone: '03-1234-5678' }
   await request('', 'POST', url, payload, 400)
   await request('', 'POST', url, { ...payload, consent: true, website: 'test' }, 400)
   await request('', 'POST', url, { ...payload, consent: true })
+  assert.equal((await db.customer.findFirstOrThrow()).phone, payload.phone)
   await request('', 'POST', url, { ...payload, consent: true, phone: '0312345678' })
+  await request('', 'POST', url, { ...payload, consent: true, phone: '＋８１（３）１２３４－５６７８' })
   assert.equal(await db.customer.count(), 1)
-  assert.equal(await db.followUp.count(), 2)
-  assert.equal((await request(manager, 'GET', pp + '/report')).count, 2)
+  assert.equal(await db.followUp.count(), 3)
+  assert.equal((await request(manager, 'GET', pp + '/report')).count, 3)
   await request(manager, 'POST', pp + '/close')
   await request('', 'POST', url, { ...payload, consent: true }, 400)
   console.log('PASS: named survey, deduplication, public consent, CRM and closing')
@@ -220,6 +248,7 @@ try {
   console.log('PASS: personal quiz limits, course entry, deadline, repeat attempts and delayed answers')
   console.log(`${checks} HTTP checks passed`)
 } finally {
+  mock.timers.reset()
   await app.close()
   await db.$disconnect()
   unlinkSync(file)

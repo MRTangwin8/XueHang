@@ -1,11 +1,30 @@
 export default {
   "res": {
-    "title": "Residencia",
-    "list": "Lista de residencias",
-    "cases": "Orientación de residencia",
+    verifyRecord: "Verificar asistencia y registrar orientación",
+    saveCase: "Guardar y marcar como atendido",
+    statMonth: "Mes de referencia",
+    ratePeriod: "Período de asistencia",
+    expiredDays: "Días desde el vencimiento: {n}",
+    searchFirst: "Los filtros cambiaron. Busca antes de exportar.",
+    filingTitle: "Cambios de situación académica: notificar en 14 días",
+    pendingFiling: "Por notificar",
+    filed: "Notificado",
+    fileAction: "Registrar notificación",
+    confirmFiling: "Confirmar registro",
+    filingHint: "Con la gestión de residencia activada, solo se crea una notificación cuando se hace efectiva la baja, expulsión, graduación o finalización del programa de un estudiante con datos de residencia. El plazo vence 14 días después de esa fecha.",
+    noFiling: "No hay cambios pendientes de notificación.",
+    "triggerRate": "Asistencia al avisar",
+    "currentRate": "Asistencia actual",
+    "verify": "Verificar asistencia",
+    "disabled": "El centro ha desactivado los informes para tutores.",
+    "network": "No se pudo cargar el informe. Comprueba tu conexión y vuelve a intentarlo.",
+    "retry": "Reintentar",
+    "title": "Estatus de residencia",
+    "list": "Estatus y vencimientos de residencia",
+    "cases": "Orientación sobre el estatus de residencia",
     "nationality": "Nacionalidad",
     "status": "Estatus de residencia",
-    "expiresAt": "Fin de residencia",
+    "expiresAt": "Vencimiento del permiso de residencia",
     "workPermit": "Permiso de actividad adicional",
     "workPermitAt": "Fecha de autorización",
     "passportExpiresAt": "Vencimiento del pasaporte",
@@ -29,7 +48,7 @@ export default {
     "guardian": "Boletín para tutores",
     "monthly": "Boletín mensual",
     "low": "Alerta de baja asistencia",
-    "expiry": "Aviso de fin de residencia",
+    "expiry": "Aviso de vencimiento del permiso de residencia",
     "monthlyRate": "Asistencia mensual",
     "send": "Enviar enlace",
     "revoke": "Revocar enlace",
@@ -44,12 +63,12 @@ export default {
   "system": {
     "rules": {
       "groups": {
-        "residence": "Residencia",
+        "residence": "Estatus de residencia",
         "guardian": "Boletín para tutores"
       },
       "fields": {
-        "residenceEnabled": "Activar gestión de residencia",
-        "residencePortal": "Mostrar residencia al estudiante",
+        "residenceEnabled": "Activar la gestión del estatus de residencia",
+        "residencePortal": "Mostrar el estatus de residencia al estudiante",
         "residenceRemindDays": "Días de aviso (Intro)",
         "residenceUnitMinutes": "Minutos por unidad",
         "residenceLeaveCounts": "Contar permisos como asistencia",
@@ -66,18 +85,18 @@ export default {
       "residenceStatuses": "Estatus de residencia"
     },
     "permGroups": {
-      "residence": "Residencia"
+      "residence": "Estatus de residencia"
     },
     "perms": {
       "residence": {
-        "view": "Ver residencia",
+        "view": "Ver estatus de residencia",
         "manage": "Editar, exportar y orientar"
       }
     }
   },
   "home": {
     "todos": {
-      "residence": "Orientación de residencia"
+      "residence": "Orientación sobre el estatus de residencia"
     }
   }
 }

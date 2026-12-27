@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import ExcelJS from 'exceljs'
 import { z } from 'zod'
 import { DICTS, RULES } from '../../dict'
+import { stale, zVersion } from '../../lib/version-guard'
 import { audit } from '../../lib/audit'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { workbookBuffer } from '../../lib/excel'
@@ -11,14 +12,17 @@ import { fmtZoned } from '../../lib/time'
 import { hasPerm, perm, scopeWhere, staff, staffOnly, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
 import { aggregate, attendance, dateOnly, historyMonths, remaining } from '../learning/residence'
 import { upgrade } from './upgrade'
+import { withStudent } from '../parttime/alerts'
 
 const date = z.iso.date().transform(d => new Date(d)).nullish()
 const body = z.object({
+  updatedAt: zVersion.nullable(),
   status: z.string().trim().min(1).max(100), expiresAt: date, passportExpiresAt: date,
   workPermit: z.boolean().default(false), workPermitAt: date, cardLast4: z.string().regex(/^[a-zA-Z0-9]{4}$/).nullish(),
   note: z.string().trim().max(2000).refine(v => !/[a-z]{2}\d{8}[a-z]{2}/i.test(v.replace(/[\s-]/g, '')), '请勿填写完整在留卡号').nullish()
 })
 const filter = pageQuery.extend({
+  q: z.string().trim().max(100).optional(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), status: z.string().optional(), classId: zId.optional(),
   days: z.coerce.number().int().min(0).max(3650).optional(), low: z.coerce.number().min(0).max(100).optional(),
   period: z.enum(['current', 'previous', 'recent']).default('current'), sort: z.enum(['current', 'previous', 'recent', 'days', 'studentNo']).default('days'),
@@ -37,6 +41,7 @@ async function list(me: StaffPrincipal, q: z.infer<typeof filter>, lowExport = f
       where: {
         AND: [scopeWhere(me), {
           campusId: id, deletedAt: null, status: { in: ['ENROLLED', 'SUSPENDED'] },
+          ...(q.q && { OR: [{ name: { contains: q.q } }, { studentNo: { contains: q.q } }] }),
           ...(q.status && { residence: { status: q.status } }), ...(q.classId && { classLinks: { some: { classGroupId: q.classId, classGroup: { deletedAt: null } } } })
         }]
       }, select: { ...studentSelect, residenceCases: lowExport && { where: { status: 'OPEN' }, select: { id: true }, take: 1 } }
@@ -56,7 +61,8 @@ async function list(me: StaffPrincipal, q: z.infer<typeof filter>, lowExport = f
       } : m[lowExport && q.period === 'previous' ? 1 : 0]!
       rows.push({
         id: s.id, name: s.name, studentNo: s.studentNo, suspended: RULES.academicEnabled && s.status === 'SUSPENDED', nationality: s.nationality, status: info?.status, days,
-        expiresAt: dateOnly(info?.expiresAt), passportExpiresAt: dateOnly(info?.passportExpiresAt), workPermit: info?.workPermit, ...rates, stats
+        expiresAt: dateOnly(info?.expiresAt), passportExpiresAt: dateOnly(info?.passportExpiresAt), workPermit: info?.workPermit, ...rates, stats,
+        missing: q.period === 'recent' ? m.reduce((n, r) => n + r.missing, 0) : m[q.period === 'previous' ? 1 : 0]!.missing
       })
     }
   }
@@ -96,24 +102,42 @@ export default async function(app: FastifyInstance) {
     return { info: s.residence, months, cumulative: aggregate(months), logs: logs.map(l => ({ ...l, actor: actors.find(a => a.id === l.actorId)?.name })) }
   })
   app.put('/students/:id', manage, async req => {
-    const me = staff(req), { id: studentId } = parse(zIdParam, req.params), data = parse(body, req.body)
+    const me = staff(req), { id: studentId } = parse(zIdParam, req.params), { updatedAt, ...data } = parse(body, req.body)
     if (!data.workPermit) data.workPermitAt = null
-    await prisma.$transaction(async tx => {
+    const version = await withStudent(studentId, scopeWhere(me), async tx => {
       const s = await tx.student.findFirst({ where: { id: studentId, deletedAt: null, ...scopeWhere(me) }, select: { residence: true } })
       if (!s) throw notFound()
+      if (updatedAt !== undefined && updatedAt !== (s.residence?.updatedAt.toISOString() ?? null)) throw stale()
       if (data.status !== s.residence?.status && !(DICTS.residenceStatuses as readonly string[]).includes(data.status)) throw badRequest('参数错误')
       const fields = { ...data, updatedById: me.id }
       const after = await tx.residenceInfo.upsert({ where: { studentId }, create: { studentId, ...fields }, update: fields })
       await tx.residenceLog.create({ data: { studentId, actorId: me.id, before: s.residence && JSON.stringify(s.residence), after: JSON.stringify(after) } })
+      return after.updatedAt
     })
     await audit(req, 'update', 'ResidenceInfo', studentId)
-    return { ok: true }
+    return { ok: true, updatedAt: version }
   })
   app.get('/cases', manage, async req => {
     const q = parse(pageQuery.extend({ status: z.enum(['OPEN', 'CLOSED']).default('OPEN') }), req.query)
     const where = { status: q.status, student: { deletedAt: null, ...scopeWhere(staff(req)) } }
-    const rows = await prisma.residenceCase.findMany({ where, ...pageArgs(q), orderBy: { id: 'desc' }, include: { student: { select: { studentNo: true, name: true } } } })
-    return paged(rows, await prisma.residenceCase.count({ where }), q)
+    const rows = await prisma.residenceCase.findMany({ where, ...pageArgs(q), orderBy: { id: 'desc' }, include: {
+      student: { select: { id: true, studentNo: true, name: true, enrolledAt: true, campus: { select: { timezone: true } } } }
+    } })
+    const batches = new Map<string, typeof rows>()
+    for (const row of rows) {
+      const key = row.month + ':' + row.student.campus.timezone
+      if (!batches.has(key)) batches.set(key, [])
+      batches.get(key)!.push(row)
+    }
+    const current = new Map<number, { rate: number | null; missing: number }>()
+    for (const batch of batches.values()) {
+      const first = batch[0]!
+      const stats = await attendance(batch.map(r => r.student), first.student.campus.timezone, first.month, 1, new Date())
+      for (const r of batch) current.set(r.id, stats.get(r.studentId)![0]!)
+    }
+    const items = rows.map(({ student: { name, studentNo }, ...r }) => ({ ...r, student: { name, studentNo },
+      currentRate: current.get(r.id)!.rate, missing: current.get(r.id)!.missing }))
+    return paged(items, await prisma.residenceCase.count({ where }), q)
   })
   app.post('/cases/:id/close', manage, async req => {
     const me = staff(req), { id } = parse(zIdParam, req.params)

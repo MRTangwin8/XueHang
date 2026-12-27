@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "Los datos o las entrevistas han cambiado. Se guardó el borrador. Revisa la vista previa antes de publicar.",
     menu: {
       list: "Informes de progreso",
       edit: "Editar informe de progreso",
@@ -10,10 +11,10 @@ export default {
     title: "Informe de progreso",
     create: "Crear informe de progreso",
     batchCreate: "Crear informes por clase",
-    batchDone: "Borradores creados: {c}. Alumnos omitidos: {s}.",
-    batchSkipped: "No tienes permiso para crear informes de los siguientes alumnos:",
+    batchDone: "Borradores creados: {c}. Estudiantes omitidos: {s}.",
+    batchSkipped: "No tienes permiso para crear informes de los siguientes estudiantes:",
     selectClass: "Seleccionar clase",
-    selectStudent: "Seleccionar alumno",
+    selectStudent: "Seleccionar estudiante",
     period: "Periodo del informe",
     fromDate: "Fecha de inicio",
     toDate: "Fecha de fin",
@@ -29,16 +30,16 @@ export default {
       PUBLISHED: "Publicado"
     },
     frozenTip: "El informe está publicado. Los datos, comentarios, idiomas y el periodo están bloqueados. Vuelve al borrador para modificarlos.",
-    draftTip: "Solo el personal puede ver los borradores. Al publicar se bloquean los datos y se avisa al alumno.",
+    draftTip: "Solo el personal puede ver los borradores. Al publicar se bloquean los datos y se avisa al estudiante.",
     refreshStats: "Recalcular",
     refreshDone: "Datos recalculados para el periodo seleccionado",
     saveDraft: "Guardar borrador",
     saved: "Guardado",
     publish: "Publicar",
-    publishConfirm: "Al publicar se bloqueará el informe y se avisará al alumno. ¿Publicarlo ahora?",
-    published: "Informe publicado y alumno notificado",
+    publishConfirm: "Al publicar se bloqueará el informe y se avisará al estudiante. ¿Publicarlo ahora?",
+    published: "Informe publicado y estudiante notificado",
     unpublish: "Volver a borrador",
-    unpublishConfirm: "El alumno no podrá ver el informe hasta que se publique de nuevo. ¿Volver a borrador?",
+    unpublishConfirm: "El estudiante no podrá ver el informe hasta que se publique de nuevo. ¿Volver a borrador?",
     unpublished: "El informe vuelve a ser un borrador",
     deleteConfirm: "¿Eliminar este borrador de informe?",
     print: "Imprimir / PDF",
@@ -60,9 +61,9 @@ export default {
       nextGoal: "Objetivos para el próximo periodo"
     },
     preview: {
-      defaultTitle: "Informe de progreso del alumno",
+      defaultTitle: "Informe de progreso del estudiante",
       draftBadge: "Vista previa del borrador",
-      student: "Alumno",
+      student: "Estudiante",
       studentNo: "N.º de matrícula",
       campus: "Sede",
       subjectCategory: "Área de estudio",

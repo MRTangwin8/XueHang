@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "Awaiting school review",
+    checkDocs: "School staff must check outstanding documents",
+    handoff: "Arrival recorded. Ask a staff member with enrollment permission to enroll the student.",
+    remainingDocs: "Required documents: {n} to upload, {review} awaiting review",
+    allSent: "All required documents submitted. Please wait for review.",
+    allChecked: "The school has verified all required documents.",
+    uploaded: "Uploaded. Awaiting school review. No need to submit again.",
+    latestLink: "If you received several emails, use the latest link.",
+    linkSent: "Document upload link sent to {email}",
+    confirmDoc: "Confirm document",
+    noResult: "No result yet",
+    applicantCount: "Applicants",
+    templateRule: "New applicants use the template for their nationality, or the default if none matches.",
+    otherCountries: "Nationalities without a specific template",
+    appliesTo: "Applicable nationalities",
+    itemCount: "Items: {n}",
+    addTemplate: "Add document template",
+    workHint: "Unconfirmed required documents, overdue or due within 7 days",
+    "exportFiltered": "Export filtered results",
+    "replaceFirst": "This item already has five files. Delete the file to replace before requesting a correction.",
+    "exportTerm": "Export entire intake",
+    "lateEntry": "Expected entry is after the COE expires",
+    "fixedAdvisor": "To change the adviser, first change the person responsible for the application",
+    "optional": "Optional",
     "list": "Applicants",
     "CHANGE_TERM": "Change intake term",
     "termWarning": "Changing the term invalidates the document upload link. Send a new link.",
@@ -95,6 +119,8 @@ export default {
     "preview": "Preview",
     "download": "Download",
     "sendBack": "Return for correction",
+    "missingSite": "Set a valid System URL before generating an upload link. ",
+    "askAdmin": "Ask an administrator to set it up.",
     "linkEntry": "Student upload link",
     "linkHint": "Send this link to the student to upload missing or corrected documents. Creating a new link invalidates the old one.",
     "drop": "Upload or drop files here",
@@ -253,7 +279,7 @@ export default {
     "withdrawn": "Withdrawn",
     "arrived": "Arrived",
     "enrolled": "Enrolled",
-    "hint": "Disabling stops public uploads and reminders. The global upload cap also applies. Set the site URL in email settings."
+    "hint": "Disabling stops public uploads and reminders. The global upload cap also applies. Save the System URL in Email (SMTP) settings first."
   },
   "system": {
     "rules": {

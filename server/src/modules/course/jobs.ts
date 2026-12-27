@@ -11,7 +11,7 @@ import { prisma } from '../../lib/prisma'
 import { notifyStudent } from '../../lib/notify'
 import { uploadPath } from '../../lib/upload'
 import { RULES } from '../../dict'
-import { MATERIAL_KINDS, memberIds, syncVisible, visibleUnitWhere } from './service'
+import { visibleContent, memberIds, syncVisible, visibleUnitWhere } from './service'
 
 export async function notifyPublished(now = new Date()) {
   await syncVisible({ publishedAt: null }, now)
@@ -24,26 +24,16 @@ export async function notifyPublished(now = new Date()) {
     take: 300,
   })
   if (!units.length) return 0
-  // 学生能看到的内容：资料，或已发布的测验 / 作业
-  const paperIds = units.flatMap((u) => u.items.map((i) => i.paperId).filter((v): v is number => v != null))
-  const asgIds = units.flatMap((u) => u.items.map((i) => i.assignmentId).filter((v): v is number => v != null))
-  const [papers, asgs] = await Promise.all([
-    paperIds.length ? prisma.paper.findMany({ where: { id: { in: paperIds }, deletedAt: null, status: { in: ['PUBLISHED', 'CLOSED'] } }, select: { id: true } }) : [],
-    asgIds.length ? prisma.assignment.findMany({ where: { id: { in: asgIds }, deletedAt: null, status: { not: 'DRAFT' } }, select: { id: true } }) : [],
-  ])
-  const okPaper = new Set(papers.map((p) => p.id))
-  const okAsg = new Set(asgs.map((a) => a.id))
-  const ready = units.filter((u) =>
-    u.items.some((i) => MATERIAL_KINDS.includes(i.kind) || (i.paperId && okPaper.has(i.paperId)) || (i.assignmentId && okAsg.has(i.assignmentId))),
-  )
-  if (!ready.length) return 0
-  // 先标记，避免任务重叠时重复通知
-  await prisma.courseUnit.updateMany({ where: { id: { in: ready.map((u) => u.id) }, notifiedAt: null }, data: { notifiedAt: now } })
-  // 「我的课程」关闭时只标记不发送（重新开启时不会补发一大批旧通知）
-  if (!RULES.portalModules.includes('course')) return 0
+  const visible = await visibleContent(units.flatMap((u) => u.items))
   const perStudent = new Map<number, { classGroupId: number; className: string; title: string; unitId: number }[]>()
-  for (const u of ready) {
-    for (const sid of await memberIds(u.classGroupId)) {
+  for (const u of units) {
+    const recipients = (await memberIds(u.classGroupId)).filter((sid) => visible(u, sid))
+    if (!recipients.length) continue
+    const claimed = await prisma.courseUnit.updateMany({
+      where: { id: u.id, ...visibleUnitWhere(now), notify: true, notifiedAt: null }, data: { notifiedAt: now },
+    })
+    if (!claimed.count || !RULES.portalModules.includes('course')) continue
+    for (const sid of recipients) {
       ;(perStudent.get(sid) ?? perStudent.set(sid, []).get(sid)!).push({ classGroupId: u.classGroupId, className: u.classGroup.name, title: u.title, unitId: u.id })
     }
   }

@@ -3,7 +3,7 @@
  * 作业多文件上传（图片 / PDF / Office / 录音）。手机拍的照片在上传前压缩到长边 2000px 的 JPEG。
  *   <HwUpload v-model="files" :portal="true" />
  */
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { http } from '@/api/http'
@@ -14,6 +14,12 @@ const { t } = useI18n()
 const files = defineModel<FileRef[]>({ default: () => [] })
 const props = withDefaults(defineProps<{ portal?: boolean; max?: number; disabled?: boolean }>(), { portal: false, max: 20, disabled: false })
 const busy = ref(0)
+const emit = defineEmits<{ 'update:uploading': [value: boolean] }>()
+let active = true
+onBeforeUnmount(() => {
+  active = false
+  if (busy.value) emit('update:uploading', false)
+})
 
 const ACCEPT = 'image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.mp3,.m4a,.wav'
 
@@ -46,14 +52,14 @@ async function upload(opt: UploadRequestOptions) {
     ElMessage.warning(t('homework.upload.tooMany', { n: props.max }))
     return
   }
-  busy.value++
+  if (++busy.value === 1) emit('update:uploading', true)
   try {
     const fd = new FormData()
     fd.append('file', await compress(opt.file))
     const r = await http.post<FileRef>(uploadUrl(props.portal), fd, { timeout: 120000 })
-    files.value = [...files.value, r.data]
+    if (active) files.value = [...files.value, r.data]
   } finally {
-    busy.value--
+    if (--busy.value === 0 && active) emit('update:uploading', false)
   }
 }
 const remove = (i: number) => (files.value = files.value.filter((_, k) => k !== i))

@@ -31,8 +31,8 @@ async function submit() {
 <template>
   <div class="page">
     <div class="page-card" style="max-width: 520px">
-      <h3 class="page-title">{{ t('profile.title') }}</h3>
-      <el-descriptions :column="1" border style="margin-bottom: 16px">
+      <h3 v-if="auth.me?.type === 'staff'" class="page-title">{{ t('profile.title') }}</h3>
+      <el-descriptions v-if="auth.me?.type === 'staff'" :column="1" border style="margin-bottom: 16px">
         <el-descriptions-item :label="t('profile.name')">{{ auth.me?.name }}</el-descriptions-item>
         <el-descriptions-item :label="t('profile.staffNo')">{{ auth.me?.staffNo }}</el-descriptions-item>
         <el-descriptions-item :label="t('common.campus')">{{ auth.me?.campusName }}</el-descriptions-item>
@@ -56,6 +56,6 @@ async function submit() {
         </el-form-item>
       </el-form>
     </div>
-    <LineCard />
+    <LineCard v-if="auth.me?.type === 'staff'" />
   </div>
 </template>

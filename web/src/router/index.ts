@@ -33,7 +33,9 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/portal',
     component: () => import('@/layouts/PortalLayout.vue'),
-    children: [{ path: '', redirect: portalChildren[0]?.path ? `/portal/${portalChildren[0].path}` : '/portal/login' }, ...portalChildren],
+    children: [{ path: '', redirect: portalChildren[0]?.path ? `/portal/${portalChildren[0].path}` : '/portal/login' }, ...portalChildren,
+      { path: 'password', component: () => import('@/views/Profile.vue'), meta: { title: 'profile.changePassword' } },
+    ],
   },
   {
     path: '/',

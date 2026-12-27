@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { audit } from '../../lib/audit'
+import { claimVersion, stale, zVersion } from '../../lib/version-guard'
 import { badRequest, conflict } from '../../lib/errors'
 import { parse, paged, pageArgs, pageQuery, zIdParam } from '../../lib/http'
 import { notifyStudent } from '../../lib/notify'
@@ -74,13 +75,19 @@ export default async function (app: FastifyInstance) {
   app.put('/surveys/:id', guard, async req => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const data = await draft(me, parse(definition, req.body))
-    await prisma.survey.update({
-      where: { id, ...scope(me), status: 'DRAFT' },
-      data: { ...data, questions: { deleteMany: {}, ...data.questions }, targets: { deleteMany: {}, ...data.targets } },
+    const body = parse(definition.extend({ updatedAt: zVersion }), req.body)
+    const data = await draft(me, body)
+    const where = { id, ...scope(me), status: 'DRAFT' }
+    const saved = await prisma.$transaction(async tx => {
+      await claimVersion(body.updatedAt, updatedAt => tx.survey.updateMany({ where: { ...where, updatedAt }, data: { updatedAt: new Date() } }))
+      if (!body.updatedAt) await tx.survey.updateMany({ where, data: { status: 'DRAFT' } })
+      return tx.survey.update({
+        where, select: { id: true, updatedAt: true },
+        data: { ...data, questions: { deleteMany: {}, ...data.questions }, targets: { deleteMany: {}, ...data.targets } },
+      })
     })
     await audit(req, 'update', 'Survey', id)
-    return { id }
+    return saved
   })
   app.delete('/surveys/:id', guard, async req => {
     const { id } = parse(zIdParam, req.params)
@@ -95,20 +102,24 @@ export default async function (app: FastifyInstance) {
     const s = await managed(me, id)
     const now = new Date()
     const isPublic = s.kind === 'PUBLIC'
-    const filter = { id, ...scope(me), updatedAt: s.updatedAt }
+    const filter = { id, ...scope(me) }
     const ids = await prisma.$transaction(async tx => {
       if (action === 'close') {
-        await tx.survey.update({ where: { ...filter, status: 'OPEN' }, data: { status: 'CLOSED' } })
+        const closed = await tx.survey.updateMany({ where: { id, ...scope(me), deletedAt: null, status: 'OPEN' }, data: { status: 'CLOSED' } })
+        if (!closed.count) throw badRequest('问卷未开放或已结束')
         return []
       }
       if (action === 'publish') {
         if (s.status !== 'DRAFT' || (s.closeAt && s.closeAt <= now)) throw badRequest('问卷未开放或已结束')
-        await tx.survey.update({ where: { ...filter, status: 'DRAFT' }, data: {
+        const published = await tx.survey.updateMany({ where: { ...filter, status: 'DRAFT', updatedAt: s.updatedAt }, data: {
           status: 'OPEN', publishedAt: now, publicToken: isPublic ? newToken() : null,
         } })
+        if (!published.count) throw stale()
         return isPublic ? [] : addRecipients(tx, s)
       }
       if (isPublic) throw badRequest('参数错误')
+      const locked = await tx.survey.updateMany({ where: { ...filter, status: 'OPEN' }, data: { status: 'OPEN' } })
+      if (!locked.count) throw badRequest('问卷未开放或已结束')
       assertOpen(s)
       if (action === 'sync') return addRecipients(tx, s)
       if (!RULES.portalModules.includes('survey')) throw badRequest('该功能暂未开放')

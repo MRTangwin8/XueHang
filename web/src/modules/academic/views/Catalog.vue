@@ -54,7 +54,7 @@ function saveCategories() {
       <el-input v-model="search" clearable :placeholder="t('academic.courseSearch')" style="width:200px" @clear="query({ q: undefined })" @keyup.enter="query({ q: search })" />
       <el-button @click="query({ q: search })">{{ t('common.search') }}</el-button><span class="spacer" />
       <el-button v-if="writable && all" @click="draft = [...categories]; changing = true">{{ t('academic.categories') }}</el-button>
-      <el-button v-if="writable" type="primary" @click="edit()">{{ t('common.add') }}</el-button>
+      <el-button v-if="writable" type="primary" @click="edit()">{{ t('academic.addCourse') }}</el-button>
     </div>
     <el-table :data="filtered">
       <template v-if="writable && !rows.length" #empty>

@@ -1,5 +1,6 @@
 import { RULES } from '../../dict'
 import { notFound } from '../../lib/errors'
+import { stale } from '../../lib/version-guard'
 import { prisma, type Tx } from '../../lib/prisma'
 import { fmtZoned } from '../../lib/time'
 import { dateOnly } from '../learning/residence'
@@ -26,10 +27,15 @@ export function policy(s: Person, now = new Date()): Policy {
     changes: s.statusChanges, suspended: s.status === 'SUSPENDED', left: s.leftAt && fmtZoned(s.leftAt, 'YYYY-MM-DD', tz)
   }
 }
-export async function lock(tx: Tx, id: number, scope: object = {}) {
-  const result = await tx.student.updateMany({ where: { id, deletedAt: null, ...scope }, data: { registrarVersion: { increment: 0 } } })
-  if (!result.count) throw notFound()
-  return load(tx, id)
+/** 事务外取版本，首条语句原值占行，避免预览和重算改动学员档案版本。 */
+export async function withStudent<T>(id: number, scope: object, work: (tx: Tx) => Promise<T>) {
+  const where = { id, deletedAt: null, ...scope }
+  const row = await prisma.student.findFirst({ where, select: { updatedAt: true } })
+  if (!row) throw notFound()
+  return prisma.$transaction(async tx => {
+    if (!(await tx.student.updateMany({ where: { ...where, updatedAt: row.updatedAt }, data: row })).count) throw stale()
+    return work(tx)
+  })
 }
 export type Actor = { type: 'staff' | 'student'; id: number }
 async function recipients(tx: Tx, s: Person) {
@@ -59,10 +65,16 @@ export async function recompute(tx: Tx, s: Person, actor?: Actor, now = new Date
     const [first, ...rest] = matches
     for (const row of matches) open.delete(row)
     for (const row of rest) await close(row.id, `已并入 #${first!.id}`)
-    if (!first && rows.some(r => r.status === 'CLOSED' && r.kind === item.kind && overlaps(r, item) && item.toOn <= r.toOn && item.minutes <= r.minutes)) continue
+    if (!first && rows.some(r => r.status === 'CLOSED' && r.handledById != null && r.kind === item.kind && overlaps(r, item) && item.toOn <= r.toOn && item.minutes <= r.minutes)) continue
     const waiting = item.fromOn > p.today && (!first || first.waiting), data = { ...item, waiting }
-    if (first) await tx.partTimeAlert.update({ where: { id: first.id }, data })
-    else await tx.partTimeAlert.create({ data: { studentId, ...data } })
+    if (first) {
+      // 定时重算没有改变核实依据时，保留老师打开的版本。
+      const changed = first.fromOn !== item.fromOn || first.toOn !== item.toOn || first.peakOn !== item.peakOn || first.minutes !== item.minutes
+      if (changed || first.waiting !== waiting) {
+        const updatedAt = changed ? new Date(Math.max(Date.now(), +first.updatedAt + 1)) : first.updatedAt
+        await tx.partTimeAlert.update({ where: { id: first.id }, data: { ...data, updatedAt } })
+      }
+    } else await tx.partTimeAlert.create({ data: { studentId, ...data } })
     const title = '打工时间超过上限', content = `${item.fromOn} – ${item.toOn} · ${+(item.minutes / 60).toFixed(2)} h`
     if (!first && actor?.type !== 'student') await tx.notification.create({ data: { title, studentId, content, link: '/portal/worktime' } })
     if (waiting || (first && !first.waiting)) continue
@@ -74,6 +86,6 @@ export async function recompute(tx: Tx, s: Person, actor?: Actor, now = new Date
 export async function refresh(ids: number[], campusId: number, now: Date, actor?: Actor) {
   for (const id of ids) {
     if (!RULES.residenceEnabled || !RULES.workHoursEnabled) return
-    await prisma.$transaction(async tx => recompute(tx, await lock(tx, id, { campusId }), actor, now))
+    await withStudent(id, { campusId }, async tx => recompute(tx, await load(tx, id), actor, now))
   }
 }

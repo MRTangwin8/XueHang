@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "学生を選択",
+    planHint: "学生を選択すると、志望校、出願状況、指導記録を確認できます。",
+    targetCount: "志望校 {n} 校",
+    addTarget: "志望校を追加",
+    emptyPlan: "この学生の進学計画はまだありません。",
     active: "未アーカイブ",
     limit: "表示は最大500件です。条件を絞り込んでください。",
     title: "進学管理",

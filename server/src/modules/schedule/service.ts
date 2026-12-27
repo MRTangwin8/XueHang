@@ -150,17 +150,23 @@ async function assertEnough(tx: Tx, id: number, need: number) {
 
 /** 加载可约课的课时包（未删除、在读） */
 export async function loadBookablePackage(tx: Tx, id: number) {
-  const p = await tx.vipPackage.findFirst({ where: { id, deletedAt: null }, include: { teachers: true, student: { select: { id: true, name: true, campusId: true } } } })
+  const p = await tx.vipPackage.findFirst({ where: { id, deletedAt: null, student: { deletedAt: null } }, include: { teachers: true, student: { select: { id: true, name: true, campusId: true } } } })
   if (!p) throw notFound('VIP 课时包不存在')
   if (p.status !== 'ACTIVE') throw badRequest('该 VIP 课时包已结业，不能再约课')
   return p
+}
+
+export async function guardBooking(tx: Tx, id: number, hours = 0) {
+  const saved = await tx.vipPackage.updateMany({ where: { id, deletedAt: null, status: 'ACTIVE', student: { deletedAt: null } },
+    data: { pendingHours: { increment: hours } } })
+  if (!saved.count) throw badRequest('该 VIP 课时包已结业，不能再约课')
 }
 
 /** 约课：剩余 → 待确认 */
 export async function reserveHours(tx: Tx, vipPackageId: number, hours: number) {
   if (hours <= 0) return
   await assertEnough(tx, vipPackageId, hours)
-  await tx.vipPackage.update({ where: { id: vipPackageId }, data: { pendingHours: { increment: hours } } })
+  await guardBooking(tx, vipPackageId, hours)
   await assertLedger(tx, vipPackageId, true) // 原子加后回读：并发约课也不会超扣
 }
 
@@ -200,9 +206,9 @@ export async function adjustHours(tx: Tx, vipPackageId: number, delta: number, b
  * 确认课次：SCHEDULED → CONFIRMED，VIP 同步 pending → used。
  * 返回 false 表示该课次已不是 SCHEDULED（被别人抢先确认 / 取消），不做任何改动。
  */
-export async function confirmSession(tx: Tx, sessionId: number, by: 'STUDENT' | 'AUTO' | 'STAFF'): Promise<boolean> {
+export async function confirmSession(tx: Tx, sessionId: number, by: 'STUDENT' | 'AUTO' | 'STAFF', updatedAt?: Date): Promise<boolean> {
   const r = await tx.session.updateMany({
-    where: { id: sessionId, status: 'SCHEDULED' },
+    where: { id: sessionId, status: 'SCHEDULED', updatedAt },
     data: { status: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: by },
   })
   if (r.count === 0) return false

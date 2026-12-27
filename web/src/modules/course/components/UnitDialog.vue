@@ -6,7 +6,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { fmtDateTime, fmtMonthDay, fmtTime } from '@/utils/time'
+import { fmtDateTime, fmtMonthDay, fmtTime, toApi } from '@/utils/time'
 import { courseApi, type SessionRow, type Unit } from '../api'
 
 const { t } = useI18n()
@@ -19,24 +19,28 @@ const form = reactive({
   summary: '',
   sessionId: null as number | null,
   mode: 'draft' as 'draft' | 'now' | 'schedule',
-  publishAt: null as Date | null,
+  publishAt: null as string | null,
   notify: true,
 })
 const sessions = ref<SessionRow[]>([])
 const saving = ref(false)
+let version: string | undefined
+let opened: typeof form
 
 watch(visible, async (v) => {
   if (!v) return
   const e = props.editing
+  version = e?.updatedAt
   const future = e?.publishAt && new Date(e.publishAt) > new Date()
   Object.assign(form, {
     title: e?.title ?? '',
     summary: e?.summary ?? '',
     sessionId: e?.session?.id ?? null,
     mode: !e || e.hidden ? 'draft' : future ? 'schedule' : 'now',
-    publishAt: e?.publishAt ? new Date(e.publishAt) : null,
+    publishAt: e?.publishAt ? fmtDateTime(e.publishAt) : null,
     notify: e?.notify ?? true,
   })
+  opened = { ...form }
   sessions.value = await courseApi.sessions(props.classId)
 })
 
@@ -56,16 +60,22 @@ async function save() {
   const body = {
     title: form.title.trim(),
     summary: form.summary.trim() || null,
-    sessionId: form.sessionId,
+    sessionId: form.sessionId ?? null,
     hidden: form.mode === 'draft',
-    publishAt: form.mode === 'schedule' ? form.publishAt!.toISOString() : null,
+    publishAt: form.mode === 'schedule' ? toApi(form.publishAt!.slice(0, 10), form.publishAt!.slice(11)) : null,
     notify: form.notify,
   }
   saving.value = true
   try {
     let id: number
     if (props.editing) {
-      await courseApi.updateUnit(props.editing.id, body)
+      const patch: Partial<typeof body> = { ...body }
+      for (const key of ['title', 'summary', 'sessionId', 'notify'] as const) if (form[key] === opened[key]) delete patch[key]
+      if (form.mode === opened.mode && form.publishAt === opened.publishAt) {
+        delete patch.hidden
+        delete patch.publishAt
+      }
+      version = (await courseApi.updateUnit(props.editing.id, { ...patch, updatedAt: version })).updatedAt
       id = props.editing.id
     } else {
       id = (await courseApi.createUnit(props.classId, body)).id
@@ -103,7 +113,7 @@ async function save() {
           <el-radio value="now">{{ t('course.unit.publishNow') }}</el-radio>
           <el-radio value="schedule">{{ t('course.unit.publishAt') }}</el-radio>
         </el-radio-group>
-        <el-date-picker v-if="form.mode === 'schedule'" v-model="form.publishAt" type="datetime" format="YYYY-MM-DD HH:mm" :placeholder="t('course.unit.publishAtPh')" class="when" />
+        <el-date-picker v-if="form.mode === 'schedule'" v-model="form.publishAt" type="datetime" value-format="YYYY-MM-DD HH:mm" format="YYYY-MM-DD HH:mm" :placeholder="t('course.unit.publishAtPh')" class="when" />
         <div class="muted tip">{{ form.mode === 'draft' ? t('course.unit.draftTip') : t('course.unit.publishTip') }}</div>
       </el-form-item>
       <el-form-item>

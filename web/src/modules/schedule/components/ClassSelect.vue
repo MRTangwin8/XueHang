@@ -11,8 +11,11 @@ const model = defineModel<number | null | undefined>()
 const emit = defineEmits<{ picked: [cls: ClassGroup | null] }>()
 const list = ref<ClassGroup[]>([])
 
+let request = 0
 async function load() {
+  const seq = ++request
   const r = await scheduleApi.classes({ campusId: props.campusId, status: props.includeFinished ? undefined : 'ACTIVE', pageSize: 500 })
+  if (seq !== request) return
   list.value = r.items
   emitPicked()
 }

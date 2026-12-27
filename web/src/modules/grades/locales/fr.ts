@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "Poursuivre la saisie",
+    viewScores: "Voir les notes",
+    examSettings: "Paramètres de l’épreuve",
     menu: {
       grades: 'Notes',
       detail: 'Détail de l’évaluation',
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: 'Nouvelle évaluation',
-      editTitle: 'Modifier l’évaluation',
+      editTitle: "Paramètres de l’épreuve",
       template: 'Modèle de matières',
       name: 'Nom',
       kind: 'Type',
@@ -76,6 +79,7 @@ export default {
       hidden: 'Masqué',
     },
     detail: {
+      pasteDuplicate: "Ligne {n} : homonyme ou doublon pour {name}. Utilisez le matricule et une seule ligne par élève.",
       entry: 'Saisie des notes',
       scores: 'Relevé de notes',
       analysis: 'Analyse',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} non enregistré(s)',
       nothingToSave: 'Aucune modification à enregistrer',
       savedN: 'Notes enregistrées pour {p1} élèves',
+      saveFirst: 'Enregistrer les notes avant de continuer ?',
+      reload: 'Recharger',
       leaveConfirm: 'Des notes ne sont pas enregistrées. Quitter quand même ?',
       addedN: '{p1} élèves ajoutés',
       removeConfirm: 'Retirer « {p1} » de cette évaluation ? Ses notes seront supprimées.',

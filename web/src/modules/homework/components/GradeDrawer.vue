@@ -15,51 +15,67 @@ import StateTag from './StateTag.vue'
 
 const { t } = useI18n()
 const visible = defineModel<boolean>({ default: false })
-const props = defineProps<{ assignment: Assignment; studentId: number | null; order: number[]; readonly?: boolean }>()
-const emit = defineEmits<{ changed: []; go: [studentId: number] }>()
+const props = defineProps<{ assignment: Assignment; studentId: number | null; order: number[]; readonly?: boolean; queue: boolean; afterGrade: (advance: boolean) => Promise<void> }>()
+const emit = defineEmits<{ go: [studentId: number] }>()
 const isMobile = useIsMobile()
 
 const work = ref<StudentWork | null>(null)
 const loading = ref(false)
+const failed = ref(false)
 const saving = ref(false)
+const uploading = ref(false)
+let request = 0
 const form = reactive({ score: null as number | null, feedback: '', files: [] as FileRef[] })
 
 const latest = computed(() => work.value?.submissions[0] ?? null)
 const older = computed(() => work.value?.submissions.slice(1) ?? [])
 const idx = computed(() => (props.studentId ? props.order.indexOf(props.studentId) : -1))
-const nextId = computed(() => (idx.value >= 0 && idx.value < props.order.length - 1 ? props.order[idx.value + 1] : null))
+const nextId = computed(() => {
+  if (idx.value < 0) return props.queue ? props.order[0] : null
+  return props.order[idx.value + 1] ?? null
+})
 const prevId = computed(() => (idx.value > 0 ? props.order[idx.value - 1] : null))
 const canGrade = computed(() => !props.readonly && !!latest.value && latest.value.status !== 'REPLACED')
+const finish = computed(() => props.queue && props.order.length === 1 && idx.value === 0)
+const canAdvance = computed(() => !!nextId.value || (props.queue && idx.value >= 0))
 
 async function load() {
-  if (!props.studentId) return
+  const seq = ++request
+  failed.value = false
+  if (!props.studentId || !visible.value) { loading.value = false; return }
+  work.value = null
   loading.value = true
   try {
-    work.value = await homeworkApi.studentWork(props.assignment.id, props.studentId)
+    const data = await homeworkApi.studentWork(props.assignment.id, props.studentId)
+    if (seq !== request) return
+    work.value = data
     const l = work.value.submissions[0]
     Object.assign(form, { score: l?.score ?? null, feedback: l?.feedback ?? '', files: l ? [...l.feedbackFiles] : [] })
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
-watch(() => [visible.value, props.studentId], () => visible.value && load(), { immediate: true })
+watch(() => [visible.value, props.studentId], load, { immediate: true })
 
 async function save(action: 'grade' | 'return', thenNext: boolean) {
-  if (!latest.value) return
+  if (!latest.value || uploading.value || saving.value) return
   if (action === 'grade' && props.assignment.maxScore != null && form.score == null) return ElMessage.warning(t('homework.grade.scoreRequired'))
   if (action === 'return' && !form.feedback.trim()) return ElMessage.warning(t('homework.grade.returnNeedsFeedback'))
+  const seq = request
   saving.value = true
   try {
     await homeworkApi.grade(latest.value.id, {
-      action,
+      action, updatedAt: latest.value.updatedAt,
       score: action === 'grade' ? form.score : null,
       feedback: form.feedback.trim() || null,
       feedbackFiles: form.files.map((f) => f.url),
     })
     ElMessage.success(action === 'grade' ? t('homework.grade.graded') : t('homework.grade.returned'))
-    emit('changed')
-    if (thenNext && nextId.value) emit('go', nextId.value)
-    else await load()
+    if (seq !== request || !visible.value) return
+    await props.afterGrade(thenNext)
+    if (seq === request && visible.value) await load()
   } finally {
     saving.value = false
   }
@@ -67,7 +83,7 @@ async function save(action: 'grade' | 'return', thenNext: boolean) {
 </script>
 
 <template>
-  <el-drawer v-model="visible" :size="isMobile ? '100%' : '640px'" append-to-body :with-header="false" class="grade-drawer">
+  <el-drawer v-model="visible" :size="isMobile ? '100%' : '640px'" :close-on-click-modal="!saving" :close-on-press-escape="!saving" append-to-body :with-header="false" class="grade-drawer">
     <div v-loading="loading" class="wrap">
       <div class="head">
         <div>
@@ -80,13 +96,14 @@ async function save(action: 'grade' | 'return', thenNext: boolean) {
         <div class="nav">
           <StateTag v-if="work" :state="work.state" />
           <el-button-group>
-            <el-button :disabled="!prevId" icon="ArrowLeft" @click="prevId && emit('go', prevId)" />
-            <el-button :disabled="!nextId" icon="ArrowRight" @click="nextId && emit('go', nextId)" />
+            <el-button :disabled="uploading || saving || loading || !prevId" icon="ArrowLeft" @click="prevId && emit('go', prevId)" />
+            <el-button :disabled="uploading || saving || loading || !nextId" icon="ArrowRight" @click="nextId && emit('go', nextId)" />
           </el-button-group>
-          <el-button icon="Close" circle @click="visible = false" />
+          <el-button icon="Close" circle :disabled="saving" @click="visible = false" />
         </div>
       </div>
 
+      <el-empty v-if="failed && !loading" :description="t('homework.loadFailed')"><el-button @click="load">{{ t('common.refresh') }}</el-button></el-empty>
       <el-empty v-if="work && !latest" :description="work.exempt ? t('homework.state.EXEMPT') : t('homework.grade.notSubmitted')" />
 
       <template v-if="latest">
@@ -107,14 +124,15 @@ async function save(action: 'grade' | 'return', thenNext: boolean) {
             <span class="muted">/ {{ assignment.maxScore }}</span>
           </div>
           <el-input v-model="form.feedback" type="textarea" :rows="4" maxlength="5000" :placeholder="t('homework.grade.feedbackPh')" />
-          <HwUpload v-model="form.files" />
+          <HwUpload :key="latest.id" v-model="form.files" :disabled="saving" @update:uploading="uploading = $event" />
           <div class="actions">
-            <el-button type="warning" plain :loading="saving" @click="save('return', false)">{{ t('homework.grade.return') }}</el-button>
+            <el-button type="warning" plain :disabled="uploading || assignment.status === 'CLOSED'" :loading="saving" @click="save('return', false)">{{ t('homework.grade.return') }}</el-button>
             <span class="spacer" />
-            <el-button :loading="saving" @click="save('grade', false)">{{ t('homework.grade.save') }}</el-button>
-            <el-button type="primary" :loading="saving" :disabled="!nextId" @click="save('grade', true)">{{ t('homework.grade.saveNext') }}</el-button>
+            <el-button v-if="!finish" :disabled="uploading" :loading="saving" @click="save('grade', false)">{{ t('homework.grade.save') }}</el-button>
+            <el-button v-if="queue && idx < 0 && nextId" type="primary" :disabled="uploading || saving || loading" @click="emit('go', nextId)">{{ t('homework.roster.grade') }} · {{ t('homework.counts.toGrade') }} {{ order.length }}</el-button>
+            <el-button v-else type="primary" :loading="saving" :disabled="uploading || saving || loading || !canAdvance" @click="save('grade', true)">{{ t(finish ? 'homework.grade.finish' : 'homework.grade.saveNext') }}</el-button>
           </div>
-          <div class="muted small">{{ t('homework.grade.hint') }}</div>
+          <div class="muted small">{{ t(assignment.status === 'CLOSED' ? 'homework.grade.reopenFirst' : 'homework.grade.hint') }}</div>
         </section>
 
         <el-collapse v-if="older.length" class="older">
@@ -155,6 +173,10 @@ async function save(action: 'grade' | 'return', thenNext: boolean) {
 .grade-form h4 { margin: 0; }
 .score-row { display: flex; align-items: center; gap: 8px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 768px) {
+  .actions .el-button { margin: 0; min-height: 44px; height: auto; white-space: normal; }
+  .actions .el-button--primary { width: 100%; }
+}
 .spacer { flex: 1; }
 .fb { background: var(--el-fill-color-light); border-radius: 6px; padding: 8px; }
 .fb label { font-size: 12px; color: var(--el-text-color-secondary); }

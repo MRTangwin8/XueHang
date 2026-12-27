@@ -26,4 +26,7 @@ const mobile = useIsMobile()
 .portal-surface :deep(.el-alert) { margin-bottom: 14px; }
 .mobile :deep(.card-grid) { grid-template-columns: minmax(0, 1fr); }
 .mobile :deep(.submit-button) { width: 100%; }
+.mobile :deep(.el-segmented) { display: flex; min-height: 48px; }
+.mobile :deep(.el-segmented__item) { min-width: 0; padding: 4px 6px; }
+.mobile :deep(.el-segmented__item-label) { white-space: normal; overflow-wrap: anywhere; }
 </style>

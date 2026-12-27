@@ -14,7 +14,7 @@ import { staff,student,studentOnly,type StaffPrincipal } from '../../plugins/aut
 import { transaction } from '../academic/registration'
 import { reason,review } from '../academic-grades/service'
 import { snapshot } from '../academic-grades/transcript'
-import { digest } from '../guardian/service'
+import { birthdayDay,digest } from '../guardian/service'
 import { attendance } from './exams'
 import { date,day,invalid,person,serial,studentScope } from './status'
 
@@ -80,7 +80,7 @@ async function issue(tx:Tx,me:StaffPrincipal,b:z.infer<typeof body>) {
     if (s.status!=='ENROLLED' || !b.expectedOn || b.expectedOn<on) throw invalid()
     if ((!p?.requirements || s.academicYear!==p.durationYears || !await eligible(tx,s,on)) && !b.exception) throw badRequest('请填写特批理由')
   }
-  const data={name:lang==='en' && s.nameAlt || s.name,birthday:s.birthday && day(s.birthday,tz),program:lang==='en' && p?.nameEn || p?.name || '',academicYear:s.academicYear,enrolledOn:day(s.enrolledAt,tz),status:s.status,
+  const data={name:lang==='en' && s.nameAlt || s.name,birthday:s.birthday && birthdayDay(s.birthday),program:lang==='en' && p?.nameEn || p?.name || '',academicYear:s.academicYear,enrolledOn:day(s.enrolledAt,tz),status:s.status,
     ...(type==='GRADUATION' && {graduatedOn:s.graduatedOn,diplomaNo:s.diplomaNo}),...(type==='EXPECTED' && {expectedOn:b.expectedOn,exception:b.exception})}
   const salt=(process.env.CERT_SECRET?'env1:':'db1:')+randomBytes(32).toString('hex'), number=await serial(tx,on)
   const tokenHash=digest(await code(tx,salt,true))
@@ -117,7 +117,7 @@ export function certificates(app:FastifyInstance) {
   })
   for (const portal of [false,true]) {
     const path=portal?'/portal/certificates':'/certificates', auth=portal?{preHandler:studentOnly}:review
-    app.get(path,auth,req=>prisma.certificateIssue.findMany({where:portal?{studentId:student(req).id,voidedAt:null}:{student:studentScope(staff(req))},select:{id:true,studentId:true,student:{select:{name:true}},serial:true,type:true,lang:true,issuedOn:true,voidedAt:true,replacesId:true},orderBy:{id:'desc'}}))
+    app.get(path,auth,req=>prisma.certificateIssue.findMany({where:portal?{studentId:student(req).id,voidedAt:null}:{student:studentScope(staff(req))},select:{id:true,studentId:true,student:{select:{name:true,studentNo:true}},serial:true,type:true,lang:true,issuedOn:true,voidedAt:true,replacesId:true},orderBy:{id:'desc'}}))
     app.get(path+'/:id',auth,async(req,reply)=>{
       reply.header('Cache-Control','no-store')
       const row=await prisma.certificateIssue.findFirst({where:{id:parse(zIdParam,req.params).id,voidedAt:null,...(portal?{studentId:student(req).id}:{student:studentScope(staff(req))})}})

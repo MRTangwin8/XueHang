@@ -1,5 +1,9 @@
 export default {
   gradebook: {
+    incomplete: '未录齐', unsaved: '修改冲突，尚未保存', latest: '当前值：{value}', accept: '采用最新值', retry: '核对后重试',
+    denied: "没有权限查看这个班的成绩册。",
+    missingBook: "找不到这个班或成绩册。",
+    unpublished: "以下测验尚未发布，不计入总评：{names}",
     title: '成绩册', portal: '班课成绩', group: '班课', search: '搜索班课、校区或主讲老师', finished: '已结课',
     new: '未建立', published: '已发布', draft: '未发布', publish: '向学员发布', empty: '暂时没有已发布的班课成绩',
     start: '先设置分类、权重和计分规则，保存后即可添加成绩项。', setup: '建立成绩册', settings: '成绩册设置',

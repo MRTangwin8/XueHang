@@ -72,7 +72,7 @@ async function save() {
   load()
 }
 async function toggleActive(p: Product) {
-  await ordersApi.updateProduct(p.id, { ...p, active: !p.active, itemIds: p.itemIds })
+  await ordersApi.setProductActive(p.id, !p.active)
   ElMessage.success(p.active ? t('orders.messages.disabled') : t('orders.messages.enabled'))
   load()
 }
@@ -126,41 +126,41 @@ async function remove(p: Product) {
       <el-table-column prop="name" :label="t('orders.messages.name2', { p1: noun })" min-width="200" />
       <el-table-column prop="category" :label="t('orders.messages.subjectCategory')" width="110" />
       <el-table-column :label="t('orders.messages.price')" width="120" align="right">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           {{ money(row.price) }}
         </template>
       </el-table-column>
       <template v-if="isPkg">
         <el-table-column :label="t('orders.messages.listPrice')" width="120" align="right">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ row.originalPrice ? money(row.originalPrice) : '' }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.includesVip')" width="80">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             {{ hours(row.vipHours) }}
           </template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.includedSingleTermCourses')" min-width="240">
-          <template #default="{ row }">
+          <template #default="{ row }: any">
             <el-tag v-for="i in row.items" :key="i.id" size="small" effect="plain" class="item-tag" disable-transitions>{{ i.name }}</el-tag>
             <span v-if="!row.items.length" class="muted">—</span>
           </template>
         </el-table-column>
       </template>
       <el-table-column :label="t('common.campus')" width="100">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           {{ row.campus?.name ?? t('orders.messages.allCampuses') }}
         </template>
       </el-table-column>
       <el-table-column prop="sort" :label="t('orders.messages.sortOrder')" width="70" />
       <el-table-column :label="t('orders.messages.enable')" width="70">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <el-switch :model-value="row.active" size="small" @change="toggleActive(P(row))" />
         </template>
       </el-table-column>
       <el-table-column :label="t('common.operation')" width="120" fixed="right">
-        <template #default="{ row }">
+        <template #default="{ row }: any">
           <el-button link type="primary" @click="openEdit(P(row))">{{ t('common.edit') }}</el-button>
           <el-button link type="danger" @click="remove(P(row))">{{ t('common.delete') }}</el-button>
         </template>

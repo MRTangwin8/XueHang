@@ -8,7 +8,8 @@ import type { FastifyInstance } from 'fastify'
 import { recomputeLater } from '../learning/alerts'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { digest, stale, zVersion } from '../../lib/version-guard'
+import { prisma, type Tx } from '../../lib/prisma'
 import { pageArgs, pageQuery, paged, parse, zIdParam } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
@@ -17,10 +18,9 @@ import { fmtZoned } from '../../lib/time'
 import { saveUpload } from '../../lib/upload'
 import { assessmentScope } from '../grades/service'
 import { currentTarget, gradedScores, homeworkToGrades } from './togrades'
-import { campusTz } from '../service/util'
 import { campusLimit, hasPerm, perm, staff, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
 import {
-  bindFiles, canManage, effectiveDue, latestByStudent, parseFiles, pendingHomework, rosterOf, scopeWhere, stateOf, submitBlock, summarize, zFileUrls,
+  bindFiles, canManage, effectiveDue, latestByStudent, parseFiles, pendingHomework, pendingWhere, rosterOf, scopeWhere, stateOf, submitBlock, summarize, zFileUrls,
   type AsgCore,
 } from './service'
 
@@ -64,9 +64,15 @@ async function names(rows: { classGroupId: number | null; vipPackageId: number |
   }
 }
 
+// 提交、批改和催交也会更新父记录，只有表单内容变了才拦截旧编辑。
+function editDigest(a: Prisma.AssignmentGetPayload<object>) {
+  return digest([a.title, a.body, a.attachments, a.dueAt, a.allowLate, a.allowResubmit, a.submitType, a.maxScore])
+}
+
 function asgDto(a: AsgRow, n: Awaited<ReturnType<typeof names>>) {
   return {
     id: a.id,
+    updatedAt: a.updatedAt, editDigest: editDigest(a),
     title: a.title,
     body: a.body,
     attachments: parseFiles(a.attachments),
@@ -99,20 +105,23 @@ async function loadAsg(me: StaffPrincipal, id: number, write = true) {
   return a
 }
 
-/** 发布：固化应交名单并通知学员 */
-async function publish(a: { id: number; title: string; dueAt: Date; campusId: number; classGroupId: number | null; vipPackageId: number | null }) {
-  const roster = await rosterOf(a)
+async function lockAssignment(tx: Tx, id: number) {
+  const lock = await tx.assignment.updateMany({ where: { id, deletedAt: null }, data: { updatedAt: new Date() } })
+  if (!lock.count) throw notFound('作业不存在')
+}
+
+async function publish(tx: Tx, id: number) {
+  const r = await tx.assignment.updateMany({ where: { id, deletedAt: null, status: 'DRAFT' }, data: { status: 'PUBLISHED', publishedAt: new Date() } })
+  if (!r.count) throw stale()
+  const a = await tx.assignment.findUniqueOrThrow({ where: { id } })
+  const roster = await rosterOf(a, tx)
   if (!roster.length) throw badRequest('名单里还没有学员，不能发布')
-  const now = new Date()
-  const done = await prisma.$transaction(async (tx) => {
-    const r = await tx.assignment.updateMany({ where: { id: a.id, status: 'DRAFT' }, data: { status: 'PUBLISHED', publishedAt: now } })
-    if (!r.count) return false
-    await tx.assignmentTarget.createMany({ data: roster.map((studentId) => ({ assignmentId: a.id, studentId })) })
-    return true
-  })
-  if (!done) return
-  const tz = await campusTz(a.campusId)
-  const due = fmtZoned(a.dueAt, 'MM-DD HH:mm', tz)
+  await tx.assignmentTarget.createMany({ data: roster.map((studentId) => ({ assignmentId: id, studentId })) })
+  return { a, roster }
+}
+
+async function notifyPublished({ a, roster }: Awaited<ReturnType<typeof publish>>) {
+  const due = fmtZoned(a.dueAt, 'MM-DD HH:mm')
   for (const sid of roster) void notifyStudent(sid, `新作业：${a.title}`, { content: `截止：${due}`, link: `/portal/homework/${a.id}` }).catch(() => undefined)
 }
 
@@ -124,6 +133,7 @@ function subDto(s: Prisma.SubmissionGetPayload<object>, forStudent = false) {
   const showFeedback = !forStudent || s.status === 'GRADED' || s.status === 'RETURNED'
   return {
     id: s.id,
+    updatedAt: s.gradedAt ?? s.submittedAt,
     version: s.version,
     text: s.text,
     files: parseFiles(s.files),
@@ -202,7 +212,7 @@ export default async function (app: FastifyInstance) {
     if (q.status) where.status = q.status
     if (q.classGroupId) where.classGroupId = q.classGroupId
     if (q.q) where.title = { contains: q.q }
-    if (q.todo) where.submissions = { some: { status: 'SUBMITTED' } }
+    if (q.todo) Object.assign(where, await pendingWhere(where))
     const [total, rows] = await Promise.all([
       prisma.assignment.count({ where }),
       prisma.assignment.findMany({ where, include: asgInclude, orderBy: [{ dueAt: 'desc' }, { id: 'desc' }], ...pageArgs(q) }),
@@ -244,7 +254,7 @@ export default async function (app: FastifyInstance) {
       core = { campusId: g.campusId, teacherId: g.teacherId ?? me.id, createdById: me.id, classGroupId: g.id, sessionId: null, vipPackageId: null }
       if (!(await canManage(me, { ...core, createdById: null, teacherId: g.teacherId }))) throw forbidden('只能给本人任课的班级布置作业')
     } else throw badRequest('请选择课次或班课')
-    const a = await prisma.$transaction(async (tx) => {
+    const { a, published } = await prisma.$transaction(async (tx) => {
       const created = await tx.assignment.create({
         data: {
           ...core,
@@ -253,32 +263,45 @@ export default async function (app: FastifyInstance) {
         },
       })
       const files = await bindFiles(tx, b.attachments, { userId: me.id }, { role: 'ATTACHMENT', assignmentId: created.id })
-      return tx.assignment.update({ where: { id: created.id }, data: { attachments: files.length ? JSON.stringify(files) : null } })
+      await tx.assignment.update({ where: { id: created.id }, data: { attachments: files.length ? JSON.stringify(files) : null } })
+      return { a: created, published: b.publish ? await publish(tx, created.id) : null }
     })
     await audit(req, 'create', 'Assignment', a.id)
-    if (b.publish) await publish(a)
+    if (published) await notifyPublished(published)
     return { id: a.id }
   })
 
   app.put('/assignments/:id', { preHandler: any }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(asgBody, req.body)
+    const b = parse(asgBody.extend({ updatedAt: zVersion, editDigest: z.string().optional() }), req.body)
     await loadAsg(me, id)
-    await prisma.$transaction(async (tx) => {
-      const files = await bindFiles(tx, b.attachments, { userId: me.id }, { role: 'ATTACHMENT', assignmentId: id })
-      await tx.assignment.update({
+    const saved = await prisma.$transaction(async (tx) => {
+      const locked = await tx.assignment.updateMany({
+        where: { id, deletedAt: null, ...(b.updatedAt && !b.editDigest ? { updatedAt: b.updatedAt } : {}) }, data: { updatedAt: new Date() },
+      })
+      if (!locked.count) throw stale()
+      const a = await tx.assignment.findUniqueOrThrow({ where: { id } })
+      if (b.updatedAt && b.editDigest && b.editDigest !== editDigest(a)) throw stale()
+      if ((b.maxScore ?? null) !== a.maxScore) {
+        const subs = await tx.submission.findMany({ where: { assignmentId: id }, select: { studentId: true, version: true, score: true } })
+        for (const s of latestByStudent(subs).values()) {
+          if (s.score != null && (b.maxScore == null || s.score > b.maxScore)) throw badRequest('满分不能低于已录入的分数')
+        }
+      }
+      const files = await bindFiles(tx, b.attachments, { userId: me.id }, { role: 'ATTACHMENT', assignmentId: id, retained: parseFiles(a.attachments) })
+      return tx.assignment.update({
         where: { id },
         data: {
           title: b.title, body: b.body ?? null, dueAt: b.dueAt, allowLate: b.allowLate, allowResubmit: b.allowResubmit,
           submitType: b.submitType, maxScore: b.maxScore ?? null, attachments: files.length ? JSON.stringify(files) : null,
           // 改了截止时间：截止前提醒重新发
-          dueRemindedAt: null,
+          dueRemindedAt: +a.dueAt === +b.dueAt ? undefined : null,
         },
       })
     })
     await audit(req, 'update', 'Assignment', id)
-    return { ok: true }
+    return { ok: true, updatedAt: saved.updatedAt, editDigest: editDigest(saved) }
   })
 
   /** 发布 / 结束 / 重新开放 */
@@ -287,10 +310,11 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const { status } = parse(z.object({ status: z.enum(['PUBLISHED', 'CLOSED']) }), req.body)
     const a = await loadAsg(me, id)
-    if (status === 'PUBLISHED' && a.status === 'DRAFT') await publish(a)
-    else if (status === 'PUBLISHED' && a.status === 'CLOSED') await prisma.assignment.update({ where: { id }, data: { status: 'PUBLISHED' } })
-    else if (status === 'CLOSED' && a.status === 'PUBLISHED') await prisma.assignment.update({ where: { id }, data: { status: 'CLOSED' } })
-    else throw badRequest('当前状态不能这样操作')
+    if (status === 'PUBLISHED' && a.status === 'DRAFT') await notifyPublished(await prisma.$transaction((tx) => publish(tx, id)))
+    else if ((status === 'PUBLISHED' && a.status === 'CLOSED') || (status === 'CLOSED' && a.status === 'PUBLISHED')) {
+      const changed = await prisma.assignment.updateMany({ where: { id, status: a.status, deletedAt: null }, data: { status } })
+      if (!changed.count) throw stale()
+    } else throw badRequest('当前状态不能这样操作')
     await audit(req, 'update', 'Assignment', id, { status })
     return { ok: true }
   })
@@ -299,8 +323,11 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     await loadAsg(me, id)
-    if (await prisma.submission.count({ where: { assignmentId: id } })) throw badRequest('已有学员提交，不能删除；可以结束作业')
-    await prisma.assignment.update({ where: { id }, data: { deletedAt: new Date() } })
+    await prisma.$transaction(async (tx) => {
+      await lockAssignment(tx, id)
+      if (await tx.submission.count({ where: { assignmentId: id } })) throw badRequest('已有学员提交，不能删除；可以结束作业')
+      await tx.assignment.update({ where: { id }, data: { deletedAt: new Date() } })
+    })
     await audit(req, 'delete', 'Assignment', id)
     return { ok: true }
   })
@@ -342,11 +369,12 @@ export default async function (app: FastifyInstance) {
   /** 成绩转入：当前已转入的考试、可并入的考试（同校区、数据范围内，本班的排前面）、已打分人数 */
   app.get('/assignments/:id/grade-targets', { preHandler: any }, async (req) => {
     const me = staff(req)
+    if (!hasPerm(me, 'grade.manage')) throw forbidden('需要「成绩管理：创建 / 编辑考试」权限')
     const { id } = parse(zIdParam, req.params)
     const a = await loadAsg(me, id, false)
     const classId = a.classGroupId ?? a.session?.classGroupId ?? null
     const [current, graded, list] = await Promise.all([
-      currentTarget(a),
+      currentTarget(me, a),
       gradedScores(id),
       prisma.assessment.findMany({
         where: { deletedAt: null, campusId: a.campusId, AND: [assessmentScope(me)] },
@@ -368,6 +396,7 @@ export default async function (app: FastifyInstance) {
     const b = parse(
       z.object({
         mode: z.enum(['new', 'append']).default('new'),
+        expectedTargetId: z.number().int().positive().nullable().optional(),
         assessmentId: z.coerce.number().int().positive().nullable().optional(),
         kind: z.string().trim().min(1).max(30),
         examDate: z.coerce.date(),
@@ -394,8 +423,7 @@ export default async function (app: FastifyInstance) {
     const add = ok.filter((s) => !exist.has(s))
     if (add.length) await prisma.assignmentTarget.createMany({ data: add.map((studentId) => ({ assignmentId: id, studentId })) })
     if (a.status === 'PUBLISHED') {
-      const tz = await campusTz(a.campusId)
-      for (const sid of add) void notifyStudent(sid, `新作业：${a.title}`, { content: `截止：${fmtZoned(a.dueAt, 'MM-DD HH:mm', tz)}`, link: `/portal/homework/${a.id}` }).catch(() => undefined)
+      for (const sid of add) void notifyStudent(sid, `新作业：${a.title}`, { content: `截止：${fmtZoned(a.dueAt, 'MM-DD HH:mm')}`, link: `/portal/homework/${a.id}` }).catch(() => undefined)
     }
     await audit(req, 'update', 'Assignment', id, { addTargets: add })
     return { added: add.length }
@@ -441,6 +469,7 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const b = parse(
       z.object({
+        updatedAt: zVersion,
         action: z.enum(['grade', 'return']),
         score: z.coerce.number().int().min(0).nullable().optional(),
         feedback: z.string().trim().max(5000).nullable().optional(),
@@ -448,28 +477,35 @@ export default async function (app: FastifyInstance) {
       }),
       req.body,
     )
-    const s = await prisma.submission.findUnique({ where: { id } })
-    if (!s) throw notFound('提交记录不存在')
-    const a = await loadAsg(me, s.assignmentId)
-    const newer = await prisma.submission.count({ where: { assignmentId: s.assignmentId, studentId: s.studentId, version: { gt: s.version } } })
-    if (newer || s.status === 'REPLACED') throw badRequest('学员已经重新提交，请批改最新的一次')
-    let score: number | null = null
-    if (b.action === 'grade' && a.maxScore != null) {
-      if (b.score == null) throw badRequest('请填写分数')
-      if (b.score > a.maxScore) throw badRequest('得分必须在 0 到 {0} 之间'.replace('{0}', String(a.maxScore)))
-      score = b.score
-    }
-    if (b.action === 'return' && !b.feedback) throw badRequest('退回时请写明需要修改的地方')
-    const status = b.action === 'grade' ? 'GRADED' : 'RETURNED'
-    await prisma.$transaction(async (tx) => {
-      const files = await bindFiles(tx, b.feedbackFiles, { userId: me.id }, { role: 'FEEDBACK', assignmentId: a.id, submissionId: s.id })
-      await tx.submission.update({
-        where: { id },
+    const source = await prisma.submission.findUnique({ where: { id }, select: { assignmentId: true } })
+    if (!source) throw notFound('提交记录不存在')
+    await loadAsg(me, source.assignmentId)
+    const { a, s, status, score } = await prisma.$transaction(async (tx) => {
+      await lockAssignment(tx, source.assignmentId)
+      const a = await tx.assignment.findUniqueOrThrow({ where: { id: source.assignmentId } })
+      const s = await tx.submission.findUniqueOrThrow({ where: { id } })
+      if (b.updatedAt && +new Date(b.updatedAt) !== +(s.gradedAt ?? s.submittedAt)) throw stale()
+      if (b.action === 'return' && a.status !== 'PUBLISHED') throw badRequest('请先重新开放作业，再退回重交')
+      const newer = await tx.submission.count({ where: { assignmentId: s.assignmentId, studentId: s.studentId, version: { gt: s.version } } })
+      if (newer || s.status === 'REPLACED') throw badRequest('学员已经重新提交，请批改最新的一次')
+      let score: number | null = null
+      if (b.action === 'grade' && a.maxScore != null) {
+        if (b.score == null) throw badRequest('请填写分数')
+        if (b.score > a.maxScore) throw badRequest('得分必须在 0 到 {0} 之间'.replace('{0}', String(a.maxScore)))
+        score = b.score
+      }
+      if (b.action === 'return' && !b.feedback) throw badRequest('退回时请写明需要修改的地方')
+      const status = b.action === 'grade' ? 'GRADED' : 'RETURNED'
+      const files = await bindFiles(tx, b.feedbackFiles, { userId: me.id }, { role: 'FEEDBACK', assignmentId: a.id, submissionId: s.id, retained: parseFiles(s.feedbackFiles) })
+      const changed = await tx.submission.updateMany({
+        where: { id, status: s.status, gradedAt: s.gradedAt },
         data: {
           status, score: b.action === 'grade' ? score : s.score, feedback: b.feedback ?? null,
           feedbackFiles: files.length ? JSON.stringify(files) : null, gradedById: me.id, gradedAt: new Date(),
         },
       })
+      if (!changed.count) throw stale()
+      return { a, s, status, score }
     })
     if (s.status !== status) {
       const title = status === 'GRADED' ? `作业已批改：${a.title}` : `作业被退回，请修改后重新提交：${a.title}`
@@ -496,10 +532,13 @@ export default async function (app: FastifyInstance) {
       return st === 'TODO' || st === 'RETURNED'
     })
     if (!pending.length) throw badRequest('所有学员都已提交')
-    await prisma.assignment.update({ where: { id }, data: { remindedAt: new Date() } })
-    const tz = await campusTz(a.campusId)
+    const claimed = await prisma.assignment.updateMany({
+      where: { id, deletedAt: null, status: 'PUBLISHED', OR: [{ remindedAt: null }, { remindedAt: { lte: new Date(Date.now() - 3_600_000) } }] },
+      data: { remindedAt: new Date() },
+    })
+    if (!claimed.count) throw badRequest('1 小时内已经催交过了，请稍后再试')
     for (const t of pending)
-      void notifyStudent(t.studentId, `请尽快提交作业：${a.title}`, { content: `截止：${fmtZoned(effectiveDue(a, t), 'MM-DD HH:mm', tz)}`, link: `/portal/homework/${a.id}` }).catch(() => undefined)
+      void notifyStudent(t.studentId, `请尽快提交作业：${a.title}`, { content: `截止：${fmtZoned(effectiveDue(a, t), 'MM-DD HH:mm')}`, link: `/portal/homework/${a.id}` }).catch(() => undefined)
     await audit(req, 'update', 'Assignment', id, { remind: pending.length })
     return { count: pending.length }
   })
@@ -509,13 +548,10 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const where = await pendingHomework(me)
     const rows = await prisma.assignment.findMany({ where, include: asgInclude, orderBy: { dueAt: 'asc' }, take: 100 })
-    const [n, counts, oldest] = await Promise.all([
-      names(rows),
-      summarize(rows.map((r) => r.id)),
-      prisma.submission.groupBy({ by: ['assignmentId'], where: { assignmentId: { in: rows.map((r) => r.id) }, status: 'SUBMITTED' }, _min: { submittedAt: true } }),
-    ])
-    const oldestBy = new Map(oldest.map((o) => [o.assignmentId, o._min.submittedAt]))
+    const oldestBy = new Map<number, Date>()
+    const [n, counts] = await Promise.all([names(rows), summarize(rows.map((r) => r.id), oldestBy)])
     const homework = rows
+      .filter((r) => counts.get(r.id)?.toGrade)
       .map((r) => ({ ...asgDto(r, n), counts: counts.get(r.id), oldestAt: oldestBy.get(r.id) ?? null }))
       .sort((x, y) => (x.oldestAt?.getTime() ?? 0) - (y.oldestAt?.getTime() ?? 0))
 
@@ -607,7 +643,7 @@ export default async function (app: FastifyInstance) {
     const n = await names([a])
     const dto = asgDto(a, n)
     return {
-      id: a.id, title: a.title, body: a.body, attachments: dto.attachments, dueAt: effectiveDue(a, t), allowLate: a.allowLate,
+      id: a.id, updatedAt: subs[0]?.gradedAt ?? subs[0]?.submittedAt ?? t.createdAt, title: a.title, body: a.body, attachments: dto.attachments, dueAt: effectiveDue(a, t), allowLate: a.allowLate,
       allowResubmit: a.allowResubmit, submitType: a.submitType, maxScore: a.maxScore, status: a.status,
       classGroupName: dto.classGroupName, teacherName: dto.teacherName, session: a.session,
       exempt: t.exempt, state: stateOf(t.exempt, subs[0]), block: submitBlock(a, t, subs[0]),
@@ -618,25 +654,30 @@ export default async function (app: FastifyInstance) {
   app.post('/portal/:id/submit', { preHandler: studentOnly }, async (req) => {
     const me = student(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(z.object({ text: z.string().trim().max(20000).nullable().optional(), files: zFileUrls }), req.body)
-    const t = await prisma.assignmentTarget.findUnique({
-      where: { assignmentId_studentId: { assignmentId: id, studentId: me.id } },
-      include: { assignment: true },
-    })
-    if (!t) throw notFound('作业不存在')
-    const a = t.assignment
-    const latest = await prisma.submission.findFirst({ where: { assignmentId: id, studentId: me.id }, orderBy: { version: 'desc' } })
-    const block = submitBlock(a, t, latest)
-    if (block) throw badRequest(block)
-    const text = b.text || null
-    if (a.submitType === 'text' && !text) throw badRequest('请填写作业内容')
-    if (a.submitType === 'file' && !b.files.length) throw badRequest('请上传作业文件')
-    if (!text && !b.files.length) throw badRequest('请填写内容或上传文件')
-    if (latest?.status === 'SUBMITTED' && Date.now() - latest.submittedAt.getTime() < 10_000) throw badRequest('刚刚已经提交过了')
-    const now = new Date()
-    const returned = latest?.status === 'RETURNED'
+    const b = parse(z.object({ updatedAt: zVersion, text: z.string().trim().max(20000).nullable().optional(), files: zFileUrls }), req.body)
     const sub = await prisma.$transaction(async (tx) => {
-      if (latest?.status === 'SUBMITTED') await tx.submission.update({ where: { id: latest.id }, data: { status: 'REPLACED' } })
+      await lockAssignment(tx, id)
+      const t = await tx.assignmentTarget.findUnique({
+        where: { assignmentId_studentId: { assignmentId: id, studentId: me.id } },
+        include: { assignment: true },
+      })
+      if (!t) throw notFound('作业不存在')
+      const a = t.assignment
+      const latest = await tx.submission.findFirst({ where: { assignmentId: id, studentId: me.id }, orderBy: { version: 'desc' } })
+      if (b.updatedAt && Date.parse(b.updatedAt) !== +(latest?.gradedAt ?? latest?.submittedAt ?? t.createdAt)) throw stale()
+      const block = submitBlock(a, t, latest)
+      if (block) throw badRequest(block)
+      const text = b.text || null
+      if (a.submitType === 'text' && !text) throw badRequest('请填写作业内容')
+      if (a.submitType === 'file' && !b.files.length) throw badRequest('请上传作业文件')
+      if (!text && !b.files.length) throw badRequest('请填写内容或上传文件')
+      if (latest?.status === 'SUBMITTED' && Date.now() - latest.submittedAt.getTime() < 10_000) throw badRequest('刚刚已经提交过了')
+      const now = new Date()
+      const returned = latest?.status === 'RETURNED'
+      if (latest?.status === 'SUBMITTED') {
+        const changed = await tx.submission.updateMany({ where: { id: latest.id, status: 'SUBMITTED' }, data: { status: 'REPLACED' } })
+        if (!changed.count) throw stale()
+      }
       const created = await tx.submission.create({
         data: { assignmentId: id, studentId: me.id, version: (latest?.version ?? 0) + 1, text, submittedAt: now, late: !returned && now > effectiveDue(a, t) },
       })

@@ -25,10 +25,10 @@ export default {
     copied: "URL kopiert",
     copyManual: "Kopieren Sie die obige URL manuell",
     hook: "Adresse unter Webhook URL einfügen und Use webhook einschalten. Benachrichtigungen aktivieren und auf Verify klicken.",
-    noSite: "Geben Sie zuerst die System-URL unter Systemeinstellungen → E-Mail-Einstellungen ein.",
+    noSite: "Geben Sie zuerst die System-URL unter „E-Mail-Einstellungen (SMTP)“ ein.",
     third: "3. Benachrichtigungen auswählen und aktivieren",
     enabled: "LINE-Benachrichtigungen aktivieren",
-    privacy: "Unterrichtserinnerungen und Ankündigungen enthalten Titel und Text. Sonstige Nachrichten zeigen nur Kategorie und Anmeldelink.",
+    privacy: "Unterrichtserinnerungen enthalten Titel und Text, Kursankündigungen nur den Titel. Sonstige Benachrichtigungen zeigen nur die Kategorie und den Anmeldelink.",
     kinds: {
       schedule: "Unterrichtsänderungen und Erinnerungen",
       notice: "Ankündigungen",

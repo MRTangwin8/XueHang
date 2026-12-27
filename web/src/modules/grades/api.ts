@@ -12,6 +12,7 @@ export interface IdName { id: number; name: string }
 export interface Summary {
   students: number
   entered: number
+  completed: number
   absent: number
   fullMark: number
   avg: number | null
@@ -20,6 +21,7 @@ export interface Summary {
 }
 
 export interface AssessmentRow {
+  updatedAt: string
   id: number
   name: string
   kind: string
@@ -37,6 +39,7 @@ export interface AssessmentRow {
 }
 
 export interface ScoreRow {
+  updatedAt: string
   studentId: number
   student: { id: number; name: string; studentNo: string; deletedAt: string | null }
   scores: Record<string, number>
@@ -59,6 +62,7 @@ export interface SubjectStat {
 }
 
 export interface AssessmentDetail extends Omit<AssessmentRow, 'summary'> {
+  configVersion: string
   rows: ScoreRow[]
   stats: { summary: Summary; subjects: SubjectStat[]; bands: number[] }
   canManage: boolean
@@ -97,6 +101,7 @@ export interface PresetSummary {
 }
 
 export interface AssessmentBody {
+  updatedAt?: string
   name: string
   kind: string
   examDate: string
@@ -113,17 +118,17 @@ export const gradesApi = {
   get: (id: number) => api.get<AssessmentDetail>(`/grades/assessments/${id}`),
   create: (body: AssessmentBody) => api.post<{ id: number }>('/grades/assessments', body),
   update: (id: number, body: AssessmentBody) => api.put(`/grades/assessments/${id}`, body),
-  publish: (id: number, published: boolean) => api.post(`/grades/assessments/${id}/publish`, { published }),
-  remove: (id: number) => api.delete(`/grades/assessments/${id}`),
+  publish: (id: number, published: boolean, updatedAt?: string) => api.post(`/grades/assessments/${id}/publish`, { published, updatedAt }),
+  remove: (id: number, updatedAt?: string) => api.delete(`/grades/assessments/${id}`, { updatedAt }),
   restore: (id: number) => api.post(`/grades/assessments/${id}/restore`),
   addStudents: (id: number, body: { studentIds?: number[]; fromClass?: boolean }) => api.post<{ added: number }>(`/grades/assessments/${id}/students`, body),
-  removeStudent: (id: number, studentId: number) => api.delete(`/grades/assessments/${id}/students/${studentId}`),
-  saveScores: (id: number, rows: { studentId: number; scores: Record<string, number | null>; total?: number | null; absent: boolean; comment: string | null }[]) =>
-    api.put<{ saved: number }>(`/grades/assessments/${id}/scores`, { rows }),
+  removeStudent: (id: number, studentId: number, updatedAt?: string) => api.delete(`/grades/assessments/${id}/students/${studentId}`, { updatedAt }),
+  saveScores: (id: number, rows: { studentId: number; was: Pick<ScoreRow, 'scores' | 'total' | 'absent' | 'comment'>; scores: Record<string, number | null>; total?: number | null; absent: boolean; comment: string | null }[], configVersion?: string) =>
+    api.put<{ saved: number }>(`/grades/assessments/${id}/scores`, { rows, configVersion }),
   student: (id: number) => api.get<HistoryRow[]>(`/grades/students/${id}`),
   mine: () => api.get<HistoryRow[]>('/grades/portal/mine'),
-  config: () => api.get<{ config: EduConfig; defaults: EduConfig; inUse: string[]; kinds: string[] }>('/grades/config'),
-  saveConfig: (conf: EduConfig) => api.put<EduConfig>('/grades/config', conf),
+  config: () => api.get<{ config: EduConfig; updatedAt: Record<string, string>; defaults: EduConfig; inUse: string[]; kinds: string[] }>('/grades/config'),
+  saveConfig: (conf: Partial<EduConfig> & { updatedAt: Record<string, string> }) => api.put<EduConfig & { updatedAt: Record<string, string> }>('/grades/config', conf),
   presets: () => api.get<PresetSummary[]>('/grades/presets'),
   applyPreset: (id: string, parts: string[], rules: PresetRule[] = []) => api.post<{ result: Record<string, number> }>(`/grades/presets/${id}/apply`, { parts, rules }),
   classGroups: () => api.get<{ id: number; name: string; campusId: number; status: string }[]>('/common/class-groups'),

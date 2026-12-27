@@ -3,12 +3,17 @@ import { api, type Paged } from '@/api/http'
 export interface Label { id: number; name: string }
 export interface Step { letter: string; min: number; gp?: number; pass: boolean }
 export interface Settings {
+  updatedAt: Record<string, string>
   scale: Step[]; includeFailed: boolean; retake: 'latest' | 'best'; canEdit: boolean
   presets: Record<'japanese' | 'sabcf' | 'passFail', Step[]>
 }
 export interface Section {
   id: number; term: Label; classGroup: Label & { teacherId: number | null }
   course: Label & { code: string; credits: number }; canTeach: boolean; canReview: boolean
+}
+export function sectionLabel(s: Section) {
+  const name = s.classGroup.name
+  return [s.course.code, s.course.name, s.term.name, name === s.course.name || name === `${s.course.name}（${s.term.name}）` ? '' : name].filter(Boolean).join(' · ')
 }
 export interface Grade {
   mark?: string | null
@@ -17,7 +22,8 @@ export interface Grade {
 export interface Student extends Label { studentNo: string; campusId: number; programId: number | null; academicYear: number | null }
 export interface Row {
   student: Pick<Student, 'id' | 'name' | 'studentNo'>
-  grade: (Grade & { status: 'DRAFT' | 'SUBMITTED' | 'CONFIRMED'; note: string | null }) | null
+  attempt?: { type: string; rawScore: number | null }
+  grade: (Grade & { updatedAt: string; status: 'DRAFT' | 'SUBMITTED' | 'CONFIRMED'; note: string | null }) | null
 }
 export interface Roster { section: Section; rows: Row[]; scale: Step[] }
 export interface Program extends Label {
@@ -54,11 +60,11 @@ const base = '/academic-grades/'
 export const grades = {
   sections: (pending = false) => api.get<Section[]>(base + 'sections', pending ? { pending: 1 } : {}),
   roster: (id: number) => api.get<Roster>(base + 'sections/' + id),
-  action: (id: number, action: Action, body: { reason?: string; gradeIds?: number[] }) =>
-    api.post<{ count: number }>(`${base}sections/${id}/${action}`, body),
-  edit: (id: number, body: { mark?:string; score?: number; letter?: string; reason?: string }) => api.put(base + 'grades/' + id, body),
+  action: (id: number, action: Action, body: { reason?: string; gradeIds?: number[]; versions?: { id: number; updatedAt: string }[] }) =>
+    api.post<{ count: number; skipped?: number; skippedRows?: { name: string; reason: string }[] }>(`${base}sections/${id}/${action}`, body),
+  edit: (id: number, body: { updatedAt?: string; mark?:string; score?: number; letter?: string; reason?: string }) => api.put(base + 'grades/' + id, body),
   settings: () => api.get<Settings>(base + 'settings'),
-  saveSettings: (body: Pick<Settings, 'scale' | 'includeFailed' | 'retake'>) => api.put(base + 'settings', body),
+  saveSettings: (body: Partial<Settings>) => api.put<Omit<Settings, 'canEdit' | 'presets'>>(base + 'settings', body),
   options: () => api.get<Options>(base + 'options'),
   program: ({ id, ...data }: Program) => id ? api.put(base + 'programs/' + id, data) : api.post(base + 'programs', data),
   assign: (studentIds: number[], programId?: number | null, academicYear?: number | null) => api.post(base + 'assign', { studentIds, programId, academicYear }),

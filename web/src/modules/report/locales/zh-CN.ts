@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "统计或面谈内容已变化，草稿已保存。请核对预览后再发布。",
     menu: {
       list: '学习报告',
       edit: '编辑学习报告',

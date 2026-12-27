@@ -2,279 +2,219 @@
 
 # XueHang · Plattform für die Unterrichtsverwaltung
 
-Quelloffenes CRM und Unterrichtsverwaltungssystem für japanische Sprachschulen, Prüfungsvorbereitung, Nachhilfe und berufliche Bildung. Das Kollegium betreut Lernende von der ersten Anfrage bis zur Notenveröffentlichung. Am Smartphone lassen sich Stundenpläne einsehen, Aufgaben abgeben und Anträge stellen.
+Morgens im „Informationszentrum“: Die Beratung sieht, wen sie heute zurückrufen soll, die Buchhaltung prüft überfällige Aufträge und das Schulbüro sieht, für welche Klassen die Noten noch freigegeben werden müssen. Welche Aufgaben auf der Startseite stehen, hängt von den jeweiligen Berechtigungen ab.
 
-Prüfungsvorbereitung in Japan (Standard), Nachhilfe in China, Sprachunterricht und eine reduzierte allgemeine Vorlage. Prüfungen, Zertifikate, Fächer, Felder und Auswahllisten sind anpassbar. Erneuter Import erhält vorhandene Daten. Auch Unterrichtsfächer lassen sich mit einem Klick importieren und später bearbeiten.
+XueHang v1.7.0 verbindet ein CRM für die Schülergewinnung mit der Unterrichtsverwaltung. Es richtet sich an Japanisch-Sprachschulen, Vorbereitungsschulen für den Hochschulzugang, Universitäten und Fachschulen. Vom ersten Gespräch über die Anmeldung und den Unterricht bis zur Abrechnung arbeiten Beratung, Schulbüro und Lehrkräfte mit derselben Schülerakte.
 
-Anleitungen auf Chinesisch: [Funktionen](docs/功能介绍.md) · [Bedienung](docs/使用指南.md) · [Bereitstellung](docs/部署指南.md)
+**Open Source, von der Schule selbst betrieben** · **8 Oberflächensprachen** · **Auf dem Smartphone und am Computer**
 
-![Übersicht](docs/screenshots/en/dashboard.png)
+Für die Nutzung an der eigenen Schule fallen keine Lizenzgebühren an. Die Schule stellt den Server bereit, übernimmt die Wartung und speichert die Daten in ihrer eigenen Umgebung. Wer bei der Installation Demodaten auswählt, kann gleich nach der ersten Anmeldung Stundenpläne und Belege einsehen. Für den regulären Betrieb lassen sich [bestehende Schülerlisten (Englisch)](docs/快速上手.en.md#administrators) in mehreren Durchgängen aus Excel importieren.
 
-## Schwerpunkte
+[Ausprobieren](#ausprobieren) · [Einstieg nach Aufgabenbereich (Englisch)](docs/快速上手.en.md)
 
-Die folgenden Funktionen sind standardmäßig deaktiviert. Sie lassen sich unter „Geschäftsregeln“ einzeln einschalten: **Semesterbetrieb aktivieren** · **Aufenthaltsverwaltung aktivieren** · **Nebenjobzeiten erfassen** · **Rechnungen und Quittungen aktivieren** · **Elternberichte aktivieren**. LINE-Benachrichtigungen schalten Sie unter „Einstellungen für LINE-Benachrichtigungen“ ein.
+Die Personen- und Klassennamen auf den englischen Screenshots stammen aus den chinesischen Demodaten.
 
-- **Branchenvorlagen** — Bei der Installation stehen 10 Vorlagen zur Wahl: Prüfungsvorbereitung in Japan, Japanisch-Sprachschule, Universität oder Fachschule, Nachhilfe in Japan, Nachhilfe in China, Sprachschule, Studium in Europa und Nordamerika, Kunst- und Musikschule, berufliche Qualifizierung und Zertifizierung sowie eine schlanke allgemeine Vorlage. Sie können jede Vorlage jederzeit erneut importieren. Beim Import lassen sich auch empfohlene Funktionen wie die Aufenthaltsverwaltung oder der Semesterbetrieb aktivieren.
-- **Notenverwaltung** — Erstellen Sie Monats-, Probe-, Zwischen- und Abschlussprüfungen mit Fachvorlagen. Fügen Sie Punkte aus Excel ein und bilden Sie Summe oder Mittelwert oder geben Sie das Ergebnis selbst ein. Rang, Durchschnitt, Bestehensquote, Verteilung und individuelle Entwicklung sind einsehbar. Ergebnisse lassen sich nach Excel exportieren und veröffentlichen.
-- **Prüfungen und Zertifikate** — Für JLPT, EJU, IELTS (Mittelwert), TOEFL, Zhongkao, Gaokao und CET sind Stufen, Höchstpunktzahl, Fächer, Anzahl der Versuche und Prüfungsmonate einstellbar.
-- **Stammdaten** — Legen Sie Sichtbarkeit, Pflichtangabe und Bezeichnung je Feld fest. Ändern Sie etwa „Abschluss“ in „Klassenstufe“ oder „Sprachschule“ in „Aktuelle Schule“.
-- **Von der Anfrage zur Anmeldung** — Übernehmen Sie Kontakte aus dem gemeinsamen Pool und dokumentieren Sie Gespräche, Anmeldung, Kurspakete, Zahlungen und Erstattungen.
-- **Raumbelegung** — Gruppen, Einzelunterricht (VIP) und weitere Buchungen teilen einen Kalender. Termine lassen sich wöchentlich oder alle paar Wochen wiederholen, Feiertage werden ausgelassen; dabei werden Überschneidungen für Räume, Lehrkräfte und Lernende geprüft.
-- **Änderungshinweise und Kalender-Abo** — Lernende und Lehrkräfte werden über neue, verschobene und abgesagte Stunden benachrichtigt; zusammengehörige Änderungen kommen in einer Nachricht. Stundenpläne lassen sich in Google, Outlook oder Apple Kalender abonnieren.
-- **Stundenkonto** — Gesamte, bestätigte, offene und verbleibende Einzelstunden werden getrennt geführt. Lernende bestätigen selbst oder die Schule aktiviert die automatische Bestätigung nach Unterrichtsende.
-- **Lernangebote** — Anwesenheit, Beratungs- und Interviewtermine, Dokumentenkorrektur, Druckkosten, Mitteilungen und Downloads.
-- **Aufgaben je Termin** — Wählen Sie Anhänge, Frist und optionale Bewertung. Lernende reichen Text, Fotos, PDF oder Audio ein. Vergeben Sie Punkte und Kommentare, senden Sie kommentierte Fotos zurück oder fordern Sie eine neue Abgabe an. Alle Fassungen bleiben erhalten. Manuelle und automatische Erinnerungen vor Fristablauf ergänzen die gemeinsame Korrekturliste für Aufgaben, Freitext und Dokumente.
-- **Kursinhalte** — Erstellen Sie Einheiten aus Terminen und ordnen Sie Dateien, Videolinks, Texte, Tests und Aufgaben der Vorbereitung, dem Unterricht oder der Nachbereitung zu. Planen Sie Freigaben, kopieren Sie Inhalte in andere Gruppen, prüfen Sie Aufrufe und übernehmen Sie Aufgabennoten. Lernende finden alles unter „Meine Kurse“.
-- **Warnungen und Lernstand** — Betreuende Lehrkräfte können einstellbare Hinweise auf wiederholtes Fehlen, überfällige Aufgaben und niedrige Anwesenheit bestätigen. Entschuldigungen, fehlende Anwesenheitslisten und Befreiungen zählen nicht. Die Übersicht zeigt für 30 oder 90 Tage Anwesenheit, Aufgaben und Testverlauf sowie Fehlerschwerpunkte, VIP-Reststunden und nächste Beratungsschritte.
-- **Selbstständige Anmeldung zum Unterricht** — Projizieren Sie einen alle 30 Sekunden wechselnden Code und einen QR-Code. Eingabe oder Scan füllt die Anwesenheitsliste. Mehrfach genutzte Geräte werden markiert, der Zugang lässt sich auf das Schulnetz beschränken und Änderungen werden protokolliert.
-- **Fragenpool und Online-Tests** — Einfach- und Mehrfachauswahl, Richtig/Falsch, Reihenfolge, Lücken und manuell bewerteter Freitext mit gemeinsamen Lesetexten und Hörbeispielen. Import aus Excel oder JSON des EJU-Vokabeltools, feste oder zufällige Auswahl, Wiedergabelimit und Zuweisung an Gruppen oder Einzelpersonen. Fehlerheft, freies Üben, öffentliche Tests mit optionaler Übernahme ins CRM, automatische Bewertung, Excel-Export und Notenübernahme. Die Analyse zeigt Schwierigkeit, Trennschärfe, Antwortverteilung und Reliabilität (KR-20) und markiert fragwürdige Lösungen und zu attraktive Ablenker.
-- **Automatische Vergütungsanträge** — Bestätigte Termine werden nach Stunden, Terminen oder Teilnehmerzahl mit Festpreis oder individuellem Stundensatz mal Faktor berechnet. Wochenend-, Feiertags- und Abendzuschläge sind kombinierbar. Grundlage sind Plan- oder Stempelzeiten. Bei Änderungen oder Ausfall folgen Neuberechnung oder Differenzbuchung mit Sammelfreigabe nach Filter. Fahrtkosten werden tageweise berechnet.
-- **Berechtigungen** — Rollen gelten für eigene Daten, einen Standort oder alle Daten. Weitere Standorte sind je Konto möglich. Gruppen plant standardmäßig die Unterrichtsverwaltung. Notenansicht, Eingabe, Freigabe und Verwaltung sind getrennt. Prüfbereiche für Vergütungen sind individuell einstellbar. Für Demos und Audits gibt es eine Adminrolle mit reinem Lesezugriff.
-- **Stundenplan der Lernenden** — Wochen- und Monatsansicht vereinen Gruppen- und Einzeltermine mit Raum, Lehrkraft, Anwesenheit und Unterrichtsnotizen. Abgeschlossene Einzelstunden lassen sich direkt bestätigen.
-- **Zwei Portale** — Getrennte Zugänge für Personal und Lernende, mobil nutzbar und in acht Sprachen verfügbar.
-- **Bereitstellung** — Docker-Image, Installationsskript und Browserassistent für SQLite, MySQL, MariaDB oder PostgreSQL. SMTP ermöglicht Benachrichtigungen und das Zurücksetzen von Passwörtern.
-- **Von der Anfrage bis zur Verlängerung** — Die Aufnahmeübersicht ordnet Interessierte nach Bearbeitungsstand. Planen Sie Rückrufe im Kalender, buchen Sie Probestunden und erfassen Sie Rückmeldungen. Nach der Anmeldung behalten Sie verbleibende Einzelstunden, Verlängerungen, Raten und Zahlungsrückstände im Blick.
-- **Kursinhalte und Nachholen** — Lehrkräfte bündeln Materialien, Aufgaben und Tests nach Einheit und planen Mitteilungen für einzelne Klassen. Wer fehlt, erhält veröffentlichte Inhalte, Aufgaben und Links zu Aufzeichnungen als Paket. Das Nacharbeiten ändert den Anwesenheitseintrag nicht.
-- **Üben mit direkter Rückmeldung** — Automatisch auswertbare Antworten lassen sich einzeln prüfen und erläutern. Geprüfte Antworten sind gesperrt. Übungen zählen nicht für die Gesamtnote. Bei benoteten Tests können Lehrkräfte Zeit und Versuche individuell anpassen sowie Schwierigkeit, Trennschärfe und Antwortverteilung auswerten.
-- **Notenbuch und zweisprachige Lernberichte** — Tests, Hausaufgaben, Prüfungen, Anwesenheit und manuelle Noten werden nach Kategorie gewichtet. Änderungen erfordern eine Begründung. Lernberichte lassen sich für einen gewählten Zeitraum in einer oder zwei Sprachen veröffentlichen.
-- **Semesterbetrieb** — Legen Sie Semester, Unterrichtszeiten, Stundenpläne und Lehrpläne fest. Die Kursbelegung erfolgt nach Eingang oder per Los, jeweils mit Warteliste. Nach Bestätigung der eingereichten Noten durch die Studienverwaltung lassen sich GPA und erforderliche Leistungspunkte prüfen und Leistungsnachweise auf Chinesisch, Japanisch oder Englisch ausstellen.
-- **Anträge** — Anpassbare Formulare, Anhänge, ein- oder zweistufige Genehmigung, Rückgabe zur Ergänzung und Ergebnisdownload. Auch ohne Semesterbetrieb nutzbar.
-- **Bewerbungen in Japan** — Ordnen Sie Studienwünsche nach Einrichtung und Bewerbungsrunde, prüfen Sie Unterlagen und Fristen und erfassen Sie Rückmeldungen zu Prüfungen und Gesprächen. Zugelassene Personen und Zusagen werden getrennt gezählt. Lernende können nur ihren eigenen Stand einsehen.
-- **Massenimport** — Kontakte, Stammdaten der Lernenden und vorläufige Semesternoten aus Excel importieren.
-- **Aufenthaltsverwaltung für japanische Sprachschulen** — Die „Aufenthaltsübersicht“ zeigt Aufenthaltsstatus, Ablaufdatum und Erlaubnis für zusätzliche Tätigkeiten. Das System erinnert stufenweise an Fristen, berechnet Anwesenheitsquoten nach Unterrichtseinheiten und erstellt bei anhaltend niedrigen Quoten Beratungsaufgaben. Drei Excel-Berichte stehen auf Japanisch und Chinesisch bereit.
-- **Rechnungen und Quittungen** — Stellen Sie Rechnungen gesammelt nach Bestellung, Rate oder Klasse aus und erstellen Sie für jede Zahlung eine Quittung. Sie können auf Japanisch, Chinesisch oder Englisch drucken und Empfänger, Stempel, Bankverbindung und Steueranzeige anpassen. Lernende erhalten vor Fälligkeit jeder Rate automatisch eine Erinnerung und bei Zahlungsverzug eine weitere.
-- **Nebenjobzeiten** — Lernende tragen ihre Schichten ein. Die Arbeitszeiten aller Nebenjobs werden zusammengerechnet. Lehrkräfte erhalten eine Warnung, wenn die Summe in einem beliebigen Zeitraum von 7 aufeinanderfolgenden Tagen 28 Stunden oder in längeren Ferien 8 Stunden pro Tag überschreitet. Das gilt auch, wenn keine gültige Arbeitserlaubnis vorliegt.
-- **LINE-Benachrichtigungen** — Nach der Verknüpfung ihres LINE-Kontos erhalten Beschäftigte und Lernende interne Benachrichtigungen auch über LINE. Bei Noten, Schulgebühren und anderen vertraulichen Themen zeigt LINE nur die Kategorie und den Anmeldelink an.
-- **Unterrichtsumfang prüfen** — Prüfen Sie die Unterrichtseinheiten jeder Klasse nach Schuljahr, Woche oder Monat. Der Abgleich mit den Vorgaben für anerkannte japanische Sprachschulen (760 Unterrichtseinheiten und 35 Unterrichtswochen pro Jahr) zeigt frühzeitig, wo im Stundenplan noch Unterricht fehlt.
-- **Elternbericht** — Hinterlegen Sie bis zu drei Erziehungsberechtigte pro Person. Befristete Leselinks kommen per E-Mail, ein Konto ist nicht nötig. Monatsbericht und Ansicht berücksichtigen die Freigaben der Lernenden. Die Schule entscheidet, ob Minderjährige widersprechen können.
+![Das Informationszentrum zeigt überfällige Aufträge, Warnhinweise zu Schülern, noch zu prüfende Noten und Vergütungsanträge](docs/screenshots/en/start-office.png)
 
-## Bildschirmansichten
+## Kommt Ihnen das bekannt vor?
 
-| Raumbuchung | Wochenansicht |
-|---|---|
-| ![Raumbuchung](docs/screenshots/en/schedule-board.png) | ![Wochenansicht](docs/screenshots/en/schedule-week.png) |
+**„Darüber haben wir doch letzte Woche gesprochen.“ Die Beratung sucht noch in WeChat und Excel.** Klicken Sie unter „Meine Kunden“ auf den Namen. Dort finden Sie die bisherigen Gesprächsnotizen und den nächsten Rückruftermin. Entscheidet sich die Person für den Kurs, klicken Sie auf „Als Schüler aufnehmen“. Die vorhandenen Angaben werden in die Anmeldung übernommen.
 
-| Noteneingabe | Statistik |
-|---|---|
-| ![Noteneingabe](docs/screenshots/en/grades-entry.png) | ![Statistik](docs/screenshots/en/grades-stats.png) |
+**Nächsten Mittwoch findet der Unterricht ausnahmsweise in einem anderen Raum statt.** Öffnen Sie unter „Woche“ den Termin und klicken Sie auf „Termin ändern“. Wählen Sie bei einer Terminserie „Nur diesen Termin“ und ändern Sie den Raum. Hat die Schule „Benachrichtigung bei Planänderungen“ aktiviert, können Sie vor dem Speichern „Schüler und Lehrkräfte benachrichtigen“ ankreuzen. Die Betroffenen erhalten dann eine Nachricht im System.
 
-| Notenverlauf | Prüfungen und Zertifikate |
-|---|---|
-| ![Notenverlauf](docs/screenshots/en/student-grades.png) | ![Prüfungen und Zertifikate](docs/screenshots/en/student-form.png) |
+![Wochenplan mit Gruppen- und Einzelunterricht nach Uhrzeit, filterbar nach Lehrkraft, Gruppe oder Raum](docs/screenshots/en/start-week.png)
 
-| Branchenvorlagen | Prüfungsarten |
-|---|---|
-| ![Branchenvorlagen](docs/screenshots/en/settings-presets.png) | ![Prüfungsarten](docs/screenshots/en/settings-exams.png) |
+**Eine Schülerin jobbt in zwei Geschäften. Für sich genommen bleibt jeder Job unter der Stundengrenze.** Unter „Nebenjobzeiten“ prüfen Sie die 資格外活動許可, die Erlaubnis, mit der ausländische Schüler in Japan in begrenztem Umfang arbeiten dürfen. Dort sehen Sie auch die Summe der gemeldeten Arbeitsstunden bei allen Arbeitgebern. Für den Aufenthaltsstatus „留学“ (Studium) prüft das System während der Unterrichtszeit standardmäßig, ob in einem beliebigen Zeitraum von 7 aufeinanderfolgenden Tagen mehr als 28 Stunden zusammenkommen. Tragen Sie die in der Schulordnung festgelegten längeren Ferien unter „Längere Ferien“ ein. Für diese Zeit werden die Arbeitsstunden auch tageweise geprüft.
 
-| Kontakte | CRM-Berichte |
-|---|---|
-| ![Kontakte](docs/screenshots/en/crm-customers.png) | ![CRM-Berichte](docs/screenshots/en/crm-stats.png) |
+**Die Abgabefrist rückt näher. Wem fehlt noch welches Dokument?** Vor dem Antrag auf das Certificate of Eligibility (COE, 在留資格認定証明書), eine Bescheinigung über die Voraussetzungen für den Aufenthalt in Japan, ruft das Sekretariat unter „Bewerber“ die Bewerbungen um Aufnahme (出願) für den jeweiligen Eintrittstermin auf. „Ausstehend“ und „Korrektur nötig“ sind getrennt ausgewiesen. Ein Klick auf den Namen öffnet die einzelnen Unterlagen. Die Schule reicht den Antrag selbst bei der japanischen Einwanderungsbehörde ein und dokumentiert anschließend den Stand in XueHang.
 
-| Lernendenprofil | Bestellungen |
-|---|---|
-| ![Lernendenprofil](docs/screenshots/en/student-detail.png) | ![Bestellungen](docs/screenshots/en/orders.png) |
+**Am Monatsende müssen Sie alle Stundenpläne noch einmal durchrechnen.** Ist „Nach dem Unterricht automatisch Vergütungsanträge erstellen“ aktiviert, erstellt das System bei der Bestätigung eines Unterrichtstermins anhand der Vergütungsregeln einen Antrag für die Lehrkraft. Bereits von der Lehrkraft eingereichte Termine werden nicht doppelt erfasst. Ändert sich die Stundenzahl nach der Freigabe, wird die Differenz gesondert zur Prüfung vorgelegt.
 
-| Mein Stundenplan | Startseite für Lernende |
-|---|---|
-| ![Mein Stundenplan](docs/screenshots/en/portal-timetable.png) | ![Startseite für Lernende](docs/screenshots/en/portal-home.png) |
+## Ein Tag an der Schule
 
-| Stundenplan | Globale Suche |
-|---|---|
-| ![Stundenplan](docs/screenshots/en/timetable.png) | ![Globale Suche](docs/screenshots/en/global-search.png) |
+Klappen Sie Ihren Aufgabenbereich auf, um die Demo zu sehen. Zum Mitmachen finden Sie die einzelnen Schritte im [Schnelleinstieg (Englisch)](docs/快速上手.en.md).
 
-| Währung | Verwaltete Standorte |
-|---|---|
-| ![Währung](docs/screenshots/en/rules-currency.png) | ![Verwaltete Standorte](docs/screenshots/en/user-managed-campuses.png) |
+<details>
+<summary>Beratung · Wen rufe ich zuerst zurück? Für wen kommt eine Probestunde infrage?</summary>
 
-| Englische Ansicht | Japanische Ansicht |
-|---|---|
-| ![Englische Ansicht](docs/screenshots/en-grades-stats.png) | ![Japanische Ansicht](docs/screenshots/ja-settings-presets.png) |
+Öffnen Sie „Kunden → Anmeldeübersicht“. Überfällige Rückrufe sind rot markiert.<br>
+Wer noch unentschlossen ist, kann eine Probestunde vereinbaren. Klicken Sie dazu auf „Probestunde buchen“ und nach der Probestunde auf „Ergebnis der Probestunde erfassen“.<br>
+Nach der Aufnahme finden Sie die Schülerakte wieder in den Kundendetails.
 
-<p align="center">
-  <img src="docs/screenshots/en/mobile-portal-timetable.png" alt="Mobiler Stundenplan" width="260" />
-  <img src="docs/screenshots/en/mobile-portal-grades.png" alt="Mobile Notenansicht" width="260" />
-  <img src="docs/screenshots/en/mobile-board.png" alt="Mobile Raumbuchung" width="260" />
-</p>
+![Anmeldeübersicht mit Stand der Anmeldung, zuständiger Vertriebskraft, nächstem Rückruf und Aktionen für die Probestunde](docs/screenshots/en/start-pipeline.png)
 
-| Testansicht | Vergütungsregeln |
-|---|---|
-| ![Testansicht](docs/screenshots/en/quiz-player.png) | ![Vergütungsregeln](docs/screenshots/en/wage-rules.png) |
+</details>
 
-| Abgaben | Korrektur |
-|---|---|
-| ![Abgaben](docs/screenshots/en/hw-detail.png) | ![Korrektur](docs/screenshots/en/hw-grade.png) |
+<details>
+<summary>Schulbüro · Neue Schüler in die Gruppe aufnehmen und die nächste Woche planen</summary>
 
-| Kursinhalte | Meine Kurse |
-|---|---|
-| ![Kursinhalte](docs/screenshots/en/course-space.png) | ![Meine Kurse](docs/screenshots/en/portal-course.png) |
+Klicken Sie unter „Gruppenunterricht verwalten“ auf „Schüler“ und prüfen Sie, ob die neuen Schüler auf der Liste stehen.<br>
+Wechseln Sie im „Stundenplan“ zu „Nach Raum“. Prüfen Sie die Raumgröße und die freien Zeiten. Klicken Sie zum Einplanen auf ein freies Feld.<br>
+Kontrollieren Sie nach einer kurzfristigen Änderung unter „Woche“ noch einmal Uhrzeit und Raum.
 
-| Warnmeldungen | Anwesenheit melden |
-|---|---|
-| ![Warnmeldungen](docs/screenshots/en/alerts.png) | ![Anwesenheit melden](docs/screenshots/en/checkin-dialog.png) |
+![Raumbelegung für einen Tag mit freien Zeiten und der Anzahl der Plätze pro Raum links](docs/screenshots/en/start-rooms.png)
 
-## Funktionsübersicht
+</details>
 
-| Bereich | Funktionen |
-|---|---|
-| Informationszentrum | Neue Mitteilungen und Dateien, rollenbezogene Aufgaben, heutige Termine und Beratungen, eigene und gemeinsame Tagesberichte |
-| CRM | Eigene, gemeinsame und alle Kontakte, Nachverfolgung, Kanäle, Partner, Berichte und Ranglisten |
-| Lernende | Anmeldung, eigene und alle Lernenden, Profile, Prüfungen, Zertifikate, Zulassungen, Noten, Bestellungen, Zahlungen, Erstattungen, Kurse und Pakete |
-| Unterrichtsverwaltung | Raumbuchung, Stundenplan, Monatsansicht, Serienplanung, Einzelunterricht, Gruppen und Räume |
-| Lehrkräfte | Schulmitteilungen, Stundenplan, betreute Lernende, Unterrichtsnotizen, Downloads und Vergütungsanträge |
-| Lernangebote | Anwesenheit, Buchung und Protokolle von Beratungen und Interviews, Dokumentenkorrektur, Druck, Mitteilungen und Dateien |
-| Aufgaben | Nach Termin oder Gruppe, Abgabeliste, Korrektur, erneute Abgabe, Fristerinnerungen, offene Korrekturen und Notenübernahme |
-| Kursinhalte | Einheiten vor, während und nach dem Unterricht, Erzeugung aus Terminen, zeitgesteuerte und gemeinsame Veröffentlichung, Aufrufe, Erinnerungen und Kopien in andere Gruppen |
-| Warnungen und Anwesenheit | Fehlserien, Fristüberschreitungen, geringe Anwesenheit, Bestätigung, Lernstand, Code- und QR-Projektion, Gerätehinweise, IP-Beschränkung und Änderungen |
-| Individuelle Tests | Fristverlängerung, zusätzliche Versuche und mehr Zeit pro Person |
-| Lernen | Sofortkorrektur je Frage, Nachholmaterial, geplante Gruppenmitteilungen und ein- oder zweisprachige Berichte |
-| Notenbuch | Gewichtung von Tests, Aufgaben, Prüfungen, Anwesenheit und manuellen Noten, Ausnahmen, Änderungshistorie und Veröffentlichung |
-| Semester und Belegung (standardmäßig deaktiviert) | Zeitraster, Verzeichnis, Stundenplan, Anmeldung, Warteliste, Losverfahren, Fachnoten, GPA, Abschlussvoraussetzungen und Leistungsnachweise auf Chinesisch, Japanisch oder Englisch |
-| Anträge | Anpassbare Formulare, Anhänge, ein- oder zweistufige Genehmigung, Rückgabe zur Ergänzung und Ergebnisdownload. Auch ohne Semesterbetrieb nutzbar. |
-| Umfragen und Lehrevaluation | Anonym oder namentlich, Gruppenbewertung, Erinnerungen, Auswertungen und CRM-Übernahme mit Einwilligung bei öffentlichen Umfragen |
-| Verwaltung | Anmeldephasen, Wiedervorlagen, Probestunden und Feedback, VIP-Reststunden, Verlängerungen, Raten, Rückstände und Summen je Währung |
-| Bewerbungen in Japan | Einrichtungen, Runden, Prioritäten, Unterlagen, Kalender, Prüfungen, Gespräche, zugelassene Personen und Zusagen; nur Lesezugriff für Lernende |
-| Massenimport | Kontakte, Stammdaten der Lernenden und vorläufige Semesternoten aus Excel |
-| Aufenthaltsverwaltung (standardmäßig deaktiviert) | Verlauf, Fristen, Anwesenheit je Einheit, fehlende Erfassungen separat, Beratungsaufgaben und drei chinesisch-japanische Excel-Berichte |
-| Rechnungen und Quittungen (standardmäßig deaktiviert) | Rechnungen gesammelt ausstellen, Quittungen ausgeben, Belege neu ausstellen oder für ungültig erklären, Belegregister, Druck auf Japanisch, Chinesisch oder Englisch, Erinnerungen an fällige Raten und Einsicht im Studierendenportal |
-| Nebenjobzeiten und Unterrichtsumfang | Schichterfassung, Warnungen bei Überschreitung der 28-Stunden-Grenze oder des Tageslimits in längeren Ferien, Monatsmeldung, Excel-Export und Prüfung der Unterrichtseinheiten je Klasse |
-| LINE-Benachrichtigungen (standardmäßig deaktiviert) | Verknüpfung des persönlichen LINE-Kontos, Versand nach Kategorie, Monatsverbrauch, Limit und Fehlerstatus, Testversand |
-| Elternberichte (standardmäßig deaktiviert) | Kontakte, befristete Leselinks per E-Mail, Monatsberichte, Datenschutz und Freigaben für Minderjährige |
-| Personal | Vergütungsprüfung, Einzelübersichten, Excel-Export und Prüfbereiche |
-| Einstellungen | Name, Logo, Anmeldetexte, Farben, Regeln, Listen, Vorlagen, Prüfungen, Noten, Profile, E-Mail, Personalnummern, Rollen, Standorte, Fächer und Protokoll |
-| Lernportal | Start, Gruppen und Einzelstunden pro Woche oder Monat, Kurse, Aufgaben, Anwesenheit, Tests, Noten, Stunden, Termine, Korrektur, Druck, Mitteilungen und Downloads |
+<details>
+<summary>Lehrkraft · Schon auf dem Weg zum Unterricht den Termin auf dem Smartphone aufrufen</summary>
 
-Menüs und Aktionen richten sich nach den Berechtigungen. Regeln und Grenzen — Anleitungen auf Chinesisch: [Funktionen](docs/功能介绍.md)
+Tippen Sie unter „Meine heutigen Unterrichtstermine“ auf „Unterrichtsdetails“. Bei Gruppen können Sie direkt die Anwesenheit erfassen.<br>
+Tragen Sie nach der Stunde den Unterrichtsverlauf ein. Wenn Sie dazu berechtigt sind, tippen Sie auf „Unterricht als gehalten bestätigen“.<br>
+Über „Aufgaben zur Korrektur“ auf der Startseite können Sie anschließend weiterkorrigieren.
 
-## Branchenvorlagen
+<img src="docs/screenshots/en/start-teacher.png" alt="Mobile Startseite einer Lehrkraft mit dem nächsten Termin, der Zahl der bereits erfassten Schüler und den Aufgaben zur Korrektur" width="300">
 
-| Vorlage | Prüfungen und Zertifikate | Notenvorlagen | Profil |
-|---|---|---|---|
-| Prüfungsvorbereitung in Japan (Standard) | JLPT, EJU (3 Termine, 8 Fächer), TOEFL, TOEIC, IELTS | EJU-Proben für Geistes- und Naturwissenschaften, JLPT-Probe, Fachtest | Vollständiges Bewerbungsprofil |
-| Japanisch-Sprachschule | JLPT nach Abschnitten, EJU, J.TEST, NAT-TEST, BJT, JFT-Basic | Zwischen- und Abschlussprüfungen in 6 Fächern, Einstufungstest, JLPT- und EJU-Probetests, Fachtest | Ergänzt das Kursniveau und Angaben zum Studium oder Berufseinstieg. Empfohlen: Aufnahmeverfahren, Aufenthaltsverwaltung, Erfassung der Nebenjobzeiten und Rechnungsstellung |
-| Universität / Fachschule | JLPT, EJU, TOEIC | Semesterleistungen und Abschlussprüfung, Theorie und Praxis, Fachtest | „Einschreibungsart“ ersetzt „Fachrichtung“, der Werdegang nach dem Abschluss kommt hinzu. Empfohlen: Semesterbetrieb, Aufenthaltsverwaltung und Rechnungsstellung |
-| Nachhilfeschule (Japan) | Aufnahmeprüfungen für die Mittel- und Oberstufe, Common Test for University Admissions, EIKEN, Kanji Kentei, Suken | Grundschule: 4 Fächer; Mittelstufe: 5 Fächer; Probetest für die Oberstufe, Fachtest | Klassenstufen nach dem japanischen Schulsystem, Angaben zu Visum und Einreise nach Japan ausgeblendet. Empfohlen: Elternberichte und Rechnungsstellung |
-| Nachhilfe in China | Zhongkao, Gaokao (Chinesisch, Mathematik, Fremdsprache, Physik, Chemie, Biologie, Politik, Geschichte, Geografie), Cambridge English, Wettbewerbe | Grundschule: Chinesisch, Mathematik, Englisch; Mittelstufe: 5 Fächer; Oberstufe: Natur- oder Geisteswissenschaften; Fachtest | Klassenstufe und aktuelle Schule statt Abschluss und Sprachschule; Visum und Einreise nach Japan ausgeblendet |
-| Sprachschule | IELTS (Mittelwert), TOEFL (120-Punkte-Skala und seit 2026 Skala von 1 bis 6), TOEIC, CET-4/6, JLPT nach Abschnitten | Probetests für IELTS, TOEFL, TOEIC und JLPT, Fachtest | Englischer Name statt lateinischer Umschrift, zusätzlich Kursrichtung und Lernziel |
-| Studium in Europa und Nordamerika | SAT, ACT, IB, A-Level, AP, GRE, GMAT, IELTS, TOEFL, Duolingo English Test, PTE Academic | Probetests für SAT, IELTS und TOEFL, Fachtest | Englischer Name statt lateinischer Umschrift, Dokumenttypen für Bewerbungen im Ausland. Empfohlen: Rechnungsstellung |
-| Kunst- und Musikschule | Praktische Kunstprüfung, praktische Musikprüfung, gemeinsame Aufnahmeprüfung für Kunsthochschulen, musikalische Stufenprüfung, Wettbewerbe und Ausstellungen | Kunstpraxis, Musikpraxis, Mappenbewertung, Fachtest | Ergänzt die Kursrichtung und blendet Angaben zu Visum und Einreise nach Japan aus. Empfohlen: Rechnungsstellung |
-| Berufliche Qualifizierung und Zertifizierung | Nissho Bookkeeping, IT Passport, Fundamental Information Technology Engineer Examination, Specified Skilled Worker (SSW) Skills Test, JFT-Basic, JLPT, TOEIC | Theorie und Praxis, Probetests für Nissho Bookkeeping (Grade 2 und Grade 3), Fachtest | Ergänzt Kursrichtung und Lernziel. Empfohlen: Rechnungsstellung |
-| Allgemein (reduziert) | Zertifikate und Stufenprüfungen | Theorie und Praxis, Fachtest | Grundfelder |
+</details>
 
-Beim Import bleiben alle Daten erhalten. Prüfungsarten mit bereits erfassten Noten behalten ihre Einstellungen. Nur wenn sie in der neuen Vorlage fehlen, werden sie ausgeblendet. Bisherige Einträge in Auswahllisten bleiben erhalten, sind aber ausgeblendet. Die Liste der Unterrichtsfächer wird nur um neue Fächer ergänzt.
+<details>
+<summary>Buchhaltung · Zu welcher Rate gehört diese Überweisung?</summary>
 
-## Sprachen
+Suchen Sie unter „Schulgeldbelege → Belegregister“ nach der Rechnung (請求書), mit der die Schule zur Zahlung auffordert.<br>
+Im Beispiel sind für die 2. Rate 9 000 CNY fällig. Klicken Sie auf „Zahlung erfassen“. Der offene Betrag dieser Rate wird vorgeschlagen. Offene frühere Raten werden in der Reihenfolge ihrer Fälligkeit zuerst beglichen.<br>
+Gleichen Sie die Zahlung mit dem Kontoauszug ab und klicken Sie auf „Zahlung erfassen und Quittung ausstellen“. Prüfen Sie den Empfängernamen. Erst mit „Ausstellung bestätigen“ wird die Quittung (領収書) als Zahlungsnachweis erstellt.
 
-Chinesisch (vereinfacht) (`zh-CN`) · Englisch (`en`) · Japanisch (`ja`) · Französisch (`fr`) · Spanisch (`es`) · Russisch (`ru`) · Portugiesisch (Brasilien) (`pt`) · Deutsch (`de`)
+![Belegregister mit der Rechnung über 9 000 CNY für die 2. Rate und Belegen in japanischen Yen](docs/screenshots/en/start-ledger.png)
 
-Der Browser speichert die Sprachauswahl. Prüfungen, Fächer und Optionen der Vorlagen werden übersetzt, eigene Bezeichnungen, Namen und Mitteilungen bleiben im Original.
+</details>
 
-## Technik
+<details>
+<summary>Aufnahme und Aufenthalt · Unterlagen anfordern und Fristen für Aufenthaltstitel prüfen</summary>
 
-| Ebene | Technik |
-|---|---|
-| Laufzeit | Node.js 22+ · npm workspaces · TypeScript |
-| Server `server/` | Fastify 5 · Prisma 7 (Schema in mehreren Dateien und Treiberadapter) · Zod 4 · JWT · bcrypt · Nodemailer |
-| Datenbank | SQLite · MySQL / MariaDB · PostgreSQL |
-| Frontend `web/` | Vue 3 · Vite 8 · Element Plus · Pinia · Vue Router · vue-i18n 11 |
-| Export | ExcelJS |
+Wählen Sie unter „Aufnahmeverfahren“ den Eintrittstermin und aktivieren Sie „Nur offene Aufgaben“.<br>
+Beschreiben Sie bei unzureichenden Unterlagen, was zu korrigieren ist. Über den Einreichungslink können Bewerber die Unterlagen nachreichen.<br>
+Prüfen Sie nach der Aufnahme unter „Aufenthaltsstatus und Fristen“ den Aufenthaltsstatus in Japan, die Aufenthaltsdauer und die Anwesenheitsquote.
 
-## Schnellstart
+![Bewerberliste mit dem Stand der Unterlagen, dem nächsten Schritt, der nächsten Frist und der zuständigen Person](docs/screenshots/en/start-intake.png)
 
-### Docker-Installation mit einem Befehl (empfohlen)
+</details>
+
+<details>
+<summary>Studienbüro · Der Kurs ist voll. Wer steht wo auf der Warteliste?</summary>
+
+Prüfen Sie unter „Kursanmeldungen“ zunächst „Belegt / gesamt“ und die Zahl der Wartenden.<br>
+Suchen Sie in der „Anmeldeliste“ nach der Person und prüfen Sie die Änderungen unter „Anmeldeverlauf“.<br>
+Erst wenn die Fachnoten am Semesterende bestätigt sind, sehen die Schüler sie unter „Meine Noten“.
+
+![Im Kurs zur Präsentation des Forschungsvorhabens sind 2 von 2 Plätzen belegt, eine Person steht auf der Warteliste](docs/screenshots/en/start-registration.png)
+
+</details>
+
+<details>
+<summary>Schulleitung · Was muss ich heute mit den Verantwortlichen klären?</summary>
+
+Klicken Sie im „Informationszentrum“ auf „Überfällige Aufträge“, um ausstehende Zahlungen zu prüfen.<br>
+Sehen Sie unter „Aufenthaltsberatung“ nach und prüfen Sie dann unter „Nebenjobzeiten“ die offenen Warnungen.<br>
+Im Beispiel hat ein Student für 7 aufeinanderfolgende Tage 30 Arbeitsstunden gemeldet. Bitten Sie die zuständige Lehrkraft, die Schichten zu prüfen.
+
+![Nebenjobzeiten mit Status der Arbeitserlaubnis, höchster Stundensumme in 7 aufeinanderfolgenden Tagen und offenen Warnungen](docs/screenshots/en/start-hours.png)
+
+</details>
+
+<details>
+<summary>Schüler · Wo habe ich Unterricht und was muss ich danach abgeben?</summary>
+
+Auf der Startseite sehen Sie auf dem Smartphone Raum, Lehrkraft und Uhrzeit der nächsten Stunde.<br>
+Sobald die Lehrkraft die Anwesenheitsmeldung freigibt, geben Sie den Unterrichtscode ein oder scannen den QR-Code. Die Uhrzeit Ihrer Meldung erscheint auf der Startseite.<br>
+Tippen Sie unten auf „Aufgaben“, um Dateien abzugeben und später die Korrekturen anzusehen.
+
+<img src="docs/screenshots/en/start-student.png" alt="Mobile Startseite im Schülerportal mit dem heutigen Unterricht, bald fälligen Aufgaben und offenen Punkten" width="300">
+
+</details>
+
+<details>
+<summary>Eltern und Erziehungsberechtigte · Wie läuft es in der Schule? Einblick ohne Schülerkonto</summary>
+
+Öffnen Sie den befristeten Link aus der E-Mail der Schule. Er gewährt nur Lesezugriff.<br>
+Je nach Freigabe sehen Sie die monatliche Anwesenheitsquote, veröffentlichte Noten und eine Zusammenfassung des Lernberichts.<br>
+Das Bild zeigt die Freigaben im Schülerportal. Wird die Anwesenheit oder werden die Prüfungsnoten ausgeblendet, ist auch der gesamte Lernbericht nicht mehr sichtbar.
+
+<img src="docs/screenshots/en/start-sharing.png" alt="Im Schülerportal lassen sich Anwesenheit, Prüfungsnoten, Lernbericht und Aufenthaltsdaten einzeln für Erziehungsberechtigte freigeben" width="300">
+
+</details>
+
+## Welche Vorlage passt zu Ihrer Schule?
+
+Wählen Sie bei der Installation eine von 10 Branchenvorlagen aus und prüfen Sie unter „Empfohlene Funktionen“, was Ihre Schule braucht. Nach der Installation finden Sie die voreingestellten Prüfungsarten, Notenvorlagen und Profilfelder unter „Systemeinstellungen → Noten- und Profileinstellungen“.
+
+| Einrichtung | Vorlage | Für den Einstieg |
+|---|---|---|
+| Japanisch-Sprachschule | Japanisch-Sprachschule | Bewerbungen, Aufenthaltsverwaltung, Nebenjobzeiten, Schulgeldbelege |
+| Vorbereitung auf den Hochschulzugang | Vorbereitungsschule für Japan | EJU-Probeprüfungen, Studienwünsche, Bewerbungstexte, Bewerbungsgespräche, VIP-Stunden |
+| Universität oder Fachschule | Universität / Fachschule | Semesterbetrieb, Aufenthaltsverwaltung, Schulgeldbelege |
+
+Weitere Vorlagen: „Nachhilfeschule (Japan)“, „Nachhilfeschule (China)“, „Sprachschule“, „Studium in Europa und Nordamerika“, „Kunst- und Musikschule“, „Berufliche Qualifizierung und Zertifizierung“ und „Allgemeine Bildungseinrichtung (schlank)“.
+
+In der Grundkonfiguration sind Aufnahmeverfahren, Aufenthaltsverwaltung, Nebenjobzeiten, Semesterbetrieb, Rechnungen und Quittungen sowie Elternberichte deaktiviert. **Der Installationsassistent wählt die von der Vorlage empfohlenen Funktionen vor.** Sie können die Häkchen entfernen. Mit Demodaten werden alle sechs Funktionen aktiviert. Später ändern Sie die Auswahl unter „Systemeinstellungen → Geschäftsregeln“. Für die Nebenjobzeiten müssen Sie zuerst die Aufenthaltsverwaltung aktivieren. Die Vorlagen verwalten Sie unter „Noten- und Profileinstellungen → Branchenvorlagen“.
+
+## Ausprobieren
+
+Für die Installation benötigen Sie Git, Docker und Docker Compose. Starten Sie Docker und führen Sie die folgenden Befehle in Bash aus (unter Windows z. B. in Git Bash):
 
 ```bash
 git clone https://github.com/MRTangwin8/XueHang.git
+cd XueHang
+./deploy.sh
 ```
 
-```bash
-cd XueHang && ./deploy.sh
-```
+1. Notieren Sie den Installationscode aus dem Terminal und öffnen Sie auf demselben Computer `http://localhost:8080`. Mit `./deploy.sh token` können Sie den Code erneut anzeigen.
+2. Geben Sie den Code ein und klicken Sie nach erfolgreicher Systemprüfung auf „OK“. Wählen Sie zum Ausprobieren SQLite und klicken Sie auf „Verbindung testen“. Klicken Sie erst nach erfolgreichem Test auf „Weiter“. Falls bereits Tabellen vorhanden sind, wechseln Sie zu einer leeren Datenbank. Beim Leeren der Tabellen gehen die vorhandenen Daten verloren.
+3. Füllen Sie „Standort und Campus“ aus, wählen Sie eine Branchenvorlage und prüfen Sie „Empfohlene Funktionen“. Legen Sie im nächsten Schritt das Administratorkonto an, wählen Sie „Demodaten importieren“ und klicken Sie auf „Installation starten“. Anstelle des eingegebenen Standorts werden 4 vorgegebene Standorte verwendet. Die Demodaten enthalten 10 Lehrkräfte und 20 Schüler.
+4. Melden Sie sich nach der Installation mit dem neuen Administratorkonto an. Klicken Sie auf „Stundenplan öffnen“ und suchen Sie einen Gruppentermin. Öffnen Sie dann „Schülerverwaltung → Aufträge & Zahlungen → Schulgeldbelege → Belegregister“. Suchen Sie mit der Schülernummer `S2026016` nach der Rechnung für die 2. Rate über 9 000 CNY.
 
-Der Dienst lauscht standardmäßig nur lokal auf Port 8080. Richten Sie mit Nginx oder IIS einen HTTPS-Reverse-Proxy ein. Öffnen Sie die Website, geben Sie den Installationscode aus dem Terminal ein, wählen Sie Datenbank und Vorlage und erstellen Sie ein Administratorkonto. Standard ist SQLite. Bestehende MySQL-, MariaDB- oder PostgreSQL-Server lassen sich anbinden. Persistente Dateien liegen unter `./data`.
+**Eine andere Rolle ausprobieren.** Der Assistent ersetzt das Demokonto `admin` durch das von Ihnen angelegte Administratorkonto. Die übrigen Demokonten bleiben aktiv und erhalten standardmäßig zufällige Passwörter. Die Option „Öffentliche Demo-Passwörter behalten“ ist nur für öffentliche Demoseiten gedacht und standardmäßig nicht ausgewählt. Wenn Sie sie auswählen, dürfen auch Konten mit reinem Lesezugriff die Unterrichtsplanung ausprobieren. Außerdem werden die Termine für den Gruppenunterricht automatisch wochenweise fortgeschrieben.
 
-Das Skript baut das Image, startet den Dienst und zeigt den Code an. Zum kurzen Testen — `DIRECT=1 ./deploy.sh` → `http://server-ip:8080`.
-
-Sichern Sie externe Datenbanken separat. Proxy, Updates, Sicherungen, Demo mit Lesezugriff und Installation ohne Docker — Anleitungen auf Chinesisch: [Bereitstellung](docs/部署指南.md)
-
-### Aus dem Quellcode starten
-
-```bash
-npm install
-npm run dev:server
-```
-
-```bash
-npm run dev:web
-```
-
-Empfohlen wird Node.js 24. Starten Sie Server und Weboberfläche im Stammverzeichnis des Repositorys in getrennten Terminals. Ohne `DATABASE_URL` öffnen Sie `http://localhost:5173/` und verwenden den Code aus dem Terminal oder aus `server/.install-token`. Lernende nutzen `/portal`. Vor dem Produktivbetrieb führen Sie `cd web && npm run build` aus.
-
-Der Assistent richtet Datenbank, Website, Standort, Vorlage und Administratorkonto ein und aktiviert die Anwendung im selben Prozess. Nutzen Sie im Produktivbetrieb einen Reverse-Proxy. Anleitungen auf Chinesisch: [Bereitstellung](docs/部署指南.md)
-
-### Lokale Entwicklung und Demo
-
-Für eine isolierte lokale Demo kopieren Sie `server/.env.example` nach `server/.env`, behalten die SQLite-Entwicklungsadresse bei und setzen ein zufälliges `JWT_SECRET`.
-
-```bash
-node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-```
-
-Initialisieren Sie die Demodatenbank im Stammverzeichnis:
-
-```bash
-npm run db:generate -w server
-cd server && npx prisma db push && npm run db:seed && cd ..
-```
-
-Starten Sie die Dienste in zwei Terminals:
-
-```bash
-npm run dev:server
-```
-
-```bash
-npm run dev:web
-```
-
-Personal: `http://localhost:5173/` · Lernende: `http://localhost:5173/portal`
-
-### Demokonten
-
-| Rolle | Konto | Passwort |
+| Zugang | Demokonten | Passwort |
 |---|---|---|
-| Superadministrator | `admin` | `admin123` |
-| Unterrichtsverwaltung | `jw01` | `123456` |
-| Vertrieb | `sales01` | `123456` |
-| Lehrkraft | `t01`–`t04` | `123456` |
-| Sekretariat | `sw01` | `123456` |
-| Administrator mit Lesezugriff (Demo) | `demo` | `demo123456` |
-| Lernportal | `S2026001`–`S2026006` | `123456` |
+| Startseite für Beschäftigte | Schulbüro (教务) `jw01`–`jw02`, Beratung (市场销售) `sales01`–`sales02` | Am Computer „Systemeinstellungen → Konten & Rollen → Personalkonten“ öffnen und unter „Mehr → Passwort zurücksetzen“ ein neues Passwort vergeben |
+| Startseite für Beschäftigte | Lehrkräfte (教师) `t01`–`t10`, Sekretariat (事务) `sw01`, Administrator mit Lesezugriff (只读管理员) `demo` | Wie oben |
+| Schülerportal `/portal` | `S2026001`–`S2026020` | In der Schülerakte „Mehr → Portal-Passwort zurücksetzen“ wählen und das erzeugte Passwort sichern |
 
-Diese Konten sind nur für die mit `npm run db:seed` erstellte lokale Demodatenbank vorgesehen. Beim Import der Beispieldaten über den Assistenten werden sie automatisch gesperrt. Die Administration muss sie entsperren und die Passwörter zurücksetzen.
+Standardmäßig ist der Dienst nur auf dem lokalen Rechner erreichbar. Öffnet sich die Startseite nicht, kann die für die Installation zuständige Person mit `./deploy.sh logs` die Startprotokolle prüfen. Für einen Test auf dem Smartphone richten Sie einen Reverse Proxy und HTTPS gemäß der [Installationsanleitung (Chinesisch)](docs/部署指南.md) ein. Installieren Sie XueHang für den regulären Betrieb separat mit einer leeren Datenbank ohne Demodaten und gehen Sie die [Checkliste für den ersten Tag (Englisch)](docs/快速上手.en.md#first-day-checklist) durch.
+
+## Funktionen im Überblick
+
+| Bereich | Aufgaben in XueHang |
+|---|---|
+| Beratung und Anmeldung | Dubletten prüfen, Rückrufe planen, Probestunden buchen, Kunden übergeben, Kurspakete, Raten und Verlängerungen verwalten |
+| Unterrichtsplanung und Unterricht | Gruppenunterricht und VIP-Termine planen, Konflikte prüfen, Anwesenheit erfassen, Aufgaben stellen, Tests und Nachholstunden organisieren |
+| Studienwahl und Bewerbung | Studienwünsche erfassen, Bewerbungstexte korrigieren, Gespräche vereinbaren, Unterlagen nachfordern, COE-Verfahren verfolgen |
+| Studienverwaltung und Leistungspunkte | Kurswahl, Wartelisten, Losverfahren, Notenübersichten, Prüfung der Abschlussvoraussetzungen, Bescheinigungen |
+| Finanzen und Personal | Zahlungen und Erstattungen erfassen, Schulgeldbelege ausstellen, Vergütungsregeln festlegen und Anträge prüfen |
+| Kontakt mit Schülern und Eltern | Interne Nachrichten, E-Mail-Erinnerungen, Lernberichte und Elternberichte |
+
+Die Oberfläche ist auf vereinfachtem Chinesisch, Japanisch, Englisch, Französisch, Spanisch, Russisch, Portugiesisch (Brasilien) und Deutsch verfügbar. Mitteilungen, die die Schule selbst verfasst, werden nicht automatisch übersetzt.
+
+## Daten und Sicherheit
+
+Die Schule betreibt XueHang selbst. Geschäftsdaten liegen in der von ihr eingerichteten Datenbank, hochgeladene Dateien auf dem Server der Installation. Die Schule vergibt Berechtigungen nach Funktion. Der Zugriff lässt sich auf die eigenen Daten oder den eigenen Standort beschränken oder für alle Daten freigeben. Für standortübergreifend tätige Beschäftigte lässt sich zusätzlich festlegen, welche Standorte sie verwalten dürfen. Administratoren können das „Aktivitätsprotokoll“ einsehen.
+
+Bei einer Docker-Installation können Sie außerhalb der Unterrichtszeit `./deploy.sh backup` ausführen. Während der Sicherung wird der Dienst kurz angehalten. Kopieren Sie das unter `backups/` erstellte Archiv auf ein anderes Gerät. Es enthält die Konfiguration, hochgeladene Dateien und die lokale SQLite-Datenbank. Externe MySQL-, MariaDB- oder PostgreSQL-Datenbanken müssen Sie separat sichern.
+
+XueHang dokumentiert den Stand der Aufenthaltsverfahren. **Es besteht keine Anbindung an das Antragssystem der japanischen Einwanderungsbehörde.** Warnungen zu Arbeitszeiten beruhen auf den erfassten Schichten. Die zuständigen Mitarbeiter prüfen und erfassen Zahlungseingänge und Erstattungen selbst. **Onlinezahlungen und automatische Erstattungen sind nicht möglich.** Für E-Mail-Erinnerungen muss SMTP eingerichtet sein. Speichern Sie vor dem Erstellen von Upload- oder Elternlinks die „Systemadresse“ unter „E-Mail-Einstellungen (SMTP)“.
 
 ## Dokumentation
 
-Anleitungen auf Chinesisch:
+- Einstieg: [Schnelleinstieg (Englisch)](docs/快速上手.en.md) · [Benutzerhandbuch (Chinesisch)](docs/使用指南.md) · [Funktionsübersicht (Chinesisch)](docs/功能介绍.md)
+- Installation und Wartung: [Installation (Chinesisch)](docs/部署指南.md) · [Updates (Chinesisch)](docs/升级说明.md) · [Sicherheit (Chinesisch)](docs/安全说明.md)
+- Mitwirken: [Entwicklungsrichtlinien (Chinesisch)](docs/开发约定.md) · [i18n-Konventionen (Chinesisch)](docs/i18n约定.md) · [Drittlizenzen (Chinesisch)](docs/第三方许可.md)
 
-| Dokument | Inhalt |
+## Technik und Mitarbeit
+
+| Bereich | Technologien |
 |---|---|
-| [Funktionen](docs/功能介绍.md) | Funktionen, Regeln und Grenzen |
-| [Bedienung](docs/使用指南.md) | Abläufe für Administration, Unterrichtsverwaltung, Vertrieb, Lehrkräfte, Sekretariat und Lernende |
-| [Bereitstellung](docs/部署指南.md) | Installation, Datenbanken, Build, Proxy, Sicherung und Produktivstart |
-| [Upgrade-Hinweise](docs/升级说明.md) | Hinweise je Version, Prüfung nach dem Upgrade, Rollback und Weiterverwendung einer bestehenden Datenbank |
-| [Sicherheit](docs/安全说明.md) | Schutzmaßnahmen, bekannte Probleme und Prüfungen vor dem Start |
-| [Drittlizenzen](docs/第三方许可.md) | Lizenzprüfung der Abhängigkeiten |
-| [Entwicklungsrichtlinien](docs/开发约定.md) · [Lokalisierung](docs/i18n约定.md) | Verzeichnisse, API und Übersetzung |
+| Laufzeit und Werkzeuge | Node.js 22.x ab 22.12 oder Node.js ab Version 24; npm workspaces, TypeScript |
+| Backend `server/` | Fastify 5, Prisma 7 (Schema auf mehrere Dateien verteilt, Treiberadapter), Zod 4, JWT, bcrypt, Nodemailer |
+| Datenbank | SQLite (Standard), MySQL / MariaDB, PostgreSQL |
+| Frontend `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
+| Export | ExcelJS |
 
-## Sicherheit und Datensicherung
+Führen Sie im Stammverzeichnis des Repositorys `npm install` aus. Starten Sie dann in zwei getrennten Terminals `npm run dev:server` und `npm run dev:web`. Ist noch keine Datenbank eingerichtet, öffnen Sie `http://localhost:5173` und folgen Sie dem Installationsassistenten. Das Schülerportal erreichen Sie unter `/portal`.
 
-Passwörter werden gehasht und Fehlversuche begrenzt. Die API prüft JWT und Zugriffsrechte. Dateityp und Signatur werden kontrolliert, Dateizugriffe erfordern eine Anmeldung und Aktionen werden protokolliert. Verwenden Sie HTTPS und ein starkes zufälliges `JWT_SECRET`, deaktivieren Sie Demokonten und sichern Sie Datenbank und Uploads. Für E-Mail-Hinweise, Leselinks und das Zurücksetzen von Passwörtern ist SMTP erforderlich. Elternlinks benötigen zusätzlich die öffentliche Website-URL (`siteUrl`). Vor dem Produktivstart — Anleitungen auf Chinesisch: [Sicherheit](docs/安全说明.md)
+[Fehlermeldungen und Funktionsvorschläge](https://github.com/MRTangwin8/XueHang/issues) sind willkommen. Geben Sie bei Fehlern die Version, Ihre Rolle, die einzelnen Schritte und das tatsächliche Ergebnis an.
+
+Hilfe bei der Bereitstellung erhalten Sie per E-Mail: [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com).
 
 ## Lizenz
 
-[Apache License 2.0](LICENSE) · Urheberrecht und Hinweise zu Dritten: [NOTICE](NOTICE)
-
-## Feedback und Unterstützung
-
-- Funktionswünsche und Fehlerberichte: [GitHub Issues](https://github.com/MRTangwin8/XueHang/issues)
-- Hilfe bei der Bereitstellung: [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com)
+XueHang steht unter der [Apache License 2.0](LICENSE). Angaben zum Urheberrecht und Hinweise zu Drittanbietern finden Sie in [NOTICE](NOTICE).

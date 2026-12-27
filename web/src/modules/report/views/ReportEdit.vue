@@ -18,6 +18,7 @@ const id = computed(() => Number(route.params.id))
 const loading = ref(false)
 const saving = ref(false)
 const refreshing = ref(false)
+const publishing = ref(false)
 const report = ref<ReportDetail | null>(null)
 const mobileTab = ref<'edit' | 'preview'>('edit')
 
@@ -94,12 +95,14 @@ function setComment(sec: CommentSection, loc: LocaleCode, val: string) {
   form.comments[sec]![loc] = val
 }
 
-async function saveDraft(silent = false) {
-  if (!report.value || isFrozen.value) return
-  if (!form.range || form.range.length !== 2) return ElMessage.warning(t('report.period'))
+const validPeriod = computed(() => !!form.range?.[0] && !!form.range[1] && form.range[0] <= form.range[1])
+async function saveDraft(silent = false): Promise<boolean> {
+  if (!report.value || isFrozen.value || saving.value) return false
+  if (!form.range || !validPeriod.value) { ElMessage.warning(t('report.period')); return false }
   saving.value = true
   try {
     const updated = await reportApi.update(report.value.id, {
+      updatedAt: report.value.updatedAt,
       title: form.title.trim() || null,
       fromDate: form.range[0],
       toDate: form.range[1],
@@ -109,6 +112,7 @@ async function saveDraft(silent = false) {
     })
     hydrate(updated)
     if (!silent) ElMessage.success(t('report.saved'))
+    return true
   } finally {
     saving.value = false
   }
@@ -119,8 +123,8 @@ async function refreshStats() {
   refreshing.value = true
   try {
     // 先保存当前草稿内容与期间修改，再重新统计
-    await saveDraft(true)
-    const updated = await reportApi.refresh(report.value.id)
+    if (!await saveDraft(true)) return
+    const updated = await reportApi.refresh(report.value.id, report.value.updatedAt)
     hydrate(updated)
     ElMessage.success(t('report.refreshDone'))
   } finally {
@@ -131,16 +135,25 @@ async function refreshStats() {
 async function publish() {
   if (!report.value || isFrozen.value) return
   await ElMessageBox.confirm(t('report.publishConfirm'), t('common.confirmTitle'), { type: 'info' })
-  await saveDraft(true)
-  const updated = await reportApi.publish(report.value.id)
-  hydrate(updated)
-  ElMessage.success(t('report.published'))
+  const preview = JSON.stringify(previewSnapshot.value)
+  if (!await saveDraft(true)) return
+  if (preview !== JSON.stringify(report.value.data) || preview !== JSON.stringify(previewSnapshot.value)) {
+    mobileTab.value = 'preview'
+    ElMessage.warning(t('report.reviewChanges'))
+    return
+  }
+  publishing.value = true
+  try {
+    const updated = await reportApi.publish(report.value.id, report.value.updatedAt)
+    hydrate(updated)
+    ElMessage.success(t('report.published'))
+  } finally { publishing.value = false }
 }
 
 async function unpublish() {
   if (!report.value || !isFrozen.value) return
   await ElMessageBox.confirm(t('report.unpublishConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  const updated = await reportApi.unpublish(report.value.id)
+  const updated = await reportApi.unpublish(report.value.id, report.value.updatedAt)
   hydrate(updated)
   ElMessage.success(t('report.unpublished'))
 }
@@ -151,16 +164,16 @@ function printPage() {
 </script>
 
 <template>
-  <div v-loading="loading" class="page report-edit-page">
+  <div v-loading="loading || saving || refreshing || publishing" class="page report-edit-page">
     <div v-if="report" class="page-head no-print">
       <el-button icon="ArrowLeft" @click="router.push(`/students/${report.studentId}?tab=reports`)">{{ t('report.backToList') }}</el-button>
       <h2>{{ report.student?.name }} · {{ t('report.title') }}</h2>
       <el-tag :type="isFrozen ? 'success' : 'info'">{{ t(`report.status.${report.status}`) }}</el-tag>
       <span class="spacer" />
       <template v-if="!isFrozen">
-        <el-button icon="Refresh" :loading="refreshing" @click="refreshStats">{{ t('report.refreshStats') }}</el-button>
+        <el-button icon="Refresh" :loading="refreshing" :disabled="!validPeriod || saving" @click="refreshStats">{{ t('report.refreshStats') }}</el-button>
         <el-button :loading="saving" @click="saveDraft(false)">{{ t('report.saveDraft') }}</el-button>
-        <el-button type="primary" icon="Check" @click="publish">{{ t('report.publish') }}</el-button>
+        <el-button type="primary" icon="Check" :disabled="!validPeriod || saving || refreshing" @click="publish">{{ t('report.publish') }}</el-button>
       </template>
       <el-button v-else type="warning" plain @click="unpublish">{{ t('report.unpublish') }}</el-button>
       <el-button icon="Printer" @click="printPage">{{ t('report.print') }}</el-button>

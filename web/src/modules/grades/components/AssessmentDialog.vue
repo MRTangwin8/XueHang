@@ -11,8 +11,8 @@ import DictSelect from '@/components/DictSelect.vue'
 import StudentSelect from '@/components/StudentSelect.vue'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
-import { useDialogWidth } from '@/utils/format'
-import { today, toApi } from '@/utils/time'
+import { clone, useDialogWidth } from '@/utils/format'
+import { fmtDate, today, toApi } from '@/utils/time'
 import { fullMark, localName, useEdu } from '@/utils/edu'
 import SubjectEditor from './SubjectEditor.vue'
 import { gradesApi, type AssessmentBody, type AssessmentRow } from '../api'
@@ -42,8 +42,8 @@ watch(show, async (v) => {
   templateId.value = null
   if (props.edit) {
     const e = props.edit
-    form.value = { name: e.name, kind: e.kind, examDate: e.examDate.slice(0, 10), campusId: e.campusId, classGroupId: e.classGroupId,
-      conf: structuredClone(e.conf), published: e.published, note: e.note }
+    form.value = { updatedAt: e.updatedAt, name: e.name, kind: e.kind, examDate: fmtDate(e.examDate), campusId: e.campusId, classGroupId: e.classGroupId,
+      conf: clone(e.conf), published: e.published, note: e.note }
   } else {
     form.value = empty()
     const first = edu.templates()[0]
@@ -60,7 +60,10 @@ function applyTemplate(id: string | null) {
   if (!form.value.name) form.value.name = localName(tp.name)
 }
 
-const total = computed(() => fullMark(form.value.conf.subjects, form.value.conf.totalMode))
+const total = computed(() => {
+  const { subjects, totalMode } = form.value.conf
+  return totalMode === 'avg' && subjects.length ? subjects.reduce((sum, s) => sum + s.max, 0) / subjects.length : fullMark(subjects, totalMode)
+})
 const rules = computed(() => ({
   name: [{ required: true, message: t('grades.dialog.nameRequired'), trigger: 'blur' }],
   kind: [{ required: true, message: t('grades.dialog.kindRequired'), trigger: 'change' }],
@@ -114,7 +117,7 @@ async function save() {
           </el-form-item>
         </el-col>
         <el-col :xs="24" :sm="12">
-          <el-form-item :label="t('common.campus')" prop="campusId"><CampusSelect v-model="form.campusId" :clearable="false" style="width: 100%" /></el-form-item>
+          <el-form-item :label="t('common.campus')" prop="campusId"><CampusSelect v-model="form.campusId" @update:model-value="form.classGroupId = null" :clearable="false" style="width: 100%" /></el-form-item>
         </el-col>
         <el-col :xs="24" :sm="12">
           <el-form-item :label="t('grades.dialog.classGroup')">

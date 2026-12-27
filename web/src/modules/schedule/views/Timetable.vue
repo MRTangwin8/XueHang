@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 课程表：周视图（时间 × 星期），可按校区 / 老师 / 班课 / 教室 / 类型筛选；点课次直接确认或修改 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useIsMobile } from '@/utils/format'
-import { dayjs, today } from '@/utils/time'
+import { useAuth } from '@/stores/auth'
+import { useDict } from '@/stores/dict'
+import { dayjs, fmtTime, today, tz } from '@/utils/time'
 import { scheduleApi, type SessionItem } from '../api'
 import { weekdayLabel, addDays, dateOf, hm, kindStyle, layoutColumns, minutesOfDay, mondayOf, timeRange } from '../utils'
 import { useScheduleFilters } from '../useScheduleFilters'
@@ -14,7 +16,7 @@ import SessionDrawer from '../components/SessionDrawer.vue'
 
 const { t } = useI18n()
 
-const { q, canCreate, list, loading, sessions } = useScheduleFilters('week')
+const { q, canCreate, list, loading, failed, sessions } = useScheduleFilters('week')
 const toolbar = ref<InstanceType<typeof ScheduleToolbar>>()
 const isMobile = useIsMobile()
 const week = computed(() => mondayOf(q.date))
@@ -24,6 +26,14 @@ const load = sessions(() => ({ from: week.value, to: addDays(week.value, 7) }))
 const START_H = 8, END_H = 22, HOUR_H = 52
 const hours = Array.from({ length: END_H - START_H }, (_, i) => START_H + i)
 const days = computed(() => Array.from({ length: 7 }, (_, i) => addDays(week.value, i)))
+const grid = ref<HTMLElement>()
+let positioned = false
+watch(loading, busy => {
+  if (busy || failed.value || positioned || !grid.value || !days.value.includes(today())) return
+  positioned = true
+  if (isMobile.value) grid.value.querySelector('.m-day-head.today')?.scrollIntoView({ block: 'center' })
+  else grid.value.scrollTop = Math.max(0, tz().hour() - START_H - 1) * HOUR_H
+}, { flush: 'post' })
 const byDay = computed(() => {
   const m = new Map<string, SessionItem[]>()
   for (const s of list.value) {
@@ -44,7 +54,10 @@ function blocks(d: string) {
 }
 
 const isPast = (s: SessionItem) => new Date(s.endAt).getTime() < Date.now()
-const canQuickConfirm = (s: SessionItem) => s.canEdit && s.status === 'SCHEDULED' && new Date(s.startAt).getTime() <= Date.now()
+const auth = useAuth()
+const dict = useDict()
+const canQuickConfirm = (s: SessionItem) => !auth.me?.readOnly && s.canEdit && s.status === 'SCHEDULED' && new Date(s.startAt).getTime() <= Date.now()
+  && !(s.kind === 'VIP' && dict.rules?.vipRecordRequired && !s.hasRecord)
 
 async function quickConfirm(s: SessionItem) {
   try {
@@ -53,7 +66,7 @@ async function quickConfirm(s: SessionItem) {
   } catch {
     return
   }
-  await scheduleApi.confirm(s.id)
+  await scheduleApi.confirm(s.id, s.updatedAt)
   ElMessage.success(t('schedule.confirmed'))
   load()
 }
@@ -101,16 +114,19 @@ function hint(e: MouseEvent) {
   <div class="page">
     <div class="page-card">
       <ScheduleToolbar ref="toolbar" page="week" :q="q" :can-create="canCreate"
-        :empty="!loading && !list.length" @saved="load" />
+        :empty="!failed && !loading && !list.length" @saved="load" />
+      <div v-if="failed" class="summary">{{ t('schedule.loadFailed') }} <el-button @click="load">{{ t('common.refresh') }}</el-button></div>
+      <template v-else>
       <div class="summary">
         <b>{{ weekLabel }}</b>
         <span class="muted">{{ t('schedule.totalSessions', { p0: list.length }) }}</span>
         <span class="spacer" />
         <KindLegend />
+        <span v-if="canCreate && !isMobile" class="muted">{{ t('schedule.dragHint') }}</span>
       </div>
 
       <!-- 手机：按日期列表 -->
-      <div v-if="isMobile" v-loading="loading">
+      <div v-if="isMobile" ref="grid" v-loading="loading">
         <div v-for="d in days" :key="d" class="m-day">
           <div class="m-day-head" :class="{ today: d === today() }">{{
             d.slice(5)
@@ -137,7 +153,7 @@ function hint(e: MouseEvent) {
       </div>
 
       <!-- 桌面：时间 × 星期 -->
-      <div v-else v-loading="loading" class="tt-scroll">
+      <div v-else ref="grid" v-loading="loading" class="tt-scroll">
         <div class="tt">
           <div class="tt-head">
             <div class="tt-corner" />
@@ -176,7 +192,7 @@ function hint(e: MouseEvent) {
                 :title="`${timeRange(b.s)} ${b.s.title} ${b.s.room?.name ?? ''} ${b.s.teacher?.name ?? ''}`"
                 @click="open(b.s.id)"
               >
-                <div class="bt">{{ timeRange(b.s) }}<el-icon v-if="b.s.status === 'CONFIRMED'" class="ok"><CircleCheckFilled /></el-icon></div>
+                <div class="bt"><span>{{ fmtTime(b.s.startAt) }}–<wbr />{{ fmtTime(b.s.endAt) }}</span><el-icon v-if="b.s.status === 'CONFIRMED'" class="ok"><CircleCheckFilled /></el-icon></div>
                 <div class="bn">{{ b.s.title }}</div>
                 <div class="bm">{{ b.s.room?.name }}<template v-if="b.s.teacher"> · {{ b.s.teacher.name }}</template></div>
                 <button v-if="canQuickConfirm(b.s)" class="quick" :title="t('schedule.confirmSession')" @click.stop="quickConfirm(b.s)">
@@ -189,6 +205,7 @@ function hint(e: MouseEvent) {
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <SessionDrawer v-model="drawer" :session-id="currentId" @changed="load" />
@@ -238,12 +255,16 @@ function hint(e: MouseEvent) {
   .quick { display: none; }
   .tt-block:hover .quick { display: flex; }
 }
+@container (max-width: 82px) {
+  .bt { white-space: normal; line-height: 1.2; font-size: 11px; align-items: flex-start; gap: 1px; }
+  .bn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
 .m-day { background: #fff; border: 1px solid var(--xh-border); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 .m-day-head { display: flex; gap: 8px; align-items: center; font-weight: 600; }
 .m-day-head.today { color: var(--xh-primary); }
 .m-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-top: 6px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--c); font-size: 13px; }
 .m-item .t { color: var(--c); font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.m-item .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-item .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .m-item.SCHEDULED.past { border-left-style: dashed; }
 .creatable { position: relative }
 .creatable:hover:not(:has(> :hover))::after {

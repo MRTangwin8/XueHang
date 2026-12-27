@@ -6,6 +6,8 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
+import { stale } from '../../lib/version-guard'
+import { withLock } from '../../lib/lock'
 import { audit } from '../../lib/audit'
 import { badRequest, notFound } from '../../lib/errors'
 import { parse, zId } from '../../lib/http'
@@ -44,10 +46,10 @@ export default async function (app: FastifyInstance) {
       doneAt: Date | null
     }[] = []
 
-    if (isEligibleSession(s)) {
+    if (s.classGroupId && isEligibleSession(s)) {
       const [atts, progs] = await Promise.all([
         prisma.attendance.findMany({
-          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null, ...(RULES.academicEnabled && { status: 'ENROLLED' }) } },
+          where: { sessionId, status: { in: RULES.makeupStatuses }, student: { deletedAt: null, classLinks: { some: { classGroupId: s.classGroupId } }, ...(RULES.academicEnabled && { status: 'ENROLLED' }) } },
           orderBy: { studentId: 'asc' },
           select: { studentId: true, status: true, student: { select: { name: true, studentNo: true } } },
         }),
@@ -99,17 +101,17 @@ export default async function (app: FastifyInstance) {
   app.put('/sessions/:sessionId', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
     const { sessionId } = parse(zSessionParam, req.params)
-    const s = await loadManagedSession(me, sessionId)
-    if (s.status === 'CANCELLED') throw badRequest('已取消的课次不能编辑补课说明')
     const b = parse(makeupPackInput, req.body)
     const linksJson = b.links.length ? JSON.stringify(b.links) : null
-    await prisma.makeupPack.upsert({
-      where: { sessionId },
-      create: { sessionId, note: b.note, links: linksJson, updatedById: me.id },
-      update: { note: b.note, links: linksJson, updatedById: me.id },
+    const saved = await withLock('schedule', async tx => {
+      const current = await loadManagedSession(me, sessionId, tx)
+      if (current.status === 'CANCELLED') throw badRequest('已取消的课次不能编辑补课说明')
+      if (b.updatedAt !== undefined && b.updatedAt !== (current.makeupPack?.updatedAt.toISOString() ?? null)) throw stale()
+      const fields = { note: b.note, links: linksJson, updatedById: me.id }
+      return tx.makeupPack.upsert({ where: { sessionId }, create: { sessionId, ...fields }, update: fields })
     })
     await audit(req, 'update', 'MakeupPack', sessionId, { hasNote: !!b.note, links: b.links.length })
-    return { sessionId, note: b.note, links: b.links }
+    return { sessionId, note: b.note, links: b.links, updatedAt: saved.updatedAt }
   })
 
   // ======================================================================
@@ -122,75 +124,89 @@ export default async function (app: FastifyInstance) {
     const now = new Date()
     const cutoff = makeupCutoff(now)
 
-    const atts = await prisma.attendance.findMany({
-      where: {
-        studentId: me.id, student:{...(RULES.academicEnabled && { status: 'ENROLLED' })},
-        status: { in: RULES.makeupStatuses },
-        session: {
-          kind: 'CLASS',
-          status: { not: 'CANCELLED' },
-          startAt: { lte: now },
-          // 只列当前仍在班的班课（与详情接口的资格判断一致）
-          classGroup: { deletedAt: null, students: { some: { studentId: me.id } } },
-          ...(showAll ? {} : { endAt: { gte: cutoff } }),
-        },
-      },
-      orderBy: { session: { startAt: 'desc' } },
-      take: 300,
-      select: {
-        status: true,
-        session: {
-          select: {
-            id: true,
-            kind: true,
-            status: true,
-            title: true,
-            startAt: true,
-            endAt: true,
-            classGroupId: true,
-            classGroup: { select: { id: true, name: true, deletedAt: true } },
-            lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
-            makeupPack: { select: { note: true, links: true } },
+    const page = async (after: number) => {
+      const atts = await prisma.attendance.findMany({
+        where: {
+          id: { gt: after }, studentId: me.id, student:{...(RULES.academicEnabled && { status: 'ENROLLED' })},
+          status: { in: RULES.makeupStatuses },
+          session: {
+            kind: 'CLASS',
+            status: { not: 'CANCELLED' },
+            startAt: { lte: now },
+            // 只列当前仍在班的班课（与详情接口的资格判断一致）
+            classGroup: { deletedAt: null, students: { some: { studentId: me.id } } },
+            ...(showAll ? {} : { endAt: { gte: cutoff } }),
           },
         },
-      },
-    })
-
-    const eligible = atts.filter((a) => isEligibleSession(a.session))
-    if (!eligible.length) return []
-
-    const sessions = eligible.map((a) => a.session)
-    const [hasContentFor, progs] = await Promise.all([
-      buildContentChecker(sessions, now),
-      prisma.makeupProgress.findMany({
-        where: { studentId: me.id, sessionId: { in: sessions.map((s) => s.id) } },
-        select: { sessionId: true, viewedAt: true, doneAt: true },
-      }),
-    ])
-    const progMap = new Map(progs.map((p) => [p.sessionId, p]))
-
-    // 列表接口不返回录像链接（只在详情接口返回）
-    return eligible
-      .filter((a) => {
-        if (!hasContentFor(a.session.id, me.id)) return false
-        if (!showAll && progMap.get(a.session.id)?.doneAt) return false
-        return true
+        orderBy: { id: 'asc' },
+        take: 300,
+        select: {
+          id: true,
+          status: true,
+          session: {
+            select: {
+              id: true,
+              kind: true,
+              status: true,
+              title: true,
+              startAt: true,
+              endAt: true,
+              classGroupId: true,
+              classGroup: { select: { id: true, name: true, deletedAt: true } },
+              lessonRecord: { select: { content: true, homework: true, studentVisible: true } },
+              makeupPack: { select: { note: true, links: true } },
+            },
+          },
+        },
       })
-      .map((a) => {
-        const p = progMap.get(a.session.id)
-        return {
-          sessionId: a.session.id,
-          classGroupId: a.session.classGroupId,
-          className: a.session.classGroup?.name ?? '',
-          title: a.session.title,
-          startAt: a.session.startAt,
-          endAt: a.session.endAt,
-          attendanceStatus: a.status,
-          done: !!p?.doneAt,
-          doneAt: p?.doneAt ?? null,
-          viewedAt: p?.viewedAt ?? null,
-        }
-      })
+
+      const eligible = atts.filter((a) => isEligibleSession(a.session))
+      const next = atts.at(-1)?.id
+      if (!eligible.length) return { next, items: [] }
+
+      const sessions = eligible.map((a) => a.session)
+      const [hasContentFor, progs] = await Promise.all([
+        buildContentChecker(sessions, now),
+        prisma.makeupProgress.findMany({
+          where: { studentId: me.id, sessionId: { in: sessions.map((s) => s.id) } },
+          select: { sessionId: true, viewedAt: true, doneAt: true },
+        }),
+      ])
+      const progMap = new Map(progs.map((p) => [p.sessionId, p]))
+
+      // 列表接口不返回录像链接（只在详情接口返回）
+      const items = eligible
+        .filter((a) => {
+          if (!hasContentFor(a.session.id, me.id)) return false
+          if (!showAll && progMap.get(a.session.id)?.doneAt) return false
+          return true
+        })
+        .map((a) => {
+          const p = progMap.get(a.session.id)
+          return {
+            sessionId: a.session.id,
+            classGroupId: a.session.classGroupId,
+            className: a.session.classGroup?.name ?? '',
+            title: a.session.title,
+            startAt: a.session.startAt,
+            endAt: a.session.endAt,
+            attendanceStatus: a.status,
+            done: !!p?.doneAt,
+            doneAt: p?.doneAt ?? null,
+            viewedAt: p?.viewedAt ?? null,
+          }
+        })
+      return { next, items }
+    }
+    const rows = []
+    let after = 0
+    for (;;) {
+      const { items, next } = await page(after)
+      rows.push(...items)
+      if (!next) break
+      after = next
+    }
+    return rows.sort((a, b) => +b.startAt - +a.startAt || b.sessionId - a.sessionId)
   })
 
   app.get('/portal/:sessionId', { preHandler: studentOnly }, async (req) => {

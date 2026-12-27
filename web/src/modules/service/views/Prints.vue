@@ -4,6 +4,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import DictTag from '@/components/DictTag.vue'
+import { useAuth } from '@/stores/auth'
 import { fmtDateTime } from '@/utils/time'
 import { money, printMoney, useIsMobile } from '@/utils/format'
 import { printApi, type PrintReq } from '../api'
@@ -12,6 +13,10 @@ const { t: tr } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const mobile = useIsMobile()
+const auth = useAuth()
+function canOpenFile(url?: string) {
+  return auth.can('print.manage') && !!url && /^\/uploads\/[\w./-]+$/.test(url) && !url.includes('..')
+}
 const q = reactive<any>({
   status: (route.query.status as string) || '',
   from: (route.query.from as string) || '',
@@ -66,7 +71,7 @@ onMounted(load)
         <el-select v-model="q.status" clearable :placeholder="tr('common.status')">
           <el-option :label="tr('service.text.pendingPrinting')" value="PENDING" />
           <el-option :label="tr('service.text.printed')" value="PRINTED" />
-          <el-option :label="tr('service.text.collected')" value="PICKED" />
+          <el-option :label="tr('service.text.collected')" value="PICKED_UP" />
           <el-option :label="tr('service.text.cancelled')" value="CANCELLED" />
         </el-select>
         <el-date-picker v-model="q.from" type="date" value-format="YYYY-MM-DD" />
@@ -84,7 +89,12 @@ onMounted(load)
         <el-table-column :label="tr('service.text.student')">
           <template #default="{ row }: any">{{row.student?.name}}</template>
         </el-table-column>
-        <el-table-column :label="tr('service.text.file')" prop="fileName" min-width="180" />
+        <el-table-column :label="tr('service.text.file')" min-width="180">
+          <template #default="{ row }: any">
+            <el-link v-if="canOpenFile(row.fileUrl)" :href="row.fileUrl" target="_blank" rel="noopener" type="primary">{{ row.fileName }}</el-link>
+            <span v-else>{{ row.fileName }}</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="tr('service.text.mode')" width="90">
           <template #default="{ row }: any">{{row.colorMode==='BW'?tr('service.text.blackAndWhite'):tr('service.text.color')}}</template>
         </el-table-column>
@@ -105,7 +115,7 @@ onMounted(load)
         <el-table-column :label="tr('common.operation')" width="220">
           <template #default="{ row }: any">
             <el-button v-if="row.status==='PENDING'" link type="primary" @click="status(row,'PRINTED')">{{ tr('service.text.printed') }}</el-button>
-            <el-button v-if="row.status==='PRINTED'" link type="success" @click="status(row,'PICKED')">{{ tr('service.text.collected') }}</el-button>
+            <el-button v-if="row.status==='PRINTED'" link type="success" @click="status(row,'PICKED_UP')">{{ tr('service.text.collected') }}</el-button>
             <el-button v-if="row.status==='PENDING'" link type="danger" @click="status(row,'CANCELLED')">{{ tr('common.cancel') }}</el-button>
             <DictTag v-if="row.status!=='PENDING'&&row.status!=='PRINTED'" dict="printStatuses" :value="row.status" />
           </template>

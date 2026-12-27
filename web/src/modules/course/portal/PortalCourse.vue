@@ -3,7 +3,7 @@
  * 学生端 · 课程内容：单元（一般一节课一个）按预习 / 课堂 / 复习列出资料、测验和作业。
  * 打开资料时记录阅览（老师能看到谁打开过）；视频只是外链，不判断是否看完。
  */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { fmtDateTime, fmtMonthDay, fmtTime } from '@/utils/time'
@@ -27,12 +27,18 @@ const expanded = ref(new Set<number>())
 const openText = ref(new Set<number>())
 const starting = ref<number | null>(null)
 
-onMounted(async () => {
+let request = 0
+watch([id, () => route.query.unit], async () => {
+  const seq = ++request
+  data.value = null
+  openText.value.clear()
   loading.value = true
   try {
-    data.value = await courseApi.portalClass(id.value)
+    const detail = await courseApi.portalClass(id.value)
+    if (seq !== request) return
+    data.value = detail
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
   const units = data.value.units
   // 默认展开：有新内容的、下一节课（或最近一节课）的单元
@@ -49,7 +55,7 @@ onMounted(async () => {
     await nextTick()
     document.getElementById(`unit-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-})
+}, { immediate: true })
 
 const itemsOf = (u: PortalUnit, s: Section) => u.items.filter((i) => i.section === s)
 const toggle = (uid: number) => (expanded.value.has(uid) ? expanded.value.delete(uid) : expanded.value.add(uid))
@@ -64,7 +70,7 @@ function markOpen(i: PortalItem) {
 function toggleText(i: PortalItem) {
   if (openText.value.has(i.id)) return openText.value.delete(i.id)
   openText.value.add(i.id)
-  if (!i.viewed || i.isNew) markOpen(i)
+  markOpen(i)
 }
 
 async function startQuiz(i: PortalItem) {

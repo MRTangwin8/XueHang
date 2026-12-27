@@ -9,7 +9,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import DictSelect from '@/components/DictSelect.vue'
-import { fmtDate } from '@/utils/time'
+import { fmtDate, toApi, today } from '@/utils/time'
 import { homeworkApi, type Assignment, type GradeTargets } from '../api'
 
 const { t } = useI18n()
@@ -24,7 +24,7 @@ const saving = ref(false)
 watch(visible, async (v) => {
   if (!v) return
   info.value = null
-  form.value = { mode: 'new', assessmentId: null, kind: '', examDate: new Date().toISOString().slice(0, 10), publish: false }
+  form.value = { mode: 'new', assessmentId: null, kind: '', examDate: today(), publish: false }
   info.value = await homeworkApi.gradeTargets(props.assignment.id)
 })
 
@@ -36,7 +36,7 @@ async function save() {
   }
   saving.value = true
   try {
-    const r = await homeworkApi.toGrades(props.assignment.id, { ...f, kind: f.kind || '—', examDate: f.examDate || new Date().toISOString().slice(0, 10) })
+    const r = await homeworkApi.toGrades(props.assignment.id, { ...f, expectedTargetId: info.value?.current?.id ?? null, kind: f.kind || '—', examDate: toApi(f.examDate || today()) })
     ElMessage.success(t('homework.toGrades.done', { n: r.students }))
     visible.value = false
     router.push(`/students/grades/${r.assessmentId}`)

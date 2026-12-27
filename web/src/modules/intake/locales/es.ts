@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "Pendiente de revisión del centro",
+    checkDocs: "El centro debe revisar los documentos pendientes",
+    handoff: "Entrada registrada. Solicita la matrícula al personal autorizado.",
+    remainingDocs: "Documentos obligatorios: {n} por subir, {review} en revisión",
+    allSent: "Has enviado todos los documentos obligatorios. Espera la revisión del centro.",
+    allChecked: "El centro ha verificado todos los documentos obligatorios.",
+    uploaded: "Archivo subido. Espera la revisión del centro. No hace falta volver a enviarlo.",
+    latestLink: "Si recibiste varios correos, usa el enlace más reciente.",
+    linkSent: "Enlace para subir documentos enviado a {email}",
+    confirmDoc: "Confirmar documento",
+    noResult: "Sin resultados aún",
+    applicantCount: "Solicitantes",
+    templateRule: "Se usa la plantilla de la nacionalidad del solicitante o, si no existe, la predeterminada.",
+    otherCountries: "Nacionalidades sin plantilla propia",
+    appliesTo: "Nacionalidades aplicables",
+    itemCount: "Elementos: {n}",
+    addTemplate: "Añadir plantilla de documentos",
+    workHint: "Documentos obligatorios sin confirmar, plazo vencido o a 7 días de vencer",
+    "exportFiltered": "Exportar resultados filtrados",
+    "replaceFirst": "Ya hay cinco archivos. Elimina el que se va a sustituir antes de solicitar la corrección.",
+    "exportTerm": "Exportar toda la convocatoria",
+    "lateEntry": "La entrada está prevista para después del vencimiento del COE",
+    "fixedAdvisor": "Para cambiar de asesor, cambia primero al responsable de la solicitud",
+    "optional": "Opcional",
     "list": "Solicitantes",
     "CHANGE_TERM": "Cambiar periodo de ingreso",
     "termWarning": "Al cambiar de periodo, el enlace de carga anterior dejará de funcionar. Envíe uno nuevo.",
@@ -95,6 +119,8 @@ export default {
     "preview": "Vista previa",
     "download": "Descargar",
     "sendBack": "Devolver para corregir",
+    "missingSite": "Configura una URL válida del sistema antes de generar el enlace de entrega. ",
+    "askAdmin": "Pide al administrador que la configure.",
     "linkEntry": "Enlace de carga para estudiantes",
     "linkHint": "Envíe el enlace al estudiante para que suba los documentos pendientes o corregidos. Al crear un enlace nuevo, el anterior dejará de funcionar.",
     "drop": "Suba o arrastre archivos aquí",
@@ -253,7 +279,7 @@ export default {
     "withdrawn": "Retiros",
     "arrived": "Llegadas",
     "enrolled": "Matriculados",
-    "hint": "Al desactivar se suspenden envíos públicos y avisos. También rige el límite global. Configure la URL en correo."
+    "hint": "Al desactivar se suspenden envíos públicos y avisos. También rige el límite global. Guarda primero la URL del sistema en «Configuración de correo (SMTP)»."
   },
   "system": {
     "rules": {

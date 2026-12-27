@@ -14,19 +14,29 @@ const items = ref<Noti[]>([])
 const unread = ref(0)
 let timer: number | undefined
 
-async function load() {
+const more = ref(false)
+const expanded = ref(false)
+let revision = 0
+async function load(append = false) {
+  const seq = ++revision
+  const before = append ? items.value.at(-1)?.id : undefined
   try {
-    const r = await api.get<{ items: Noti[]; unread: number }>('/common/notifications')
-    items.value = r.items
+    const r = await api.get<{ items: Noti[]; unread: number; hasMore: boolean }>('/common/notifications', { before })
+    if (seq !== revision) return
+    items.value = append ? [...items.value, ...r.items] : r.items
+    more.value = r.hasMore
     unread.value = r.unread
   } catch {
     /* ignore */
   }
 }
 async function open(n: Noti) {
-  if (!n.readAt) await api.post(`/common/notifications/${n.id}/read`)
+  if (!n.readAt) {
+    await api.post(`/common/notifications/${n.id}/read`)
+    n.readAt = new Date().toISOString()
+    unread.value = Math.max(0, unread.value - 1)
+  }
   if (n.link) router.push(n.link)
-  load()
 }
 async function readAll() {
   await api.post('/common/notifications/read-all')
@@ -34,13 +44,13 @@ async function readAll() {
 }
 onMounted(() => {
   load()
-  timer = window.setInterval(load, 60_000)
+  timer = window.setInterval(() => { if (!expanded.value) load() }, 60_000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <template>
-  <el-popover placement="bottom-end" :width="320" trigger="click" @show="load">
+  <el-popover placement="bottom-end" :width="320" trigger="click" @show="expanded = true; load()" @hide="expanded = false">
     <template #reference>
       <el-badge :value="unread" :hidden="!unread" :max="99" class="bell">
         <span class="bell-btn"><el-icon :size="18"><Bell /></el-icon></span>
@@ -59,6 +69,7 @@ onBeforeUnmount(() => clearInterval(timer))
         <div v-if="n.content" class="c">{{ n.content }}</div>
         <div class="muted">{{ fmtDateTime(n.createdAt) }}</div>
       </div>
+      <el-button v-if="more" link type="primary" @click="load(true)">{{ t('common.more') }}</el-button>
     </el-scrollbar>
   </el-popover>
 </template>

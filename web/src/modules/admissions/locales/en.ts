@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "Select a student",
+    planHint: "Select a student to see target schools, application progress and guidance notes.",
+    targetCount: "Target schools: {n}",
+    addTarget: "Add target school",
+    emptyPlan: "This student has no study plan yet.",
     active: "Not archived",
     limit: "Up to 500 results are shown. Narrow your filters.",
     title: "University admissions",

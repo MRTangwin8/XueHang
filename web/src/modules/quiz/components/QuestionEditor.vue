@@ -18,6 +18,7 @@ const { t } = useI18n()
 const width = useDialogWidth('760px')
 
 const empty = (): QuestionForm => ({
+  updatedAt: undefined,
   type: 'single', stem: '', options: [{ id: 'a', text: '' }, { id: 'b', text: '' }, { id: 'c', text: '' }, { id: 'd', text: '' }],
   answer: [], explanation: '', subject: '', level: '', tags: [], difficulty: 3, groupId: null, imageUrl: null, audioUrl: null, source: '', practiceOpen: false,
 })
@@ -26,15 +27,18 @@ const saving = ref(false)
 const meta = ref<{ subjects: string[]; levels: string[]; tags: string[] }>({ subjects: [], levels: [], tags: [] })
 const groups = ref<QuestionGroup[]>([])
 const uploadKey = ref(0)
+const uploading = reactive({ audio: false, image: false })
+const busyUpload = computed(() => uploading.audio || uploading.image)
 
 watch(visible, async (v) => {
   if (!v) return
   const q = props.question
   Object.assign(form, empty(), q ? {
-    type: q.type, stem: q.stem, options: q.options.length ? q.options.map((o) => ({ ...o })) : empty().options, answer: [...q.answer],
+    updatedAt: q.updatedAt, type: q.type, stem: q.stem, options: q.options.length ? q.options.map((o) => ({ ...o })) : empty().options, answer: [...q.answer],
     explanation: q.explanation ?? '', subject: q.subject ?? '', level: q.level ?? '', tags: [...q.tags], difficulty: q.difficulty,
-    groupId: q.groupId, imageUrl: q.imageUrl, audioUrl: q.audioUrl, source: q.source ?? '', practiceOpen: !!q.practiceOpen,
+    groupId: q.groupId, imageUrl: q.imageUrl, audioUrl: q.audioUrl, source: q.source ?? '', practiceOpen: q.type !== 'essay' && !!q.practiceOpen,
   } : { groupId: props.groupId ?? null })
+  if (q?.type === 'order' && q.answer.length) form.options.sort((a, b) => q.answer.indexOf(a.id) - q.answer.indexOf(b.id))
   uploadKey.value++
   const [m, g] = await Promise.all([quizApi.meta().catch(() => meta.value), quizApi.groups().catch(() => [])])
   meta.value = m
@@ -67,14 +71,15 @@ function markAnswer(id: string) {
   if (form.type === 'multi') form.answer = isAnswer(id) ? form.answer.filter((a) => a !== id) : [...form.answer, id]
   else form.answer = [id]
 }
-watch(() => form.type, (ty, old) => {
-  if (!old) return
+function changeType() {
+  const ty = form.type
+  if (ty === 'essay') form.practiceOpen = false
   if (ty === 'judge') form.answer = form.answer.filter((a) => a === 'T' || a === 'F').slice(0, 1)
   else if (ty === 'fill' || ty === 'essay') form.answer = []
   else if (ty === 'single') form.answer = form.answer.filter((a) => form.options.some((o) => o.id === a)).slice(0, 1)
   else if (ty === 'order') form.answer = []
   if (['single', 'multi', 'order'].includes(ty) && form.options.length < 2) form.options = empty().options
-})
+}
 
 function payload(): QuestionForm {
   const options = hasOptions.value ? form.options.filter((o) => o.text.trim()) : []
@@ -95,12 +100,14 @@ function validate(p: QuestionForm): string | null {
 }
 
 async function save(next = false) {
+  if (busyUpload.value) return
   const p = payload()
   const err = validate(p)
   if (err) return ElMessage.warning(err)
   saving.value = true
   try {
     const q = props.question ? await quizApi.updateQuestion(props.question.id, p) : await quizApi.createQuestion(p)
+    if (props.question) form.updatedAt = q.updatedAt
     ElMessage.success(t('quiz.editor.saved'))
     emit('saved', q)
     if (next) {
@@ -116,10 +123,10 @@ async function save(next = false) {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title="question ? t('quiz.editor.editTitle') : t('quiz.editor.newTitle')" :width="width" top="5vh" :close-on-click-modal="false">
+  <el-dialog v-model="visible" :before-close="(done: () => void) => { if (!busyUpload) done() }" :title="question ? t('quiz.editor.editTitle') : t('quiz.editor.newTitle')" :width="width" top="5vh" :close-on-click-modal="false">
     <el-form label-position="top" class="q-form">
       <el-form-item :label="t('quiz.editor.type')">
-        <el-radio-group v-model="form.type">
+        <el-radio-group v-model="form.type" @change="changeType">
           <el-radio-button v-for="ty in QUESTION_TYPES" :key="ty" :value="ty">{{ t(`quiz.types.${ty}`) }}</el-radio-button>
         </el-radio-group>
       </el-form-item>
@@ -202,7 +209,7 @@ async function save(next = false) {
         <el-col :xs="24" :sm="12">
           <el-form-item :label="t('quiz.fields.image')">
             <div class="media">
-              <FileUpload :key="`i${uploadKey}`" kind="image" @uploaded="(f) => (form.imageUrl = f.url)" />
+              <FileUpload :key="`i${uploadKey}`" kind="image" @update:uploading="uploading.image = $event" @uploaded="(f) => (form.imageUrl = f.url)" />
               <el-button v-if="form.imageUrl" link type="danger" @click="form.imageUrl = null">{{ t('quiz.editor.removeFile') }}</el-button>
             </div>
             <img v-if="form.imageUrl" :src="form.imageUrl" class="thumb" alt="">
@@ -211,7 +218,7 @@ async function save(next = false) {
         <el-col :xs="24" :sm="12">
           <el-form-item :label="t('quiz.fields.audio')">
             <div class="media">
-              <FileUpload :key="`a${uploadKey}`" kind="audio" @uploaded="(f) => (form.audioUrl = f.url)" />
+              <FileUpload :key="`a${uploadKey}`" kind="audio" @update:uploading="uploading.audio = $event" @uploaded="(f) => (form.audioUrl = f.url)" />
               <el-button v-if="form.audioUrl" link type="danger" @click="form.audioUrl = null">{{ t('quiz.editor.removeFile') }}</el-button>
             </div>
             <audio v-if="form.audioUrl" :src="form.audioUrl" controls preload="metadata" class="audio" />
@@ -219,7 +226,7 @@ async function save(next = false) {
         </el-col>
         <el-col :xs="24">
           <el-form-item>
-            <el-checkbox v-model="form.practiceOpen">{{ t('quiz.editor.practiceOpen') }}</el-checkbox>
+            <el-checkbox :disabled="form.type === 'essay'" v-model="form.practiceOpen">{{ t('quiz.editor.practiceOpen') }}</el-checkbox>
             <div class="hint">{{ t('quiz.editor.practiceHint') }}</div>
           </el-form-item>
         </el-col>
@@ -229,9 +236,9 @@ async function save(next = false) {
       </el-row>
     </el-form>
     <template #footer>
-      <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-      <el-button v-if="!question" :loading="saving" @click="save(true)">{{ t('quiz.editor.saveNext') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="save(false)">{{ t('common.save') }}</el-button>
+      <el-button :disabled="busyUpload" @click="visible = false">{{ t('common.cancel') }}</el-button>
+      <el-button v-if="!question" :disabled="busyUpload" :loading="saving" @click="save(true)">{{ t('quiz.editor.saveNext') }}</el-button>
+      <el-button type="primary" :disabled="busyUpload" :loading="saving" @click="save(false)">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>

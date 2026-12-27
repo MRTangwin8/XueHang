@@ -9,7 +9,9 @@ import type { FastifyInstance } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
-import { parse, zIdParam } from '../../lib/http'
+import { isExpected } from '../../lib/attslots'
+import { pageArgs, pageQuery, parse, zIdParam } from '../../lib/http'
+import { dayjs, DEFAULT_TZ, startOfZonedDay } from '../../lib/time'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { ipAllowed } from '../../lib/ipmatch'
@@ -41,7 +43,7 @@ export default async function (app: FastifyInstance) {
   app.get('/alerts', alertGuard, async (req) => {
     const me = staff(req)
     const q = parse(
-      z.object({
+      pageQuery.extend({
         kind: z.enum(ALERT_KINDS).optional(),
         status: z.enum(['open', 'acked', 'all']).default('open'),
         mine: z.coerce.boolean().optional(),
@@ -61,8 +63,8 @@ export default async function (app: FastifyInstance) {
     const [rows, open, acked] = await Promise.all([
       prisma.studentAlert.findMany({
         where: { ...base, ...(q.status === 'open' ? openWhere : q.status === 'acked' ? ackedWhere : {}) },
-        orderBy: [{ updatedAt: 'desc' }],
-        take: 500,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        ...pageArgs(q),
         include: {
           student: {
             select: {
@@ -142,24 +144,25 @@ export default async function (app: FastifyInstance) {
   })
 
   // ---------------- 学生自助签到：学生端 ----------------
-  /** 今天本人所在班课的课次（未取消），附签到是否开放、本人点名状态 */
+  /** 本人今天的班课及跨日仍开放签到的课次 */
   async function todaySessions(studentId: number, now: Date, onlyOpen = false) {
-    const from = new Date(now.getTime() - 16 * 3_600_000)
-    const to = new Date(now.getTime() + 16 * 3_600_000)
+    const from = startOfZonedDay(now)
+    const to = dayjs(now).tz(DEFAULT_TZ).add(1, 'day').startOf('day').toDate()
     const rows = await prisma.session.findMany({
       where: {
-        kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { gte: from, lte: to },
+        kind: 'CLASS', status: { not: 'CANCELLED' },
         classGroup: { deletedAt: null, students: { some: { studentId } } },
-        ...(onlyOpen ? { checkin: { closedAt: null, expiresAt: { gt: now } } } : {}),
+        OR: [{ checkin: { closedAt: null, expiresAt: { gt: now } } }, ...(onlyOpen ? [] : [{ startAt: { gte: from, lt: to } }])],
       },
       orderBy: { startAt: 'asc' },
       select: {
-        id: true, title: true, startAt: true, endAt: true, classGroup: { select: { name: true } }, room: { select: { name: true } },
+        id: true, title: true, startAt: true, endAt: true, room: { select: { name: true } },
+        classGroup: { select: { name: true, students: { where: { studentId }, select: { joinedAt: true } } } },
         checkin: { select: { secret: true, expiresAt: true, closedAt: true } },
         attendances: { where: { studentId }, select: { status: true, source: true, checkedInAt: true } },
       },
     })
-    return rows
+    return rows.filter((s) => isExpected(!!s.attendances.length, s.classGroup?.students[0], s.endAt))
   }
 
   app.get('/portal/checkin', { preHandler: studentOnly }, async (req) => {

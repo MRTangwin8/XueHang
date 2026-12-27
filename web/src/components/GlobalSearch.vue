@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { adminChildren } from '@/router'
 import { MENU_GROUPS } from '@/menu'
+import { groups, fieldLabel } from '@/modules/system/ruleGroups'
 import { tt } from '@/i18n'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
@@ -18,6 +19,7 @@ interface Item { key: string; title: string; path: string; kind: 'page' | 'setti
 const { t, te } = useI18n()
 const router = useRouter()
 const auth = useAuth()
+const emit = defineEmits(['navigate'])
 const q = ref('')
 const input = ref<{ focus: () => void; blur: () => void }>()
 
@@ -27,41 +29,22 @@ const pages = computed<Item[]>(() =>
     .filter((r) => r.meta?.title && !r.meta.hidden && auth.can(r.meta.perm) && ruleOn(r.meta.rule))
     .map((r) => {
       const g = MENU_GROUPS.find((x) => x.key === r.meta?.group)
-      return { key: 'p:' + r.path, title: tt(r.meta?.title as string), path: '/' + r.path, kind: 'page' as const, group: g ? t(g.title) : '' }
+      const tab = r.meta?.tab ? t(`tabs.${r.meta.tab}`) : ''
+      const alias = r.path === 'system/users' ? t('system.ux.accounts') : ['orders/list', 'orders/payments'].includes(r.path) ? t('system.ux.payments') : ''
+      return { key: 'p:' + r.path, title: tt(r.meta?.title as string), path: '/' + r.path, kind: 'page' as const, group: g ? t(g.title) : '', words: `${tab} ${alias}` }
     }),
 )
 
 /** 设置项：业务规则的分组与字段、成绩与档案设置、站点 / 邮件设置的要点 */
-const RULE_GROUPS: Record<string, string[]> = {
-  vip: ['vipAutoConfirmEnabled', 'vipAutoConfirmHours', 'vipStudentConfirm', 'vipRecordRequired'],
-  interview: ['interviewCancelLockHours', 'interviewConfirmText'],
-  document: ['documentEditHours', 'documentMaxEdits', 'documentReturnDays', 'documentRulesText'],
-  print: ['printFileTypes', 'printCurrency', 'printPriceBW', 'printPriceColor', 'printCutoff', 'printReadyTime', 'printGuideText'],
-  money: ['wageCurrency'],
-  student: ['maxAdmissions'],
-  board: ['sessionRoomRequired', 'classAutoExtendWeeks', 'scheduleNotice', 'lessonRemindHours', 'calendarFeedEnabled', 'teacherCheckIn', 'boardStartHour', 'boardEndHour'],
-  learning: ['studentCheckIn', 'studentCheckInLateMinutes', 'studentCheckInIps', 'makeupStatuses', 'makeupDays', 'alertEnabled', 'alertAbsenceStreak', 'alertOverdueCount', 'alertLowRate', 'alertLowRateMin', 'alertWindowDays'],
-  academic: ['academicEnabled', 'academicCreditCap'],
-  customer: ['customerRecycleEnabled', 'customerRecycleDays'],
-  numbering: ['studentNoPrefix', 'orderNoPrefix', 'uploadMaxMB'],
-  residence: ['residenceEnabled', 'residenceUnitMinutes', 'residenceThreshold', 'workHoursEnabled', 'workHoursWeekly', 'workHoursDaily', 'workHoursReport', 'lessonHoursYear', 'lessonHoursWeeks', 'lessonHoursWeekly', 'lessonBreakMinutes'],
-  billing: ['billingEnabled', 'billingPortal', 'billingRemindBefore', 'billingRemindLate'],
-  cleanup: ['logKeepMonths', 'noticeKeepMonths'],
-  login: ['loginLockEnabled', 'loginMaxFailures', 'loginIpMaxFailures', 'loginLockMinutes', 'sessionDays'],
-  portal: ['portalModules', 'portalHomeSections', 'portalWelcomeTitle', 'portalWelcomeText', 'portalHomeShowFiles', 'portalQuizPractice', 'portalGradeShowRank', 'portalGradeShowAverage', 'portalGradeShowBest'],
-  timetable: ['timetableExportTitle', 'timetableExportFooter', 'timetableExportShowTeacher', 'timetableExportShowRoom'],
-  demo: ['readOnlyCanSchedule'],
-  dicts: [],
-}
 const settings = computed<Item[]>(() => {
   const out: Item[] = []
   const rulesTitle = t('system.menu.rules')
   if (auth.can('system.rules')) {
-    for (const [g, fields] of Object.entries(RULE_GROUPS)) {
+    for (const { name: g, fields } of [...groups, { name: 'dicts', fields: [] }]) {
       out.push({ key: 's:rules:' + g, title: t(`system.rules.groups.${g}`), path: `/system/rules?tab=${g}`, kind: 'setting', group: rulesTitle })
       for (const f of fields) {
-        const k = f.startsWith('makeup') ? `makeup.rules.${f}` : `system.rules.fields.${f}`
-        if (te(k)) out.push({ key: 's:rule:' + f, title: t(k), path: `/system/rules?tab=${g}`, kind: 'setting', group: `${rulesTitle} · ${t(`system.rules.groups.${g}`)}` })
+        out.push({ key: 's:rule:' + f, title: t(fieldLabel(f)), path: `/system/rules?tab=${g}&field=${f}`, kind: 'setting',
+          group: `${rulesTitle} · ${t(`system.rules.groups.${g}`)}`, words: f === 'vipAutoConfirmEnabled' ? t('system.ux.autoConfirm') : '' })
       }
     }
   }
@@ -83,11 +66,14 @@ const settings = computed<Item[]>(() => {
 })
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '')
+let request = 0
 async function fetchSuggestions(text: string, cb: (items: Item[]) => void) {
+  const id = ++request
   const k = norm(text ?? '')
   if (!k) return cb(pages.value.slice(0, 8))
   const hit = (i: Item) => norm(i.title).includes(k) || norm(i.group ?? '').includes(k) || norm(i.words ?? '').includes(k)
-  const list = [...pages.value.filter(hit), ...settings.value.filter(hit)].slice(0, 12)
+  const list = [...pages.value, ...settings.value].filter(hit)
+    .sort((a, b) => Number(norm(b.title) === k) - Number(norm(a.title) === k)).slice(0, 12)
   // 学员：按姓名 / 学号查找（有学员查看权限时）
   if (k.length >= 2 && auth.can(['student.view', 'student.all', 'teacher.students'])) {
     try {
@@ -97,12 +83,13 @@ async function fetchSuggestions(text: string, cb: (items: Item[]) => void) {
       /* 忽略 */
     }
   }
-  cb(list)
+  if (id === request) cb(norm(q.value) === k ? list : [])
 }
 function go(item: Record<string, unknown>) {
   const it = item as unknown as Item
   q.value = ''
   input.value?.blur()
+  emit('navigate')
   router.push(it.path)
 }
 const kindIcon = { page: 'Menu', setting: 'Setting', student: 'User' }
@@ -146,6 +133,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 .gs-item { display: flex; align-items: center; gap: 8px; line-height: 1.4; padding: 2px 0; }
 .gs-icon { color: var(--xh-primary); }
-.gs-title { font-weight: 500; }
+.gs-title { font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .gs-group { margin-left: auto; font-size: 12px; color: var(--xh-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+@media (max-width: 767px) {
+  .gs-item { min-height: 44px; flex-wrap: wrap; gap: 4px; }
+  .gs-group { max-width: 100%; white-space: normal; }
+  .global-search :deep(.el-input__wrapper) { min-height: 44px; }
+}
 </style>

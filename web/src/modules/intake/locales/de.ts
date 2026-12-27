@@ -1,5 +1,29 @@
 export default {
   "intake": {
+    reviewDocs: "Prüfung durch die Schule ausstehend",
+    checkDocs: "Die Schule muss die ausstehenden Unterlagen prüfen",
+    handoff: "Einreise erfasst. Bitte lassen Sie die Einschreibung von einer dazu berechtigten Person vornehmen.",
+    remainingDocs: "Pflichtunterlagen: {n} hochzuladen, {review} in Prüfung",
+    allSent: "Alle Pflichtunterlagen eingereicht. Bitte warten Sie auf die Prüfung.",
+    allChecked: "Die Schule hat alle Pflichtunterlagen bestätigt.",
+    uploaded: "Hochgeladen. Bitte warten Sie auf die Prüfung durch die Schule. Eine erneute Abgabe ist nicht erforderlich.",
+    latestLink: "Bei mehreren E-Mails verwenden Sie bitte den neuesten Link.",
+    linkSent: "Link zum Hochladen an {email} gesendet",
+    confirmDoc: "Unterlage bestätigen",
+    noResult: "Noch kein Ergebnis",
+    applicantCount: "Bewerberzahl",
+    templateRule: "Bei neuen Bewerbungen gilt die Vorlage für die Staatsangehörigkeit, sonst die Standardvorlage.",
+    otherCountries: "Staatsangehörigkeiten ohne eigene Vorlage",
+    appliesTo: "Gültig für Staatsangehörigkeiten",
+    itemCount: "Einträge: {n}",
+    addTemplate: "Dokumentvorlage hinzufügen",
+    workHint: "Unbestätigte Pflichtunterlagen, überfällig oder in 7 Tagen fällig",
+    "exportFiltered": "Gefilterte Ergebnisse exportieren",
+    "replaceFirst": "Es liegen bereits fünf Dateien vor. Löschen Sie die zu ersetzende Datei, bevor Sie eine Korrektur anfordern.",
+    "exportTerm": "Gesamten Aufnahmezeitraum exportieren",
+    "lateEntry": "Die geplante Einreise liegt nach Ablauf des COE",
+    "fixedAdvisor": "Ändern Sie zuerst die für die Bewerbung zuständige Person",
+    "optional": "Optional",
     "list": "Bewerber",
     "CHANGE_TERM": "Aufnahmetermin ändern",
     "termWarning": "Nach der Änderung ist der bisherige Upload-Link ungültig. Senden Sie einen neuen Link.",
@@ -95,6 +119,8 @@ export default {
     "preview": "Vorschau",
     "download": "Herunterladen",
     "sendBack": "Zur Korrektur zurückgeben",
+    "missingSite": "Um einen Upload-Link zu erstellen, muss eine gültige Systemadresse hinterlegt sein. ",
+    "askAdmin": "Bitten Sie die Administration, die URL einzutragen.",
     "linkEntry": "Upload-Link für Schüler",
     "linkHint": "Über diesen Link können Schüler fehlende oder korrigierte Unterlagen hochladen. Wenn Sie einen neuen Link erstellen, wird der alte ungültig.",
     "drop": "Dateien hochladen oder hier ablegen",
@@ -253,7 +279,7 @@ export default {
     "withdrawn": "Zurückgezogen",
     "arrived": "Eingereist",
     "enrolled": "Eingeschrieben",
-    "hint": "Deaktivieren stoppt öffentliche Uploads und Erinnerungen. Das globale Limit gilt zusätzlich. Website-URL in den E-Mail-Einstellungen festlegen."
+    "hint": "Deaktivieren stoppt öffentliche Uploads und Erinnerungen. Das globale Limit gilt zusätzlich. Speichern Sie zuerst die Systemadresse unter „E-Mail-Einstellungen (SMTP)“."
   },
   "system": {
     "rules": {

@@ -3,16 +3,17 @@ import ExcelJS from 'exceljs'
 import { z } from 'zod'
 import { RULES } from '../../dict'
 import { audit } from '../../lib/audit'
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
+import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { workbookBuffer } from '../../lib/excel'
 import { pageArgs, paged, pageQuery, parse, zId, zIdParam } from '../../lib/http'
 import { prisma } from '../../lib/prisma'
+import { stale, zVersion } from '../../lib/version-guard'
 import { fmtZoned } from '../../lib/time'
 import { pickLang, translate } from '../../i18n'
 import { inCampus, perm, scopeWhere, staff, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
 import { offsetMonth } from '../learning/residence'
-import { lock, person, policy, refresh } from './alerts'
-import { calculate, limited, permit, plus } from './service'
+import { person, policy, refresh, withStudent } from './alerts'
+import { calculate, limited, permit, plus, split, type Shift } from './service'
 import { monthSchema, registerWrites } from './writes'
 
 const view = { preHandler: perm('residence.view', 'residence.manage') }, manage = { preHandler: perm('residence.manage') }
@@ -24,6 +25,13 @@ const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}
 const localized = <T extends { record: string | null; handledById: number | null }>(rows: T[], lang?: string) =>
   rows.map(r => r.record && !r.handledById ? { ...r, record: translate(r.record, pickLang(lang)) } : r)
 const endOf = (m: string) => plus(offsetMonth(m, 1) + '-01', -1)
+function inMonth<T extends Shift>(shifts: T[], from: string, to: string) {
+  return shifts.flatMap(s => {
+    const [first, next] = split(s)
+    const minutes = s.date < from ? next : first + (s.date === to ? 0 : next)
+    return s.date <= to && (s.date >= from || (s.date === plus(from, -1) && next > 0)) ? [{ ...s, monthMinutes: minutes }] : []
+  })
+}
 async function list(me: StaffPrincipal, q: z.infer<typeof query>, exporting = false) {
   const rows = []
   for (const c of await prisma.campus.findMany({ where: { deletedAt: null, id: q.campusId } })) {
@@ -37,6 +45,7 @@ async function list(me: StaffPrincipal, q: z.infer<typeof query>, exporting = fa
         }]
       }, orderBy: { id: 'asc' }, select: {
         ...person,
+        partTimeAlerts: { where: { status: 'OPEN' }, orderBy: { id: 'desc' }, take: 1, select: { id: true, kind: true, peakOn: true, fromOn: true, toOn: true, status: true, minutes: true, updatedAt: true } },
         partTimeReports: { where: { month } }, _count: { select: { partTimeAlerts: { where: { status: 'OPEN' } } } },
         partTimeJobs: { select: { employer: true, startedOn: true, endedOn: true, shifts: { where: { date: { gte: plus(from, -7), lte: to } } } } }
       }
@@ -48,8 +57,9 @@ async function list(me: StaffPrincipal, q: z.infer<typeof query>, exporting = fa
       if ((q.filter === 'alert' && !alerts) || (q.filter === 'over' && !over) || (q.filter === 'unreported' && (state !== 'VALID' || report !== null)) || (q.filter === 'nojob' && report !== false)) continue
       rows.push({
         id: s.id, name: s.name, studentNo: s.studentNo, status: p.status, permit: state, month, report, alerts, over,
+        latestAlert: s.partTimeAlerts[0], kinds: [...new Set(days.flatMap(d => d.flags.map(f => f.kind)))],
         jobs: s.partTimeJobs.filter(j => j.startedOn <= to && (!j.endedOn || j.endedOn >= from)).length,
-        minutes: days.reduce((n, d) => n + d.minutes, 0), max: Math.max(...days.map(d => d.total)), shifts: exporting ? shifts.filter(r => r.date >= from) : undefined
+        minutes: days.reduce((n, d) => n + d.minutes, 0), max: Math.max(...days.map(d => d.total)), shifts: exporting ? inMonth(shifts, from, to) : undefined
       })
     }
   }
@@ -66,7 +76,7 @@ async function detail(id: number, month?: string, me?: StaffPrincipal, lang?: st
   const remaining = current.vacation ? p.daily - current.minutes : p.weekly - current.regular
   return {
     month, today, name: s.name, status: p.status, permit: permit(p, today), limited: limited(p), weekly: p.weekly, daily: p.daily, used: current.total, vacation: current.vacation, remaining: Math.max(0, remaining), days,
-    shifts: shifts.filter(r => r.date.startsWith(month!)).map(({ staffId, ...r }) => r), jobs: await prisma.partTimeJob.findMany({ where: { studentId: id } }),
+    shifts: inMonth(shifts, from, to).map(({ staffId, ...r }) => r), jobs: await prisma.partTimeJob.findMany({ where: { studentId: id } }),
     report: await prisma.partTimeReport.findUnique({ where: { studentId_month: { studentId: id, month } } }),
     ...(me && { alerts: localized(await prisma.partTimeAlert.findMany({ where: { studentId: id }, orderBy: { id: 'desc' } }), lang), logs: await prisma.operationLog.findMany({ where: { entity: 'PartTime', entityId: String(id) }, select: { action: true, detail: true, createdAt: true, user: { select: { name: true } } }, orderBy: { id: 'desc' } }) })
   }
@@ -85,10 +95,10 @@ export default async function(app: FastifyInstance) {
     const q = parse(query, req.query), rows = await list(staff(req), q, true)
     const wb = new ExcelJS.Workbook(), totals = wb.addWorksheet('汇总'), shifts = wb.addWorksheet('班次明细')
     totals.addRow(['学号', '姓名', '月份', '在留资格', '资格外活动许可', '单位数', '本月合计（小时）', '最大连续 7 天（小时）', '未处理预警', '月度申报'])
-    shifts.addRow(['学号', '姓名', '单位', '日期', '开始', '结束', '休息（分钟）', '0 点后休息（分钟）', '工作时间（小时）'])
+    shifts.addRow(['学号', '姓名', '单位', '日期', '开始', '结束', '休息（分钟）', '0 点后休息（分钟）', '工作时间（小时）', '本月计入（小时）'])
     for (const r of rows) {
       totals.addRow([r.studentNo, r.name, r.month, r.status ?? '未登记', PERMITS[r.permit], r.jobs, hours(r.minutes), hours(r.max), r.alerts, r.report == null ? '未申报' : r.report ? '已申报' : '没有打工'])
-      for (const d of r.shifts ?? []) shifts.addRow([r.studentNo, r.name, d.employer, d.date, clock(d.startMin), (d.endMin > 1440 ? '次日 ' : '') + clock(d.endMin === 1440 ? 1440 : d.endMin % 1440), d.breakMinutes, d.breakNext, hours(d.endMin - d.startMin - d.breakMinutes - d.breakNext)])
+      for (const d of r.shifts ?? []) shifts.addRow([r.studentNo, r.name, d.employer, d.date, clock(d.startMin), (d.endMin > 1440 ? '次日 ' : '') + clock(d.endMin === 1440 ? 1440 : d.endMin % 1440), d.breakMinutes, d.breakNext, hours(d.endMin - d.startMin - d.breakMinutes - d.breakNext), hours(d.monthMinutes)])
     }
     for (const sheet of wb.worksheets) sheet.columns.forEach(c => { c.width = 22 })
     await audit(req, 'export', 'PartTime', null, { ...q, count: rows.length })
@@ -104,15 +114,15 @@ export default async function(app: FastifyInstance) {
     return paged(localized(rows, req.headers['accept-language']), await prisma.partTimeAlert.count({ where }), q)
   })
   app.post('/alerts/:id/close', manage, async req => {
-    const { id } = parse(zIdParam, req.params), { record } = parse(z.object({ record: z.string().trim().min(1).max(4000) }), req.body)
+    const { id } = parse(zIdParam, req.params), { record, updatedAt } = parse(z.object({ record: z.string().trim().min(1).max(4000), updatedAt: zVersion }), req.body)
     const where = { id, student: { deletedAt: null, ...scopeWhere(staff(req)) } }
     const row = await prisma.partTimeAlert.findFirst({ where })
     if (!row) throw notFound()
-    await prisma.$transaction(async tx => {
-      const user = staff(req)
-      await lock(tx, row.studentId, scopeWhere(user))
-      const result = await tx.partTimeAlert.updateMany({ where: { ...where, status: 'OPEN' }, data: { record, status: 'CLOSED', handledAt: new Date(), handledById: user.id } })
-      if (!result.count) throw conflict('预警已关闭')
+    if (!updatedAt) throw stale()
+    const user = staff(req)
+    await withStudent(row.studentId, scopeWhere(user), async tx => {
+      const result = await tx.partTimeAlert.updateMany({ where: { ...where, status: 'OPEN', updatedAt }, data: { record, status: 'CLOSED', handledAt: new Date(), handledById: user.id } })
+      if (!result.count) throw stale()
       await tx.operationLog.create({ data: { action: 'close', entity: 'PartTime', entityId: String(row.studentId), userId: user.id, ip: req.ip, detail: JSON.stringify({ id, record }) } })
     })
     return { ok: true }

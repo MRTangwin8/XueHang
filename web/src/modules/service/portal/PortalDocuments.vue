@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useDict } from '@/stores/dict'
 import { fmtDateTime, tz } from '@/utils/time'
 import { downloadFile, useDialogWidth } from '@/utils/format'
 import FileUpload, { type UploadedFile } from '@/components/FileUpload.vue'
 import DictTag from '@/components/DictTag.vue'
-import { documentRulesTitle, documentRules, portalApi, type DocRequest } from '../api'
+import { documentRules, portalApi, type DocRequest } from '../api'
 import PortalSurface from './components/PortalSurface.vue'
 
 const { t: tr } = useI18n()
@@ -19,6 +19,7 @@ const failed = ref(false)
 const saving = ref(false)
 const now = ref(Date.now())
 const uploadKey = ref(0)
+const uploading = ref(false)
 const form = reactive({
   title: '',
   docType: '',
@@ -27,6 +28,7 @@ const form = reactive({
   note: ''
 })
 const editing = ref<DocRequest | null>(null)
+const replacing = ref(false)
 const replacement = ref<UploadedFile | null>(null)
 const editNote = ref('')
 const editOpen = ref(false)
@@ -48,23 +50,27 @@ function countdown(d: DocRequest) {
     return tr('service.text.locked')
   return tr('service.text.locksInHMS', { v0: Math.floor(seconds / 3600), v1: Math.floor(seconds % 3600 / 60), v2: seconds % 60 })
 }
+let request = 0
 async function load() {
+  const id = ++request
   loading.value = true
   failed.value = false
   try {
-    items.value = await portalApi.documents()
+    const result = await portalApi.documents()
+    if (id === request) items.value = result
   } catch {
-    failed.value = true
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 function uploaded(f: UploadedFile) {
+  if (!form.title.trim()) form.title = f.name.replace(/\.txt$/i, '').slice(0, 100)
   form.fileUrl = f.url
   form.fileName = f.name
 }
 async function submit() {
-  if (saving.value)
+  if (uploading.value || saving.value)
     return
   if (!form.title.trim())
     return void ElMessage.warning(tr('service.text.enterATitle'))
@@ -74,7 +80,7 @@ async function submit() {
     return void ElMessage.warning(tr('service.text.uploadATxtFile'))
   saving.value = true
   try {
-    await portalApi.submitDocument({ ...form, title: form.title.trim() })
+    const created = await portalApi.submitDocument({ ...form, title: form.title.trim() })
     ElMessage.success(tr('service.text.requestSubmitted'))
     Object.assign(form, {
       title: '',
@@ -85,6 +91,8 @@ async function submit() {
     })
     uploadKey.value++
     await load()
+    await nextTick()
+    document.getElementById(`request-${created.id}`)?.scrollIntoView({ block: 'center' })
   } catch {
   } finally {
     saving.value = false
@@ -97,7 +105,7 @@ function openEdit(d: DocRequest) {
   editOpen.value = true
 }
 async function saveEdit() {
-  if (saving.value || !editing.value)
+  if (saving.value || replacing.value || !editing.value)
     return
   if (!canEdit(editing.value))
     return void ElMessage.warning(tr('service.text.thisRequestCanNoLongerBeEditedRefreshThe'))
@@ -106,6 +114,7 @@ async function saveEdit() {
   saving.value = true
   try {
     await portalApi.editDocument(editing.value.id, {
+      updatedAt: editing.value.updatedAt,
       fileUrl: replacement.value.url,
       fileName: replacement.value.name,
       note: editNote.value
@@ -136,13 +145,18 @@ onMounted(() => {
 <template>
   <div class="page">
     <PortalSurface>
-      <section class="page-card rules">
-        <h3 class="page-title">{{ documentRulesTitle() }}</h3>
-        <p v-for="line in documentRules()" :key="line">{{ line }}</p>
-      </section>
       <section class="page-card">
         <h3 class="page-title">{{ tr('service.text.requestDocumentRevision') }}</h3>
+        <p>{{ tr('service.text.txtFilesOnly') }}</p>
+        <p v-if="dict.rules" class="meta">{{ tr('service.svc.limits', { hours: dict.rules.documentEditHours, times: dict.rules.documentMaxEdits, days: dict.rules.documentReturnDays }) }}</p>
+        <details class="rules">
+          <summary>{{ tr('service.svc.rules') }}</summary>
+          <p v-for="(line, i) in documentRules()" :key="i">{{ line }}</p>
+        </details>
         <el-form label-position="top" size="large" @submit.prevent="submit">
+          <el-form-item :label="tr('service.text.documentFile')" required>
+            <FileUpload :key="uploadKey" v-model:uploading="uploading" kind="document" :tip="form.fileUrl ? tr('service.svc.uploaded') : ''" @uploaded="uploaded" />
+          </el-form-item>
           <el-form-item :label="tr('service.text.title')" required>
             <el-input v-model="form.title" maxlength="100" show-word-limit :placeholder="tr('service.text.enterTheDocumentTitle')" />
           </el-form-item>
@@ -151,13 +165,10 @@ onMounted(() => {
               <el-option v-for="o in dict.options('docTypes')" :key="o.value" :value="o.value" :label="o.label" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="tr('service.text.documentFile')" required>
-            <FileUpload :key="uploadKey" kind="document" :tip="tr('service.text.txtFilesOnly')" @uploaded="uploaded" />
-          </el-form-item>
           <el-form-item :label="tr('common.remark')">
             <el-input v-model="form.note" type="textarea" :rows="3" :placeholder="tr('service.text.ifResubmittingExplainTheReason')" />
           </el-form-item>
-          <el-button class="submit-button" type="primary" native-type="submit" :loading="saving">{{ tr('service.text.submitRequest') }}</el-button>
+          <el-button class="submit-button" type="primary" native-type="submit" :disabled="uploading" :loading="saving">{{ tr('service.text.requestDocumentRevision') }}</el-button>
         </el-form>
       </section>
       <section v-loading="loading" class="page-card">
@@ -167,7 +178,7 @@ onMounted(() => {
         </div>
         <el-alert v-if="failed" :title="tr('service.text.couldNotLoadRequestsRefreshToTryAgain')" type="error" :closable="false" />
         <div class="stack">
-          <article v-for="d in items" :key="d.id" class="item-card">
+          <article v-for="d in items" :id="`request-${d.id}`" :key="d.id" class="item-card">
             <div class="row">
               <h4>{{ d.title }}</h4>
               <DictTag dict="docStatuses" :value="d.status" />
@@ -229,7 +240,7 @@ onMounted(() => {
         <el-alert :title="editHint" type="warning" :closable="false" />
         <el-form label-position="top" size="large">
           <el-form-item :label="tr('service.text.uploadAReplacementTxtFile')" required>
-            <FileUpload kind="document" @uploaded="f => replacement = f" />
+            <FileUpload kind="document" v-model:uploading="replacing" @uploaded="f => replacement = f" />
           </el-form-item>
           <el-form-item :label="tr('common.remark')">
             <el-input v-model="editNote" type="textarea" :rows="3" />
@@ -237,7 +248,7 @@ onMounted(() => {
         </el-form>
         <template #footer>
           <el-button :disabled="saving" @click="editOpen = false">{{ tr('common.cancel') }}</el-button>
-          <el-button type="primary" :loading="saving" :disabled="!editing || !canEdit(editing) || !replacement" @click="saveEdit">
+          <el-button type="primary" :loading="saving" :disabled="replacing || !editing || !canEdit(editing) || !replacement" @click="saveEdit">
             {{ tr('service.text.saveChanges') }}
           </el-button>
         </template>
@@ -247,8 +258,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
+summary { cursor: pointer; padding: 12px 0; color: var(--xh-primary); }
 .rules {
-  border: 1px solid var(--xh-primary);
+  margin: 8px 0 14px;
+  padding: 0 10px;
   background: var(--xh-primary-soft);
 }
 .rules p {

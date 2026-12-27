@@ -4,8 +4,9 @@ import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zOptStr } from '../../lib/http'
 import { badRequest, conflict, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
+import { stale, zVersion } from '../../lib/version-guard'
 import { notifyUser } from '../../lib/notify'
-import { dayjs, fmtZoned } from '../../lib/time'
+import { dayjs, DEFAULT_TZ, fmtZoned } from '../../lib/time'
 import { student, studentOnly } from '../../plugins/auth'
 import { RULES } from '../../dict'
 import { printExts } from '../../lib/upload'
@@ -109,7 +110,7 @@ export default async function (app: FastifyInstance) {
   app.get('/portal/interview-slots', guard, async (req) => {
     const me = student(req)
     const q = parse(z.object({ kind: z.enum(['CONSULT', 'EXAM']).default('CONSULT') }), req.query)
-    const tz = await campusTz(me.campusId)
+    const tz = DEFAULT_TZ
     const slots = await prisma.interviewSlot.findMany({
       where: { kind: q.kind, status: 'OPEN', deletedAt: null, startAt: { gt: new Date() }, OR: [{ campusId: null }, { campusId: me.campusId }] },
       orderBy: { startAt: 'asc' },
@@ -146,11 +147,13 @@ export default async function (app: FastifyInstance) {
   app.post('/portal/interview-slots/:id/cancel', guard, async (req) => {
     const me = student(req)
     const { id } = parse(zIdParam, req.params)
+    const { bookedAt } = parse(z.object({ bookedAt: zVersion }), req.body ?? {})
     const slot = await prisma.interviewSlot.findFirst({ where: { id, studentId: me.id, deletedAt: null } })
     if (!slot || slot.status !== 'BOOKED') throw notFound('没有找到您的这条预约')
+    if (bookedAt && Date.parse(bookedAt) !== slot.bookedAt?.getTime()) throw stale()
     if (+slot.startAt - Date.now() < RULES.interviewCancelLockHours * HOUR) throw badRequest(`面谈前${RULES.interviewCancelLockHours}小时将无法取消预约`)
     const r = await prisma.interviewSlot.updateMany({
-      where: { id, studentId: me.id, status: 'BOOKED', startAt: { gt: new Date(Date.now() + RULES.interviewCancelLockHours * HOUR) } },
+      where: { id, studentId: me.id, bookedAt: slot.bookedAt, deletedAt: null, status: 'BOOKED', startAt: { gt: new Date(Date.now() + RULES.interviewCancelLockHours * HOUR) } },
       data: { status: 'OPEN', studentId: null, bookedAt: null, bookingNote: null },
     })
     if (!r.count) throw badRequest(`面谈前${RULES.interviewCancelLockHours}小时将无法取消预约`)
@@ -239,7 +242,7 @@ export default async function (app: FastifyInstance) {
   app.put('/portal/documents/:id', guard, async (req) => {
     const me = student(req)
     const { id } = parse(zIdParam, req.params)
-    const b = parse(z.object({ fileUrl: z.string().min(1, '请上传文件'), fileName: z.string().min(1, '请上传文件'), note: zOptStr }), req.body)
+    const b = parse(z.object({ updatedAt: zVersion, fileUrl: z.string().min(1, '请上传文件'), fileName: z.string().min(1, '请上传文件'), note: zOptStr }), req.body)
     if (extOf(b.fileName) !== '.txt' || extOf(b.fileUrl) !== '.txt') throw badRequest('书类修改仅支持上传 txt 文件')
     assertUploadUrl(b.fileUrl)
     const d = await prisma.documentRequest.findFirst({ where: { id, studentId: me.id, deletedAt: null } })
@@ -249,10 +252,10 @@ export default async function (app: FastifyInstance) {
     // 原子条件更新，防止并发重复修改
     const now = new Date()
     const r = await prisma.documentRequest.updateMany({
-      where: { id, studentId: me.id, deletedAt: null, status: { not: 'RETURNED' }, lockAt: { gt: now }, editCount: { lt: RULES.documentMaxEdits } },
-      data: { fileUrl: b.fileUrl, fileName: b.fileName, note: b.note ?? null, editCount: { increment: 1 } },
+      where: { id, studentId: me.id, updatedAt: b.updatedAt, deletedAt: null, status: { not: 'RETURNED' }, lockAt: { gt: now }, editCount: { lt: RULES.documentMaxEdits } },
+      data: { fileUrl: b.fileUrl, fileName: b.fileName, note: b.note ?? null, editCount: { increment: 1 }, updatedAt: new Date(Math.max(+now, +d.updatedAt + 1)) },
     })
-    if (!r.count) throw badRequest('当前申请已不可修改')
+    if (!r.count) throw b.updatedAt ? stale() : badRequest('当前申请已不可修改')
     if (d.assignedTeacherId) await notifyUser(d.assignedTeacherId, `${me.name} 更新了书类「${d.title}」`, { link: '/service/documents?mine=1' })
     await audit(req, 'update', 'DocumentRequest', id)
     const fresh = await prisma.documentRequest.findUniqueOrThrow({ where: { id } })

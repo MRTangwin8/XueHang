@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: 'Error al cargar. Actualiza la página.',
+    noMatch: 'No hay clases que coincidan',
     menu: { list: "Contenido del curso", space: "Contenido del curso", portal: "Mis cursos", portalDetail: "Contenido del curso" },
     list: {
       active: "En curso", finished: "Finalizados", searchPh: "Buscar por nombre de la clase",

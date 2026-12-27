@@ -8,6 +8,8 @@
  * - 主观题（essay）交卷后等待老师批改，批改完才计入总分。
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { stale } from '../../lib/version-guard'
+import { registerLead } from './lead'
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma, type Tx } from '../../lib/prisma'
@@ -75,6 +77,22 @@ export const drawRuleSchema = z.object({
 })
 export type DrawRule = z.infer<typeof drawRuleSchema>
 
+export function paperFullMark(p: { items: { points: number }[]; drawRules: string | null }) {
+  return p.items.reduce((s, i) => s + i.points, 0) + parseJson<DrawRule[]>(p.drawRules, []).reduce((s, r) => s + r.count * r.points, 0)
+}
+
+/** 历史零分卷按整场测验的最高快照满分折算，不受筛选、取分方式或查询顺序影响。 */
+export async function effectiveFullMark(db: Tx, paperId: number, paper: Parameters<typeof paperFullMark>[0]) {
+  const current = paperFullMark(paper)
+  if (current > 0) return current
+  const history = await db.quizAttempt.aggregate({ where: { paperId, status: 'SUBMITTED' }, _max: { maxScore: true } })
+  return history._max.maxScore || 1
+}
+
+export function scaledScore(a: { score: number; maxScore: number }, fullMark: number) {
+  return a.maxScore ? Math.round(a.score * fullMark / a.maxScore * 100) / 100 : 0
+}
+
 const tagsText = (t: QuestionInput['tags']) => {
   const list = (Array.isArray(t) ? t : (t ?? '').split(/[,，、]/)).map((s) => s.trim()).filter(Boolean)
   return list.length ? [...new Set(list)].join(',') : null
@@ -128,7 +146,7 @@ export function normalizeQuestion(b: QuestionInput): Omit<Prisma.QuestionUncheck
     imageUrl: b.imageUrl || null,
     audioUrl: b.audioUrl || null,
     source: b.source || null,
-    ...(b.practiceOpen !== undefined ? { practiceOpen: b.practiceOpen } : {}),
+    ...(b.type === 'essay' ? { practiceOpen: false } : b.practiceOpen !== undefined ? { practiceOpen: b.practiceOpen } : {}),
   }
 }
 
@@ -290,7 +308,7 @@ function blocksOf(list: Pick[]): Pick[][] {
   return blocks
 }
 
-const drawWhere = (r: DrawRule, extra: Prisma.QuestionWhereInput = {}): Prisma.QuestionWhereInput => ({
+export const drawWhere = (r: DrawRule, extra: Prisma.QuestionWhereInput = {}): Prisma.QuestionWhereInput => ({
   deletedAt: null,
   ...(r.subject ? { subject: r.subject } : {}),
   ...(r.level ? { level: r.level } : {}),
@@ -384,6 +402,7 @@ export async function createAttempt(
   paperId: number,
   who: { studentId?: number; guestName?: string; guestContact?: string | null; accessHash?: string; ip?: string },
 ) {
+  await tx.paper.updateMany({ where: { id: paperId, status: 'PUBLISHED' }, data: { status: 'PUBLISHED' } })
   const paper = effectivePaper(await tx.paper.findUniqueOrThrow({
     where: { id: paperId },
     include: {
@@ -420,14 +439,14 @@ export async function createAttempt(
 
 /** 学生端自由练习：只从「开放自由练习」的题目里按条件抽 */
 export async function createPractice(tx: Tx, studentId: number, r: DrawRule, title: string | null, instant = false) {
-  const picks = await draw(tx, [{ ...r, points: 1 }], new Set(), { practiceOpen: true })
+  const picks = await draw(tx, [{ ...r, points: 1 }], new Set(), { practiceOpen: true, NOT: { type: 'essay' } })
   if (!picks.length) throw badRequest('没有符合条件的练习题')
   return writeAttempt(tx, picks, { kind: 'PRACTICE', title, shuffleOptions: true, instantFeedback: instant, who: { studentId } })
 }
 
 /** 错题重练：用题目当前的内容重新出题 */
 export async function createReview(tx: Tx, studentId: number, questionIds: number[], title: string | null, instant = false) {
-  const qs = await tx.question.findMany({ where: { id: { in: questionIds }, deletedAt: null }, include: questionWithGroup })
+  const qs = await tx.question.findMany({ where: { id: { in: questionIds }, deletedAt: null, type: { not: 'essay' } }, include: questionWithGroup })
   if (!qs.length) throw badRequest('没有可以重练的错题')
   const order = new Map(questionIds.map((id, i) => [id, i]))
   qs.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
@@ -440,58 +459,81 @@ export async function createReview(tx: Tx, studentId: number, questionIds: numbe
 
 const GRACE_MS = 30_000 // 截止后 30 秒内仍接受最后一次保存（网络延迟）
 
-export async function saveAnswers(attemptId: number, answers: { itemId: number; answer: unknown }[]) {
-  const a = await prisma.quizAttempt.findUniqueOrThrow({ where: { id: attemptId } })
-  if (a.status !== 'IN_PROGRESS') throw badRequest('已交卷，不能再修改')
-  if (a.deadlineAt && Date.now() > a.deadlineAt.getTime() + GRACE_MS) throw badRequest('已超过作答时间')
-  const items = await prisma.quizAttemptItem.findMany({ where: { attemptId, id: { in: answers.map((x) => x.itemId) } } })
-  const byId = new Map(items.map((i) => [i.id, i]))
+type Answers = { itemId: number; answer: unknown; base?: string[] | null }[]
+
+function answerMatches(stored: string | null, base: string[] | null | undefined, next: string[] | null) {
+  const current = JSON.stringify(parseJson<string[] | null>(stored, null))
+  return base === undefined || current === JSON.stringify(base) || current === JSON.stringify(next)
+}
+
+async function writeAnswers(tx: Tx, attemptId: number, answers: Answers, submitting = false) {
+  const items = await tx.quizAttemptItem.findMany({ where: { attemptId, id: { in: answers.map(x => x.itemId) }, checkedAt: null } })
+  const byId = new Map(items.map(i => [i.id, i]))
   const now = new Date()
-  // 已核对的题锁定，忽略传来的新答案（兼容交卷时重传全部答案）
-  const editable = answers.filter((x) => {
+  const accepted: Record<number, string[] | null> = {}
+  let saved = 0
+  for (const x of answers) {
     const it = byId.get(x.itemId)
-    return !!it && !it.checkedAt
-  })
-  if (editable.length) {
-    await prisma.$transaction(
-      editable.map((x) => {
-        const snap = parseJson<Snapshot>(byId.get(x.itemId)!.snapshot, {} as Snapshot)
-        const ans = cleanAnswer(snap, x.answer)
-        return prisma.quizAttemptItem.updateMany({
-          where: { id: x.itemId, attemptId, checkedAt: null },
-          data: { answer: ans ? JSON.stringify(ans) : null, answeredAt: now },
-        })
-      }),
-    )
+    if (!it) continue
+    const ans = cleanAnswer(parseJson<Snapshot>(it.snapshot, {} as Snapshot), x.answer)
+    // 旧页面交卷时会带上所有空题，不能清掉其他设备已保存的答案。
+    if (submitting && x.base === undefined && ans === null && it.answer != null) {
+      saved++
+      continue
+    }
+    if (!answerMatches(it.answer, x.base, ans)) continue
+    const result = await tx.quizAttemptItem.updateMany({
+      where: { id: x.itemId, attemptId, checkedAt: null, answer: it.answer },
+      data: { answer: ans ? JSON.stringify(ans) : null, answeredAt: now },
+    })
+    saved += result.count
+    if (result.count) accepted[x.itemId] = ans
   }
-  return { saved: editable.length, at: now }
+  return { saved, accepted, at: now }
+}
+
+// 保存和交卷都先锁同一行，判分时才能读到最后一次成功保存的答案。
+async function lockAttempt(tx: Tx, id: number) {
+  await tx.quizAttempt.updateMany({ where: { id, status: 'IN_PROGRESS' }, data: { status: 'IN_PROGRESS' } })
+  return tx.quizAttempt.findUniqueOrThrow({ where: { id } })
+}
+const expired = (deadline: Date | null) => deadline && Date.now() > deadline.getTime() + GRACE_MS
+
+export async function saveAnswers(attemptId: number, answers: Answers) {
+  return prisma.$transaction(async tx => {
+    const a = await lockAttempt(tx, attemptId)
+    if (a.status !== 'IN_PROGRESS') throw badRequest('已交卷，不能再修改')
+    if (expired(a.deadlineAt)) throw badRequest('已超过作答时间')
+    return writeAnswers(tx, attemptId, answers)
+  }, { timeout: 30_000 })
 }
 
 /** 即时反馈：逐题核对客观题，条件更新原子锁题（每题只能核对一次） */
-export async function checkAnswer(attemptId: number, itemId: number, rawAnswer: unknown) {
-  const a = await prisma.quizAttempt.findUniqueOrThrow({ where: { id: attemptId } })
-  if (a.status !== 'IN_PROGRESS') throw badRequest('已交卷，不能再核对')
-  if (a.deadlineAt && Date.now() > a.deadlineAt.getTime() + GRACE_MS) {
-    await submitAttempt(attemptId)
-    throw badRequest('已超过作答时间')
-  }
-  if (!a.instantFeedback) throw badRequest('本次作答不支持逐题核对')
-  const it = await prisma.quizAttemptItem.findFirst({ where: { id: itemId, attemptId } })
-  if (!it) throw badRequest('题目不存在')
-  const snap = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
-  if (!isObjective(snap.type)) throw badRequest('主观题需要由老师批改，不能自动核对')
-  const ans = cleanAnswer(snap, rawAnswer)
-  if (!ans?.length) throw badRequest('请先作答再核对')
-  const correct = isCorrect(snap, ans)
-  const score = correct ? it.points : 0
-  const now = new Date()
-  // 作答状态也放进条件：和交卷同时到达时，交卷后不能再锁题改分
-  const r = await prisma.quizAttemptItem.updateMany({
-    where: { id: it.id, attemptId, checkedAt: null, attempt: { status: 'IN_PROGRESS' } },
-    data: { answer: JSON.stringify(ans), correct, score, answeredAt: now, checkedAt: now },
+export async function checkAnswer(attemptId: number, itemId: number, rawAnswer: unknown, base?: string[] | null) {
+  await finalizeIfExpired(attemptId)
+  return prisma.$transaction(async tx => {
+    const a = await lockAttempt(tx, attemptId)
+    if (a.status !== 'IN_PROGRESS') throw badRequest('已交卷，不能再核对')
+    if (expired(a.deadlineAt)) throw badRequest('已超过作答时间')
+    if (!a.instantFeedback) throw badRequest('本次作答不支持逐题核对')
+    const it = await tx.quizAttemptItem.findFirst({ where: { id: itemId, attemptId } })
+    if (!it) throw badRequest('题目不存在')
+    const snap = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
+    if (!isObjective(snap.type)) throw badRequest('主观题需要由老师批改，不能自动核对')
+    const ans = cleanAnswer(snap, rawAnswer)
+    if (!answerMatches(it.answer, base, ans)) throw stale()
+    if (!ans?.length) throw badRequest('请先作答再核对')
+    const correct = isCorrect(snap, ans)
+    const score = correct ? it.points : 0
+    const now = new Date()
+    // 作答状态也放进条件：和交卷同时到达时，交卷后不能再锁题改分
+    const r = await tx.quizAttemptItem.updateMany({
+      where: { id: it.id, attemptId, checkedAt: null, answer: it.answer, attempt: { status: 'IN_PROGRESS' } },
+      data: { answer: JSON.stringify(ans), correct, score, answeredAt: now, checkedAt: now },
+    })
+    if (!r.count) throw conflict('这道题已经核对过了')
+    return { correct, score, answer: snap.answer, explanation: snap.explanation }
   })
-  if (!r.count) throw conflict('这道题已经核对过了')
-  return { correct, score, answer: snap.answer, explanation: snap.explanation }
 }
 
 /** 汇总一次作答的分数（主观题按批改结果） */
@@ -510,47 +552,63 @@ async function recalc(tx: Tx, attemptId: number) {
 }
 
 /** 交卷并判分（重复调用不会重复判分）。主观题有作答的等待批改，没作答的直接 0 分 */
-export async function submitAttempt(attemptId: number) {
-  return prisma.$transaction(async (tx) => {
-    const a = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { items: true } })
-    if (a.status !== 'IN_PROGRESS') return a
-    const now = new Date()
-    for (const it of a.items) {
-      // 已核对的题保留原答案和判定，不重新覆盖
-      if (it.checkedAt) continue
-      const snap = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
-      const given = parseJson<string[] | null>(it.answer, null)
-      if (snap.type === 'essay') {
-        if (!given?.length) await tx.quizAttemptItem.update({ where: { id: it.id }, data: { correct: false, score: 0, gradedAt: now } })
-        continue
-      }
-      const ok = isCorrect(snap, given)
-      await tx.quizAttemptItem.updateMany({ where: { id: it.id, checkedAt: null }, data: { correct: ok, score: ok ? it.points : 0 } })
+export async function submitAttempt(attemptId: number, answers?: Answers) {
+  const result = await prisma.$transaction(tx => finishAttempt(tx, attemptId, answers), { timeout: 30_000 })
+  if (!result.studentId && result.guestContact) await afterGuestSubmit(attemptId)
+  return result
+}
+
+export async function afterGuestSubmit(id: number) {
+  await registerLead(id).catch(e => console.error('公开测验登记客户线索失败', e))
+}
+
+export async function finishAttempt(tx: Tx, attemptId: number, answers?: Answers) {
+  const a = await lockAttempt(tx, attemptId)
+  const pending = answers ?? []
+  if (a.status !== 'IN_PROGRESS') return { ...a, answersAccepted: !pending.length }
+  const canSave = pending.length && !expired(a.deadlineAt)
+  const saved = canSave ? (await writeAnswers(tx, attemptId, pending, true)).saved : 0
+  if (canSave && saved !== pending.length && pending.some(x => x.base !== undefined)) throw stale()
+  const items = await tx.quizAttemptItem.findMany({ where: { attemptId } })
+  const now = new Date()
+  for (const it of items) {
+    // 已核对的题保留原答案和判定，不重新覆盖
+    if (it.checkedAt) continue
+    const snap = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
+    const given = parseJson<string[] | null>(it.answer, null)
+    if (snap.type === 'essay') {
+      if (!given?.length) await tx.quizAttemptItem.update({ where: { id: it.id }, data: { correct: false, score: 0, gradedAt: now } })
+      continue
     }
-    const r = await tx.quizAttempt.updateMany({ where: { id: attemptId, status: 'IN_PROGRESS' }, data: { status: 'SUBMITTED', submittedAt: now } })
-    if (!r.count) return a
-    return recalc(tx, attemptId)
-  })
+    const ok = isCorrect(snap, given)
+    await tx.quizAttemptItem.updateMany({ where: { id: it.id, checkedAt: null }, data: { correct: ok, score: ok ? it.points : 0 } })
+  }
+  const r = await tx.quizAttempt.updateMany({ where: { id: attemptId, status: 'IN_PROGRESS' }, data: { status: 'SUBMITTED', submittedAt: now } })
+  if (!r.count) throw stale()
+  return { ...await recalc(tx, attemptId), answersAccepted: saved === pending.length }
 }
 
 /** 批改主观题：每题给分（0 ~ 该题分值）和评语；全部批完后学生端显示最终得分 */
-export async function gradeItems(attemptId: number, grades: { itemId: number; score: number; feedback?: string | null }[], graderId: number) {
+export async function gradeItems(attemptId: number, grades: { itemId: number; score: number; feedback?: string | null; updatedAt?: string }[], graderId: number) {
   return prisma.$transaction(async (tx) => {
+    await tx.quizAttempt.updateMany({ where: { id: attemptId, status: 'SUBMITTED' }, data: { status: 'SUBMITTED' } })
     const a = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { items: true } })
     if (a.status !== 'SUBMITTED') throw badRequest('还没有交卷，不能批改')
     const byId = new Map(a.items.map((i) => [i.id, i]))
+    const versions: Record<number, Date> = {}
     const now = new Date()
     for (const g of grades) {
       const it = byId.get(g.itemId)
-      if (!it) continue
+      if (!it || (g.updatedAt && (it.gradedAt ?? new Date(0)).toISOString() !== g.updatedAt)) throw stale()
       if (parseJson<Snapshot>(it.snapshot, {} as Snapshot).type !== 'essay') throw badRequest('只能批改主观题')
       if (g.score < 0 || g.score > it.points) throw badRequest(`得分必须在 0 到 ${it.points} 之间`)
+      versions[it.id] = new Date(Math.max(+now, +(it.gradedAt ?? 0) + 1))
       await tx.quizAttemptItem.update({
         where: { id: it.id },
-        data: { score: Math.round(g.score), correct: Math.round(g.score) >= it.points && it.points > 0, feedback: g.feedback?.trim() || null, gradedAt: now, gradedById: graderId },
+        data: { score: Math.round(g.score), correct: Math.round(g.score) >= it.points && it.points > 0, feedback: g.feedback?.trim() || null, gradedAt: versions[it.id], gradedById: graderId },
       })
     }
-    return recalc(tx, attemptId)
+    return { ...await recalc(tx, attemptId), wasPending: a.needsGrading, versions }
   })
 }
 
@@ -585,7 +643,8 @@ export async function attemptView(attemptId: number, mediaUrl?: (itemId: number,
   const a = await prisma.quizAttempt.findUniqueOrThrow({
     where: { id: attemptId },
     include: {
-      paper: { select: { id: true, title: true, description: true, showAnswers: true, status: true, closeAt: true, passScore: true, timeLimitMin: true, audioPlays: true, practiceMode: true } },
+      paper: { select: { id: true, title: true, description: true, showAnswers: true, status: true, closeAt: true, passScore: true, timeLimitMin: true, audioPlays: true, practiceMode: true,
+        drawRules: true, items: { where: { question: { deletedAt: null } }, select: { points: true } } } },
       items: { orderBy: { sort: 'asc' } },
     },
   })
@@ -615,7 +674,7 @@ export async function attemptView(attemptId: number, mediaUrl?: (itemId: number,
     },
     audio: { limit: p?.audioPlays ?? null, used: parseJson<Record<string, number>>(a.audioPlays, {}) },
     result: submitted
-      ? { score: a.score, maxScore: a.maxScore, correctCount: a.correctCount, total: a.total, needsGrading: a.needsGrading, passed: p?.passScore != null && !a.needsGrading ? a.score >= p.passScore : null }
+      ? { score: a.score, maxScore: a.maxScore, correctCount: a.correctCount, total: a.total, needsGrading: a.needsGrading, passed: p?.passScore != null && !a.needsGrading ? scaledScore(a, await effectiveFullMark(prisma, p.id, p)) >= p.passScore : null }
       : null,
     reveal,
     items: a.items.map((it) => {
@@ -650,12 +709,15 @@ export async function attemptMediaUrl(attemptId: number, itemId: number, kind: s
   const it = await prisma.quizAttemptItem.findFirst({ where: { id: itemId, attemptId } })
   if (!it) return null
   const s = parseJson<Snapshot>(it.snapshot, {} as Snapshot)
-  return { image: s.imageUrl, audio: s.audioUrl, gimage: s.group?.imageUrl, gaudio: s.group?.audioUrl }[kind] ?? null
+  const url = { image: s.imageUrl, audio: s.audioUrl, gimage: s.group?.imageUrl, gaudio: s.group?.audioUrl }[kind]
+  // 公开代理不经过各业务模块的附件鉴权，只能读取普通上传目录中的题目图片和音频。
+  return url && /^\/uploads\/(?:\d{6}\/|public\/)?[\w.-]+\.(?:png|jpe?g|gif|webp|mp3|m4a|wav|ogg)$/i.test(url) ? url : null
 }
 
 /** 听力限播：每次播放前登记；超过测验设定的次数返回错误 */
 export async function registerPlay(attemptId: number, itemId: number, kind: 'audio' | 'gaudio') {
   return prisma.$transaction(async (tx) => {
+    await tx.quizAttempt.updateMany({ where: { id: attemptId, status: 'IN_PROGRESS' }, data: { status: 'IN_PROGRESS' } })
     const a = await tx.quizAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: { paper: { select: { audioPlays: true } } } })
     if (a.status !== 'IN_PROGRESS') return { used: 0, limit: null }
     const it = await tx.quizAttemptItem.findFirst({ where: { id: itemId, attemptId } })
@@ -698,7 +760,7 @@ export async function wrongBook(studentId: number) {
     if (!s) seen.set(it.questionId, { latest: it, wrongTimes: wrong ? 1 : 0 })
     else if (wrong) s.wrongTimes++
   }
-  const alive = new Set((await prisma.question.findMany({ where: { id: { in: [...seen.keys()] }, deletedAt: null }, select: { id: true } })).map((q) => q.id))
+  const alive = new Set((await prisma.question.findMany({ where: { id: { in: [...seen.keys()] }, deletedAt: null, type: { not: 'essay' } }, select: { id: true } })).map((q) => q.id))
   return [...seen.entries()]
     .filter(([, v]) => v.latest.correct === false && v.latest.answer != null && revealAnswers(v.latest.attempt.paper, true, v.latest.attempt.paper?.overrides[0]?.closeAt))
     .map(([questionId, v]) => {
@@ -729,7 +791,7 @@ export function checkChallenge(token: string | undefined, answer: unknown) {
   const got = Buffer.from(sig, 'base64url')
   if (got.length !== want.length || !timingSafeEqual(got, want)) throw badRequest('验证无效，请刷新页面')
   const v = parseJson<{ a: number; b: number; exp: number }>(Buffer.from(body, 'base64url').toString(), { a: 0, b: 0, exp: 0 })
-  if (v.exp < Date.now()) throw badRequest('验证已过期，请刷新页面')
+  if (v.exp < Date.now()) throw new AppError(400, '验证已过期，请刷新页面', 'CHALLENGE_EXPIRED')
   if (Number(answer) !== v.a + v.b) throw badRequest('验证答案不正确')
 }
 

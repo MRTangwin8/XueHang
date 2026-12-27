@@ -26,12 +26,13 @@ async function load() {
 }
 onMounted(load)
 function edit(row?: TypeEntry) {
-  form.value = row ? { ...row, fields: row.fields.map(f => ({ ...f, options: [...f.options] })) } : {
+  form.value = row ? { ...row, fields: row.fields.map(f => ({ ...f, options: [...(f.options ?? [])] })) } : {
     name: '', description: '', flow: 'ONE', needFile: false, fields: [], active: false, sort: 50,
     campusId: settings.value?.all ? null : settings.value?.campuses[0]?.id ?? null,
   }
   editing.value = true
 }
+const fixed = (key: string) => form.value?.preset === 'CERTIFICATE' && ['kind', 'lang'].includes(key)
 function add() {
   const field: CustomField = {
     key: 'field_' + Date.now().toString(36), type: 'text', label: '', section: 'basic', hidden: false, options: [], required: true,
@@ -117,19 +118,19 @@ async function remove(row: TypeEntry) {
               <span v-if="fieldName(field) !== field.label" class="hint">{{ fieldName(field) }}</span>
             </el-form-item>
             <el-form-item :label="t('grades.settings.customType')">
-              <el-select v-model="field.type" @change="field.options = []">
+              <el-select v-model="field.type" :disabled="fixed(field.key)" @change="field.options = []">
                 <el-option v-for="kind in CUSTOM_FIELD_TYPES" :key="kind" :value="kind" :label="t('grades.settings.customTypes.' + kind)" />
               </el-select>
             </el-form-item>
           </div>
           <el-form-item v-if="field.type === 'select'" :label="t('grades.settings.customOptions')" required>
-            <el-select v-model="field.options" :placeholder="t('grades.settings.customOptionsPh')" multiple filterable allow-create default-first-option :multiple-limit="50">
+            <el-select v-model="field.options" :disabled="fixed(field.key)" :placeholder="t('grades.settings.customOptionsPh')" multiple filterable allow-create default-first-option :multiple-limit="50">
               <el-option v-for="v in field.options" :key="v" :value="v" :label="v" />
             </el-select>
           </el-form-item>
           <div class="controls">
-            <el-checkbox v-model="field.required">{{ t('grades.settings.required') }}</el-checkbox>
-            <el-button link type="danger" icon="Delete" @click="form.fields.splice(i, 1)">{{ t('common.delete') }}</el-button>
+            <el-checkbox v-model="field.required" :disabled="fixed(field.key)">{{ t('grades.settings.required') }}</el-checkbox>
+            <el-button link type="danger" icon="Delete" :disabled="fixed(field.key)" @click="form.fields.splice(i, 1)">{{ t('common.delete') }}</el-button>
           </div>
         </div>
         <el-button icon="Plus" :disabled="form.fields.length >= 50" @click="add">{{ t('grades.settings.customAdd') }}</el-button>

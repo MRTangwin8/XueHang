@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "Aún no hay certificados emitidos. Consulta el estado de tus solicitudes.",
+    absenceHint: "Si vas a faltar a clase, contacta primero con tu profesor. Si el centro reconoce el motivo, presenta una solicitud de ausencia justificada.",
+    certKinds: "Certificados de matrícula, graduación o graduación prevista",
+    issue: "Ir a emitir",
+    review: "Revisar solicitud",
+    awaitIssue: "Solicitud aprobada. El personal autorizado emitirá el certificado.",
+    issued: "Certificado emitido",
+    standalone: "Emitir sin solicitud",
+    byRequest: "Emitir según solicitud",
+    unavailable: "Esta solicitud no permite la emisión. Vuelve para revisarla.",
     "menu": {
       "manage": "Solicitudes",
       "types": "Tipos de solicitud",
@@ -33,7 +43,9 @@ export default {
       "DONE": "Tramitada",
       "CANCELLED": "Retirada"
     },
+    "reassignHint": "Se asignará al tutor actual. Si no hay ninguno disponible, te encargarás de la primera revisión.",
     "actions": {
+      "REASSIGN": "Reasignar",
       "SUBMIT": "Enviar solicitud",
       "RESUBMIT": "Volver a enviar",
       "APPROVE": "Aprobar",

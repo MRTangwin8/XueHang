@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { parse } from '../../lib/http'
 import { badRequest, unauthorized } from '../../lib/errors'
+import { stale } from '../../lib/version-guard'
 import { audit } from '../../lib/audit'
 import { hashPassword, needsRehash, verifyPassword, zStrongPassword } from '../../lib/password'
 import { assertNotLocked, recordFailure, releaseAttempt, reserveAttempt } from '../../lib/rateLimit'
@@ -37,7 +38,9 @@ export default async function (app: FastifyInstance) {
     releaseAttempt(account, req.ip)
     // 旧的低成本哈希在登录成功时自动升级
     const passwordHash = needsRehash(u!.passwordHash) ? await hashPassword(body.password) : u!.passwordHash
-    await prisma.user.update({ where: { id: u!.id }, data: { lastLoginAt: new Date(), lastLoginIp: req.ip, passwordHash } })
+    const logged = await prisma.user.updateMany({ where: { id: u!.id, passwordHash: u!.passwordHash, status: 'ACTIVE', deletedAt: null },
+      data: { lastLoginAt: new Date(), lastLoginIp: req.ip, passwordHash } })
+    if (!logged.count) throw stale()
     invalidatePrincipal('staff', u!.id)
     req.user = { type: 'staff', id: u!.id } as never
     await audit(req, 'login', 'User', u!.id)
@@ -61,7 +64,9 @@ export default async function (app: FastifyInstance) {
     let hash = s!.portalPasswordHash!
     if (needsRehash(hash)) {
       hash = await hashPassword(body.password)
-      await prisma.student.update({ where: { id: s!.id }, data: { portalPasswordHash: hash } })
+      const upgraded = await prisma.student.updateMany({ where: { id: s!.id, portalPasswordHash: s!.portalPasswordHash, deletedAt: null, portalEnabled: true }, data: { portalPasswordHash: hash } })
+      if (!upgraded.count) throw stale()
+      invalidatePrincipal('student', s!.id)
     }
     const token = signToken(app, 'student', s!.id, hash)
     setFileCookie(req, reply, token)
@@ -120,11 +125,16 @@ export default async function (app: FastifyInstance) {
     const b = parse(z.object({ token: z.string().min(20).max(200), newPassword: zStrongPassword }), req.body)
     const r = await prisma.passwordReset.findUnique({ where: { tokenHash: sha256(b.token) } })
     if (!r || r.usedAt || r.expiresAt < new Date()) throw badRequest('链接无效或已过期，请重新申请')
-    const used = await prisma.passwordReset.updateMany({ where: { id: r.id, usedAt: null }, data: { usedAt: new Date() } })
-    if (!used.count) throw badRequest('链接无效或已过期，请重新申请')
     const hash = await hashPassword(b.newPassword)
-    if (r.type === 'staff') await prisma.user.update({ where: { id: r.accountId }, data: { passwordHash: hash } })
-    else await prisma.student.update({ where: { id: r.accountId }, data: { portalPasswordHash: hash } })
+    await prisma.$transaction(async tx => {
+      const changed = r.type === 'staff'
+        ? await tx.user.updateMany({ where: { id: r.accountId, deletedAt: null, status: 'ACTIVE', roles: { none: { role: { readOnly: true } } } }, data: { passwordHash: hash } })
+        : await tx.student.updateMany({ where: { id: r.accountId, deletedAt: null, portalEnabled: true }, data: { portalPasswordHash: hash } })
+      const now = new Date()
+      const used = await tx.passwordReset.updateMany({ where: { id: r.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } })
+      if (!changed.count || !used.count) throw badRequest('链接无效或已过期，请重新申请')
+      await tx.passwordReset.updateMany({ where: { type: r.type, accountId: r.accountId, usedAt: null }, data: { usedAt: now } })
+    })
     invalidatePrincipal(r.type as 'staff' | 'student', r.accountId)
     await prisma.operationLog.create({ data: { action: 'reset_password', entity: r.type === 'staff' ? 'User' : 'Student', entityId: String(r.accountId), ip: req.ip } })
     return { ok: true, type: r.type }
@@ -153,18 +163,18 @@ export default async function (app: FastifyInstance) {
     const body = parse(z.object({ oldPassword: z.string().min(1).max(128), newPassword: zStrongPassword }), req.body)
     if (body.oldPassword === body.newPassword) throw badRequest('新密码不能与原密码相同')
     const p = req.user
-    let hash: string
-    if (p.type === 'staff') {
-      const u = await prisma.user.findUniqueOrThrow({ where: { id: p.id } })
-      if (!(await verifyPassword(body.oldPassword, u.passwordHash))) throw badRequest('原密码错误')
-      hash = await hashPassword(body.newPassword)
-      await prisma.user.update({ where: { id: p.id }, data: { passwordHash: hash } })
-    } else {
-      const s = await prisma.student.findUniqueOrThrow({ where: { id: p.id } })
-      if (!(await verifyPassword(body.oldPassword, s.portalPasswordHash))) throw badRequest('原密码错误')
-      hash = await hashPassword(body.newPassword)
-      await prisma.student.update({ where: { id: p.id }, data: { portalPasswordHash: hash } })
-    }
+    const previous = p.type === 'staff'
+      ? (await prisma.user.findUniqueOrThrow({ where: { id: p.id } })).passwordHash
+      : (await prisma.student.findUniqueOrThrow({ where: { id: p.id } })).portalPasswordHash
+    if (!(await verifyPassword(body.oldPassword, previous)) || !previous) throw badRequest('原密码错误')
+    const hash = await hashPassword(body.newPassword)
+    await prisma.$transaction(async tx => {
+      const changed = p.type === 'staff'
+        ? await tx.user.updateMany({ where: { id: p.id, passwordHash: previous }, data: { passwordHash: hash } })
+        : await tx.student.updateMany({ where: { id: p.id, portalPasswordHash: previous }, data: { portalPasswordHash: hash } })
+      if (!changed.count) throw stale()
+      await tx.passwordReset.updateMany({ where: { type: p.type, accountId: p.id, usedAt: null }, data: { usedAt: new Date() } })
+    })
     invalidatePrincipal(p.type, p.id)
     await audit(req, 'change_password', p.type === 'staff' ? 'User' : 'Student', p.id)
     const token = signToken(app, p.type, p.id, hash)

@@ -58,7 +58,7 @@ async function save() {
   const data = { ...f, campusId: f.campusId || null, channelId: f.channelId || null, openAt: iso(f.openAt), closeAt: iso(f.closeAt) }
   saving.value = true
   try {
-    if (props.existing) await surveys.edit(props.existing.id, data)
+    if (props.existing) f.updatedAt = (await surveys.edit(props.existing.id, data)).updatedAt
     else await surveys.create(data)
     ElMessage.success(t('common.saved'))
     emit('saved')

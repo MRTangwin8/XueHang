@@ -1,6 +1,11 @@
 export default {
   students: {
     messages: {
+      prefillFailed: "Не удалось загрузить данные клиента. Повторите попытку или вернитесь в карточку клиента.",
+      moreProfile: "Другие контакты и личные данные",
+      pendingOrder: "Карточка студента создана. Заказ ещё не оформлен.",
+      resumeOrder: "Продолжить оформление заказа",
+      openProfile: "Открыть карточку студента",
       japaneseProficiency: "Владение японским",
       toefl: "TOEFL",
       toeic: "TOEIC",
@@ -102,7 +107,7 @@ export default {
       assignedContract: "Куратор: {p1} · Договор: {p2}",
       sales: "· Продажи: {p1}",
       paid: "Оплачено {p1} / {p2}",
-      courseEnrollmentPayment: "Запись и оплата",
+      courseEnrollmentPayment: "Новый заказ",
       interview: "Консультация",
       student: "Студент",
       assignedContract2: "Куратор / Договор",
@@ -123,6 +128,9 @@ export default {
       prefilledFromCustomerTheCustomerWillBe: "Данные заполнены из клиента «{p1}». После регистрации он будет отмечен как заключивший договор.",
       nextCoursePayment: "Далее: оплата обучения",
       previous: "Назад",
+      submitAndPay: "Отправить заявку и зарегистрировать платёж",
+      viewOrder: "Открыть заказ",
+      viewAndPay: "Открыть заказ / Зарегистрировать платёж",
       submitEnrollment: "Отправить заявку",
       enrollmentSuccessful: "Регистрация завершена",
       studentIdPortalUsername: "Номер студента (логин портала)",

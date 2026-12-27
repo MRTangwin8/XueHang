@@ -120,7 +120,7 @@ export default async function (app: FastifyInstance) {
     const inCampus = lim == null ? {} : { campusId: { in: lim } }
     const custWhere: Prisma.CustomerWhereInput = can(me, 'crm.customer.all')
       ? inCampus
-      : { OR: [{ ownerId: me.id }, ...(can(me, 'crm.pool') ? [{ ownerId: null, ...inCampus }] : [])] }
+      : { OR: [{ ownerId: me.id }, ...(can(me, 'crm.pool') ? [{ ownerId: null, studentId: null, status: { not: 'SIGNED' }, ...inCampus }] : [])] }
     const stuWhere: Prisma.StudentWhereInput = hasPerm(me, 'student.all')
       ? (scopeWhere(me) as Prisma.StudentWhereInput)
       : { OR: [{ salesId: me.id }, { mainTeacherId: me.id }, { contractTeacherId: me.id }] }

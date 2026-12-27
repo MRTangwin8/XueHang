@@ -1,9 +1,12 @@
 export default {
   grades: {
+    resume: "入力を続ける",
+    viewScores: "成績を見る",
+    examSettings: "試験設定",
     menu: {
       grades: '成績管理',
       detail: '試験の詳細',
-      settings: '成績・プロフィール設定',
+      settings: '成績・学生情報設定',
       myGrades: '自分の成績',
     },
     field: {
@@ -16,7 +19,7 @@ export default {
       otherExams: 'その他の試験',
       addRecord: '成績を追加',
       noRecords: '成績はまだありません',
-      noExamTypes: '試験種別が未設定です。「成績・プロフィール設定」で追加してください。',
+      noExamTypes: '試験種別が未設定です。「成績・学生情報設定」で追加してください。',
       fieldRequired: '{p1}を入力してください',
     },
     list: {
@@ -38,7 +41,7 @@ export default {
     },
     dialog: {
       createTitle: '試験を作成',
-      editTitle: '試験を編集',
+      editTitle: "試験設定",
       template: '科目テンプレート',
       name: '試験名',
       kind: '試験区分',
@@ -76,6 +79,7 @@ export default {
       hidden: '非表示',
     },
     detail: {
+      pasteDuplicate: "{n} 行目：{name} は同姓同名または重複です。学籍番号を使い、1 人につき 1 行で入力してください。",
       entry: '成績入力',
       scores: '成績表',
       analysis: '統計分析',
@@ -91,6 +95,8 @@ export default {
       unsaved: '未保存 {p1} 人',
       nothingToSave: '保存する変更はありません',
       savedN: '{p1} 人の成績を保存しました',
+      saveFirst: '未保存の成績があります。保存してから続けますか？',
+      reload: '再読み込み',
       leaveConfirm: '未保存の成績があります。このまま移動しますか？',
       addedN: '{p1} 人を追加しました',
       removeConfirm: '「{p1}」をこの試験から外しますか？入力済みの成績も削除されます。',

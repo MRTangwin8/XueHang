@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /** 作业详情：说明与附件、提交统计、学员名单（筛选 / 批改 / 免交 / 延期 / 补加）、催交、发布 / 结束 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { fmtDateTime } from '@/utils/time'
+import { fmtDateTime, toApi } from '@/utils/time'
 import { homeworkApi, type AssignmentDetail, type RosterRow } from '../api'
 import AssignmentDialog from '../components/AssignmentDialog.vue'
 import GradeDrawer from '../components/GradeDrawer.vue'
@@ -16,7 +16,7 @@ import { useAuth } from '@/stores/auth'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const id = Number(route.params.id)
+const id = computed(() => Number(route.params.id))
 
 const a = ref<AssignmentDetail | null>(null)
 const loading = ref(false)
@@ -27,16 +27,27 @@ const gradesVisible = ref(false)
 const auth = useAuth()
 const gradeVisible = ref(false)
 const gradeStudent = ref<number | null>(null)
+const fromTodo = computed(() => route.query.filter === 'toGrade')
+const gradingQueue = computed(() => fromTodo.value && filter.value === 'toGrade')
+const failed = ref(false)
 
+let request = 0
+onBeforeUnmount(() => { request++ })
 async function load() {
+  const seq = ++request
   loading.value = true
   try {
-    a.value = await homeworkApi.detail(id)
+    const detail = await homeworkApi.detail(id.value)
+    if (seq !== request) return
+    a.value = detail
+    failed.value = false
+    return detail
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
-onMounted(load)
 
 const rows = computed(() => {
   const list = a.value?.students ?? []
@@ -52,47 +63,81 @@ function openGrade(r: RosterRow) {
   gradeVisible.value = true
 }
 
+async function enter() {
+  if (await load() && gradingQueue.value && rows.value.length) openGrade(rows.value[0])
+}
+
+async function afterGrade(advance: boolean) {
+  const student = gradeStudent.value
+  if (student == null) return
+  const next = order.value.slice(order.value.indexOf(student) + 1)
+  const queue = gradingQueue.value
+  const detail = await load()
+  if (!detail || !gradeVisible.value || gradeStudent.value !== student) return
+  if (queue && gradingQueue.value && !detail.counts?.toGrade && !detail.students.some(r => r.state === 'SUBMITTED')) {
+    gradeVisible.value = false
+    await router.replace('/teacher/grading')
+  } else if (advance) {
+    const target = next.find(sid => order.value.includes(sid)) ?? (queue && gradingQueue.value ? order.value[0] : null)
+    if (target) gradeStudent.value = target
+  }
+}
+
 async function setStatus(status: 'PUBLISHED' | 'CLOSED') {
+  const assignmentId = id.value
   const msg = status === 'CLOSED' ? t('homework.detail.closeConfirm') : a.value?.status === 'DRAFT' ? t('homework.detail.publishConfirm') : t('homework.detail.reopenConfirm')
   await ElMessageBox.confirm(msg, t('common.confirmTitle'), { type: 'warning' })
-  await homeworkApi.setStatus(id, status)
+  if (assignmentId !== id.value) return
+  await homeworkApi.setStatus(assignmentId, status)
   ElMessage.success(t('homework.detail.statusSaved'))
   load()
 }
 async function remind() {
+  const assignmentId = id.value
   await ElMessageBox.confirm(t('homework.detail.remindConfirm', { n: a.value?.counts?.missing ?? 0 }), t('common.confirmTitle'))
-  const r = await homeworkApi.remind(id)
+  if (assignmentId !== id.value) return
+  const r = await homeworkApi.remind(assignmentId)
   ElMessage.success(t('homework.detail.reminded', { n: r.count }))
   load()
 }
 async function remove() {
+  const assignmentId = id.value
   await ElMessageBox.confirm(t('homework.detail.deleteConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  await homeworkApi.remove(id)
+  if (assignmentId !== id.value) return
+  await homeworkApi.remove(assignmentId)
+  if (assignmentId !== id.value) return
   ElMessage.success(t('homework.detail.deleted'))
   router.replace('/teacher/homework')
 }
 async function toggleExempt(r: RosterRow) {
-  await homeworkApi.setTarget(id, r.studentId, { exempt: !r.exempt })
+  await homeworkApi.setTarget(id.value, r.studentId, { exempt: !r.exempt })
   load()
 }
 
 const extendVisible = ref(false)
 const extendRow = ref<RosterRow | null>(null)
-const extendDue = ref<Date | null>(null)
+const extendDue = ref<string | null>(null)
+watch(id, () => {
+  a.value = null
+  editVisible.value = gradesVisible.value = gradeVisible.value = extendVisible.value = false
+  gradeStudent.value = extendRow.value = null
+  filter.value = (route.query.filter as Filter) || 'all'
+  enter()
+}, { immediate: true })
 function openExtend(r: RosterRow) {
   extendRow.value = r
-  extendDue.value = r.dueAt ? new Date(r.dueAt) : a.value ? new Date(a.value.dueAt) : null
+  extendDue.value = fmtDateTime(r.dueAt ?? a.value?.dueAt) || null
   extendVisible.value = true
 }
 async function saveExtend(clear = false) {
   if (!extendRow.value) return
-  await homeworkApi.setTarget(id, extendRow.value.studentId, { dueAt: clear ? null : extendDue.value?.toISOString() ?? null })
+  await homeworkApi.setTarget(id.value, extendRow.value.studentId, { dueAt: clear || !extendDue.value ? null : toApi(extendDue.value.slice(0, 10), extendDue.value.slice(11)) })
   extendVisible.value = false
   load()
 }
 async function addCandidates() {
   if (!a.value) return
-  const r = await homeworkApi.addTargets(id, a.value.candidates.map((c) => c.id))
+  const r = await homeworkApi.addTargets(id.value, a.value.candidates.map((c) => c.id))
   ElMessage.success(t('homework.detail.added', { n: r.added }))
   load()
 }
@@ -105,6 +150,13 @@ const scoreText = (r: RosterRow) => (r.state === 'GRADED' && a.value?.maxScore !
 
 <template>
   <div v-loading="loading" class="page">
+    <el-alert v-if="failed" type="error" :closable="false" :title="t('homework.loadFailed')">
+      <el-button @click="a ? load() : enter()">{{ t('common.refresh') }}</el-button>
+    </el-alert>
+    <div v-if="fromTodo" class="toolbar">
+      <router-link to="/teacher/grading">{{ t('homework.todo.back') }}</router-link>
+      <span v-if="a && !failed && !a.students.some(r => r.state === 'SUBMITTED')">{{ t('homework.todo.finished') }}</span>
+    </div>
     <template v-if="a">
       <div class="page-card head">
         <div class="head-main">
@@ -170,24 +222,24 @@ const scoreText = (r: RosterRow) => (r.state === 'GRADED' && a.value?.maxScore !
             <el-table-column :label="t('homework.roster.studentNo')" prop="studentNo" width="120" />
             <el-table-column :label="t('homework.roster.name')" prop="name" min-width="110" />
             <el-table-column :label="t('common.status')" min-width="150">
-              <template #default="{ row }">
+              <template #default="{ row }: any">
                 <StateTag :state="row.state" />
                 <el-tag v-if="row.latest?.late && row.state !== 'RETURNED'" size="small" type="danger" class="ml">{{ t('homework.late') }}</el-tag>
                 <el-tag v-if="row.overdue" size="small" type="danger" effect="plain" class="ml">{{ t('homework.overdue') }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="t('homework.roster.submittedAt')" min-width="150">
-              <template #default="{ row }">
+              <template #default="{ row }: any">
                 {{ row.latest ? fmtDateTime(row.latest.submittedAt) : '—' }}
                 <span v-if="row.latest && row.latest.version > 1" class="muted">（{{ t('homework.grade.version', { n: row.latest.version }) }}）</span>
               </template>
             </el-table-column>
-            <el-table-column :label="t('homework.roster.score')" width="100"><template #default="{ row }">{{ scoreText(row as RosterRow) }}</template></el-table-column>
+            <el-table-column :label="t('homework.roster.score')" width="100"><template #default="{ row }: any">{{ scoreText(row as RosterRow) }}</template></el-table-column>
             <el-table-column :label="t('homework.roster.personalDue')" min-width="130">
-              <template #default="{ row }">{{ row.dueAt ? fmtDateTime(row.dueAt) : '' }}</template>
+              <template #default="{ row }: any">{{ row.dueAt ? fmtDateTime(row.dueAt) : '' }}</template>
             </el-table-column>
             <el-table-column :label="t('common.operation')" width="150" fixed="right">
-              <template #default="{ row }"><div class="ops">
+              <template #default="{ row }: any"><div class="ops">
                 <el-button link type="primary" @click.stop="openGrade(row as RosterRow)">{{ row.state === 'SUBMITTED' ? t('homework.roster.grade') : t('homework.roster.view') }}</el-button>
                 <el-dropdown trigger="click" @command="(c: string) => onCommand(c, row as RosterRow)" @click.stop>
                   <el-button link @click.stop>{{ t('common.more') }}</el-button>
@@ -206,10 +258,10 @@ const scoreText = (r: RosterRow) => (r.state === 'GRADED' && a.value?.maxScore !
 
       <AssignmentDialog v-model="editVisible" :editing="a" @saved="load" />
       <ToGradesDialog v-model="gradesVisible" :assignment="a" />
-      <GradeDrawer v-model="gradeVisible" :assignment="a" :student-id="gradeStudent" :order="order" @changed="load" @go="(sid) => (gradeStudent = sid)" />
+      <GradeDrawer v-model="gradeVisible" :assignment="a" :student-id="gradeStudent" :order="order" :queue="gradingQueue" :after-grade="afterGrade" @go="(sid) => (gradeStudent = sid)" />
 
       <el-dialog v-model="extendVisible" :title="t('homework.roster.extendTitle', { name: extendRow?.name })" width="420px" append-to-body>
-        <el-date-picker v-model="extendDue" type="datetime" format="YYYY-MM-DD HH:mm" style="width: 100%" />
+        <el-date-picker v-model="extendDue" type="datetime" value-format="YYYY-MM-DD HH:mm" format="YYYY-MM-DD HH:mm" style="width: 100%" />
         <template #footer>
           <el-button v-if="extendRow?.dueAt" @click="saveExtend(true)">{{ t('homework.roster.clearExtend') }}</el-button>
           <el-button @click="extendVisible = false">{{ t('common.cancel') }}</el-button>

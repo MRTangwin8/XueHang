@@ -9,6 +9,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { api } from '@/api/http'
 import { useDict } from '@/stores/dict'
 import UserSelect from '@/components/UserSelect.vue'
+import OrgSelect from '@/modules/crm/components/OrgSelect.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import ExamFields from './ExamFields.vue'
@@ -19,23 +20,18 @@ import { emptyAdmission, studentsApi, type StudentFormModel } from '../api'
 const { t } = useI18n()
 const edu = useEdu()
 
-defineProps<{ showSales?: boolean; fromIntake?: boolean }>()
+defineProps<{ enroll?: boolean; showSales?: boolean; fromIntake?: boolean; fixedSales?: string; organization?: { id: number; name: string } | null }>()
 const form = defineModel<StudentFormModel>({ required: true })
 const dict = useDict()
+const more = ref(false)
 const formEl = ref<FormInstance>()
 
 const maxAdm = computed(() => dict.rules?.maxAdmissions ?? 5)
 
 const channels = ref<{ id: number; name: string }[]>([])
-const orgs = ref<{ id: number; name: string; type: string | null }[]>([])
 onMounted(async () => {
   dict.load()
-  const [c, o] = await Promise.all([
-    api.get<{ id: number; name: string }[]>('/common/channels').catch(() => []),
-    api.get<{ id: number; name: string; type: string | null }[]>('/common/organizations').catch(() => []),
-  ])
-  channels.value = c
-  orgs.value = o
+  channels.value = await api.get<{ id: number; name: string }[]>('/common/channels').catch(() => [])
 })
 
 /** 档案字段 → 表单属性 */
@@ -69,6 +65,7 @@ async function searchUni(q: string, cb: (items: { value: string }[]) => void) {
 async function validate(): Promise<boolean> {
   const ok = await formEl.value?.validate().catch(() => false)
   if (!ok) {
+    more.value = true
     ElMessage.warning(t('students.messages.completeTheRequiredFields'))
     return false
   }
@@ -93,15 +90,20 @@ defineExpose({ validate })
             <el-input v-model="form.name" maxlength="40" />
           </el-form-item>
         </el-col>
+        <el-col v-if="enroll" :xs="24" :sm="12" :md="8">
+          <el-form-item :label="t('common.campus')" prop="campusId">
+            <CampusSelect v-model="form.campusId" :disabled="fromIntake" :placeholder="t('students.messages.selectCampus')" :clearable="false" style="width: 100%" />
+          </el-form-item>
+        </el-col>
         <el-col v-if="edu.show('nameAlt')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('nameAlt')" :prop="prop('nameAlt')">
             <el-input v-model="form.nameAlt" maxlength="60" :readonly="fromIntake" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('gender')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('gender')" v-if="edu.show('gender')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('gender')"><DictSelect v-model="form.gender" dict="genders" radio /></el-form-item>
         </el-col>
-        <el-col v-if="edu.show('birthday')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('birthday')" v-if="edu.show('birthday')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('birthday')" :prop="prop('birthday')">
             <el-date-picker v-model="form.birthday" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           </el-form-item>
@@ -111,7 +113,7 @@ defineExpose({ validate })
             <el-input v-model="form.phone" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('phoneCn')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('phoneCn')" v-if="edu.show('phoneCn')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('phoneCn')" :prop="prop('phoneCn')">
             <el-input v-model="form.phoneCn" />
           </el-form-item>
@@ -121,46 +123,46 @@ defineExpose({ validate })
             <el-input v-model="form.wechat" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('email')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('email')" v-if="edu.show('email')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('email')" :prop="prop('email')">
             <el-input v-model="form.email" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('qq')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('qq')" v-if="edu.show('qq')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('qq')" :prop="prop('qq')">
             <el-input v-model="form.qq" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('address')" :xs="24" :sm="12" :md="16">
+        <el-col v-show="!enroll || more || edu.required('address')" v-if="edu.show('address')" :xs="24" :sm="12" :md="16">
           <el-form-item :label="edu.label('address')" :prop="prop('address')">
             <el-input v-model="form.address" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('nationality')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('nationality')" v-if="edu.show('nationality')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('nationality')" prop="nationality"><el-input v-model="form.nationality" maxlength="100" /></el-form-item>
         </el-col>
-        <el-col v-if="edu.show('visaStatus') && (!dict.rules?.residenceEnabled || form.visaStatus !== undefined)" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('visaStatus')" v-if="edu.show('visaStatus') && (!dict.rules?.residenceEnabled || form.visaStatus !== undefined)" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('visaStatus')" :prop="prop('visaStatus')">
             <el-input v-if="dict.rules?.residenceEnabled" readonly :model-value="dict.label('residenceStatuses',form.visaStatus)" />
             <DictSelect v-else v-model="form.visaStatus" dict="visaStatuses" style="width: 100%" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('emergency')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('emergency')" v-if="edu.show('emergency')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('emergency')" :prop="prop('emergency')">
             <el-input v-model="form.emergencyName" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('emergency')" :xs="12" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('emergency')" v-if="edu.show('emergency')" :xs="12" :sm="12" :md="8">
           <el-form-item :label="t('students.messages.relationship')">
             <el-input v-model="form.emergencyRelation" :placeholder="t('students.messages.eGFather')" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('emergency')" :xs="12" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('emergency')" v-if="edu.show('emergency')" :xs="12" :sm="12" :md="8">
           <el-form-item :label="t('students.messages.emergencyPhone')">
             <el-input v-model="form.emergencyPhone" />
           </el-form-item>
         </el-col>
-        <el-col v-if="edu.show('arrivedAt')" :xs="24" :sm="12" :md="8">
+        <el-col v-show="!enroll || more || edu.required('arrivedAt')" v-if="edu.show('arrivedAt')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('arrivedAt')" :prop="prop('arrivedAt')">
             <el-date-picker v-model="form.arrivedAt" :disabled="fromIntake" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
           </el-form-item>
@@ -170,7 +172,7 @@ defineExpose({ validate })
             <el-input v-model="form.enrollTerm" :placeholder="t('students.messages.eGApr')" />
           </el-form-item>
         </el-col>
-        <el-col :xs="24" :sm="12" :md="8">
+        <el-col v-if="!enroll" :xs="24" :sm="12" :md="8">
           <el-form-item :label="t('common.campus')" prop="campusId">
             <CampusSelect v-model="form.campusId" :disabled="fromIntake" :placeholder="t('students.messages.selectCampus')" :clearable="false" style="width: 100%" />
           </el-form-item>
@@ -184,10 +186,11 @@ defineExpose({ validate })
         </el-col>
         <el-col v-if="edu.show('organization')" :xs="24" :sm="12" :md="8">
           <el-form-item :label="edu.label('organization')" :prop="prop('organization')">
-            <el-select v-model="form.organizationId" clearable filterable :placeholder="t('students.messages.selectPartnerOrganization')" style="width: 100%">
-              <el-option v-for="o in orgs" :key="o.id" :value="o.id" :label="o.name" />
-            </el-select>
+            <OrgSelect v-model="form.organizationId" :initial="organization" style="width: 100%" />
           </el-form-item>
+        </el-col>
+        <el-col v-if="enroll" :span="24">
+          <el-button link type="primary" style="min-height:44px" :icon="more ? 'ArrowUp' : 'ArrowDown'" @click="more = !more">{{ t('students.messages.moreProfile') }}</el-button>
         </el-col>
         <CustomFieldInputs v-model="form.customFields" section="basic" />
       </el-row>
@@ -259,7 +262,8 @@ defineExpose({ validate })
         </el-col>
         <el-col :xs="24" :sm="12" :md="8">
           <el-form-item :label="t('students.messages.salesAdvisor')">
-            <UserSelect v-model="form.salesId" :placeholder="t('select.staff')" style="width: 100%" />
+            <span v-if="fixedSales">{{ fixedSales }}</span>
+            <UserSelect v-else v-model="form.salesId" :placeholder="t('select.staff')" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col :xs="24"><el-form-item :label="t('common.remark')"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch, watchPostEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/stores/auth'
+import { useDict } from '@/stores/dict'
 import { buildMenu, type MenuItem } from '@/utils/menu'
 import { useIsMobile } from '@/utils/format'
 import { useVersion, versionText } from '@/utils/version'
@@ -16,6 +17,7 @@ import { tt } from '@/i18n'
 const { t } = useI18n()
 
 const auth = useAuth()
+const dict = useDict()
 const route = useRoute()
 const router = useRouter()
 const isMobile = useIsMobile()
@@ -29,14 +31,28 @@ const menu = computed(() => {
   return buildMenu()
 })
 
-/** 分组折叠状态（默认展开当前分组 + 前三个） */
+/** 长菜单只默认展开当前组，按账号记住手动选择。 */
+const menuKey = `xh_menu_${auth.me?.id}`
 const folded = reactive<Record<string, boolean>>({})
-const isOpen = (key: string) => folded[key] !== true
-const toggle = (key: string) => (folded[key] = isOpen(key))
+try { Object.assign(folded, JSON.parse(localStorage.getItem(menuKey) || '{}')) } catch { /* 存储不可用 */ }
+const isOpen = (key: string) => !(folded[key] ?? (menu.value.length > 3 && key !== route.meta.group))
+function toggle(key: string) {
+  folded[key] = isOpen(key)
+  try { localStorage.setItem(menuKey, JSON.stringify(folded)) } catch { /* 仅本次有效 */ }
+}
+watch(() => route.meta.group, (key) => { if (key && folded[key]) delete folded[key] }, { immediate: true })
 
 const under = (p: string) => (p === '/' ? route.path === '/' : route.path === p || route.path.startsWith(p + '/'))
 const isActive = (it: MenuItem) => it.paths.some(under)
-const groupTitle = computed(() => (route.meta.group ? t(`menu.${route.meta.group}`) : ''))
+const groupTitle = computed(() => {
+  const group = route.meta.group ? t(`menu.${route.meta.group}`) : ''
+  return group === tt(route.meta.title) ? '' : group
+})
+const desktopNav = ref<HTMLElement>()
+watchPostEffect(() => {
+  void route.path
+  desktopNav.value?.querySelector('.item.active')?.scrollIntoView({ block: 'nearest' })
+})
 const initial = computed(() => auth.me?.name?.slice(-1) ?? '')
 
 watch(() => route.fullPath, () => (drawer.value = false))
@@ -53,7 +69,7 @@ function logout() {
     <aside v-if="!isMobile && !hidden" class="sidebar">
       <div class="logo" @click="router.push('/')"><BrandLogo subtitle /></div>
       <el-scrollbar class="nav-scroll">
-        <nav class="nav">
+        <nav ref="desktopNav" class="nav">
           <div v-for="g in menu" :key="g.key" class="group">
             <div class="group-head" @click="toggle(g.key)">
               <el-icon><component :is="g.icon" /></el-icon>
@@ -69,9 +85,10 @@ function logout() {
       <div v-if="version" class="side-ver">{{ versionText(version) }}</div>
     </aside>
 
-    <el-drawer v-if="isMobile" v-model="drawer" direction="ltr" size="260px" :with-header="false" class="xh-drawer">
+    <el-drawer v-if="isMobile" v-model="drawer" direction="ltr" size="min(90vw, 360px)" :with-header="false" class="xh-drawer">
       <div class="sidebar mobile">
         <div class="logo"><BrandLogo subtitle /></div>
+        <div class="mobile-search"><GlobalSearch @navigate="drawer = false" /></div>
         <nav class="nav">
           <div v-for="g in menu" :key="g.key" class="group">
             <div class="group-head" @click="toggle(g.key)">
@@ -120,7 +137,7 @@ function logout() {
       </header>
       <div v-if="auth.me?.readOnly" class="weak-pw read-only">
         <el-icon><View /></el-icon>
-        <span>{{ t('layout.readOnlyBanner') }}</span>
+        <span>{{ t(dict.rules?.readOnlyCanSchedule && auth.can(['schedule.edit', 'schedule.own']) ? 'layout.readOnlyScheduleBanner' : 'layout.readOnlyBanner') }}</span>
       </div>
       <div v-else-if="auth.weakPassword && route.path !== '/profile'" class="weak-pw">
         <el-icon><WarningFilled /></el-icon>
@@ -141,6 +158,8 @@ function logout() {
 .sidebar { width: var(--xh-sidebar-w); background: var(--xh-sidebar-bg); border-right: 1px solid var(--xh-border); display: flex; flex-direction: column; flex-shrink: 0; }
 .side-ver { padding: 8px 16px 12px; font-size: 11px; color: var(--xh-text-2); opacity: 0.6; text-align: center; user-select: all; }
 .sidebar.mobile { width: 100%; min-height: 100%; border: none; }
+.mobile-search { padding: 12px 12px 0; }
+.mobile .group-head, .mobile .item { display: flex; align-items: center; min-height: 44px; }
 .logo { height: 64px; display: flex; align-items: center; padding: 0 20px; cursor: pointer; flex-shrink: 0; border-bottom: 1px solid var(--xh-border); }
 .nav-scroll { flex: 1; }
 .nav { padding: 10px 12px 24px; }
@@ -184,6 +203,9 @@ function logout() {
   .topbar { gap: 10px; }
 }
 @media (max-width: 767px) {
-  .topbar { height: 56px; padding: 0 12px; gap: 10px; }
+  .topbar { height: 56px; padding: 0 12px; gap: 6px; }
+  .crumb { flex-shrink: 1; }
+  .icon-btn, .topbar :deep(.bell-btn) { width: 44px; height: 44px; flex-shrink: 0; }
+  .topbar :deep(.lang-btn), .user { min-height: 44px; }
 }
 </style>

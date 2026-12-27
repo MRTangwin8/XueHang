@@ -8,6 +8,7 @@
  */
 import { createHmac, randomBytes } from 'node:crypto'
 import { prisma } from '../../lib/prisma'
+import { isExpected } from '../../lib/attslots'
 import { AppError } from '../../lib/errors'
 
 export const STEP_MS = 30_000
@@ -52,10 +53,13 @@ export async function checkinState(session: { id: number; startAt: Date; endAt: 
   const c = await prisma.sessionCheckin.findUnique({ where: { sessionId: session.id } })
   const open = !!c && !c.closedAt && c.expiresAt > now
   const win = openWindow(session)
-  const [roster, records] = await Promise.all([
-    session.classGroupId ? prisma.classGroupStudent.count({ where: { classGroupId: session.classGroupId, student: { deletedAt: null } } }) : 0,
-    prisma.attendance.findMany({ where: { sessionId: session.id }, select: { status: true, source: true } }),
-  ])
+  const roster = session.classGroupId ? await prisma.classGroupStudent.findMany({
+    where: { classGroupId: session.classGroupId, student: { deletedAt: null } }, select: { studentId: true, joinedAt: true },
+  }) : []
+  const records = await prisma.attendance.findMany({
+    where: { sessionId: session.id, studentId: { in: roster.map((r) => r.studentId) } }, select: { studentId: true, status: true, source: true },
+  })
+  const recorded = new Set(records.map((r) => r.studentId))
   const step = stepOf(now.getTime())
   return {
     now,
@@ -67,7 +71,7 @@ export async function checkinState(session: { id: number; startAt: Date; endAt: 
     selfCount: records.filter((r) => r.source === 'SELF').length,
     presentCount: records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE' || r.status === 'EARLY_LEAVE').length,
     recordedCount: records.length,
-    total: roster,
+    total: roster.filter((r) => isExpected(recorded.has(r.studentId), r, session.endAt)).length,
     canOpen: now >= win.from && now <= win.to,
     windowFrom: win.from,
     windowTo: win.to,

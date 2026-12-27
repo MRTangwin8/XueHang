@@ -11,12 +11,14 @@ import TermSelect from '../components/TermSelect.vue'
 import SyllabusList from '../components/SyllabusList.vue'
 import SyllabusDetail from '../components/SyllabusDetail.vue'
 const { t } = useI18n()
-const { term, termId, terms, route, query } = useTerms(true)
+const { term, termId, terms, termsReady, termsFailed, route, query } = useTerms(true)
 const selected = ref<Section>(), rows = ref<Section[]>([]), categories = ref<string[]>([]), periods = ref<Period[]>([])
+const failed = ref(false)
 const search = ref(''), loading = ref(false)
 const summary = ref<Summary>(), busy = ref(false)
 const choice = (r: Section) => summary.value?.rows.find(c => c.sectionId === r.id)
 const waiting = (r: Section) => r.selectionMode === 'LOTTERY' && !r.lotteryAt
+const actionKey = (r: Section) => waiting(r) ? 'academic.applyLottery' : full(r) ? 'academic.reg.joinQueue' : 'academic.reg.apply'
 function available(r: Section) {
   const d = summary.value
   return d && d.student.status === 'ENROLLED' && d.phase !== 'CLOSED' && !current(choice(r)) && r.selectionMode !== 'FIXED'
@@ -27,14 +29,14 @@ async function load() {
   const id = termId.value, q = route.query
   if (!id) return
   const v = ++version
-  rows.value = []; summary.value = undefined
+  failed.value = false; rows.value = []; summary.value = undefined
   selected.value = undefined; search.value = String(q.q ?? ''); loading.value = true
   try {
     const [data, info] = await Promise.all([academic.sections(id, true, { q: q.q, weekday: q.weekday, period: q.period, category: q.category }), registration.summary(id)])
     if (version !== v) return
     summary.value = info
     rows.value = data.sections; categories.value = data.categories; periods.value = data.periods
-  } finally { if (v === version) loading.value = false }
+  } catch { if (v === version) failed.value = true } finally { if (v === version) loading.value = false }
 }
 watch([termId, () => route.query], load)
 async function apply(r: Section) {
@@ -68,18 +70,26 @@ async function apply(r: Section) {
       <PhaseInfo :term="term" :phase="summary.phase" />
       <router-link :to="{ path: '/portal/academic/registration', query: { termId } }">{{ t('academic.reg.mine') }} →</router-link>
     </div>
-    <SyllabusList :rows="rows" @view="selected = $event">
+    <el-alert v-if="termsFailed || failed" type="error" :closable="false" :title="t('academic.loadFailed')" />
+    <el-empty v-else-if="termsReady && !term" :description="t('academic.noTerm')" />
+    <SyllabusList v-else-if="termsReady && term && !loading" :rows="rows" @view="selected = $event">
       <template #actions="{ row }">
         <span class="actions">
           <small>{{ t('academic.' + row.selectionMode) }} · {{ row.seatsTaken }} / {{ row.capacity ?? t('academic.unlimited') }}</small>
           <ChoiceStatus v-if="choice(row)" :status="choice(row)!.status" :position="choice(row)?.position" />
-          <el-tag v-else-if="waiting(row) && summary?.phase === 'CHANGE'">{{ t('academic.reg.status.APPLIED') }}</el-tag>
+          <el-tag v-else-if="waiting(row) && summary?.phase === 'CHANGE'">{{ t('academic.drawPending') }}</el-tag>
           <el-tag v-else-if="full(row) && !waiting(row)" type="info">{{ t('academic.reg.full') }}</el-tag>
-          <el-button v-if="available(row)" type="primary" :disabled="busy" @click="apply(row)">{{ t(full(row) && !waiting(row) ? 'academic.reg.joinQueue' : 'academic.reg.apply') }}</el-button>
+          <el-button v-if="available(row)" type="primary" :disabled="busy" @click="apply(row)">{{ t(actionKey(row)) }}</el-button>
         </span>
       </template>
     </SyllabusList>
-    <SyllabusDetail v-if="selected" :row="selected" :periods="periods" @close="selected = undefined" />
+    <SyllabusDetail v-if="selected" :row="selected" :periods="periods" @close="selected = undefined">
+      <template #actions="{ row }">
+        <ChoiceStatus v-if="choice(row)" :status="choice(row)!.status" :position="choice(row)?.position" />
+        <el-tag v-else-if="waiting(row) && summary?.phase === 'CHANGE'">{{ t('academic.drawPending') }}</el-tag>
+        <el-button v-if="available(row)" type="primary" :disabled="busy" @click="apply(row)">{{ t(actionKey(row)) }}</el-button>
+      </template>
+    </SyllabusDetail>
   </div></div>
 </template>
 <style scoped>

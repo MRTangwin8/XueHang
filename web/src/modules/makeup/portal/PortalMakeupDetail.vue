@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 学生端 · 缺席补课详情：课程单元链接、课堂记录、作业链接、补课说明与录像链接、完成补课按钮 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, watch, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -19,24 +19,30 @@ const loading = ref(false)
 const missing = ref(false)
 const submitting = ref(false)
 
-async function load() {
+let sequence = 0
+async function load(id: number) {
+  const seq = ++sequence
+  data.value = null
   loading.value = true
   missing.value = false
   try {
-    data.value = await makeupApi.portalDetail(sessionId.value)
+    const detail = await makeupApi.portalDetail(id)
+    if (seq === sequence) data.value = detail
   } catch {
-    data.value = null
+    if (seq !== sequence) return
     missing.value = true
   } finally {
-    loading.value = false
+    if (seq === sequence) loading.value = false
   }
 }
 
 async function markDone() {
-  if (!data.value || data.value.done || submitting.value) return
+  if (!data.value || data.value.sessionId !== sessionId.value || data.value.done || submitting.value) return
   submitting.value = true
   try {
-    const r = await makeupApi.markDone(sessionId.value)
+    const detail = data.value
+    const r = await makeupApi.markDone(detail.sessionId)
+    if (data.value !== detail) return
     data.value.done = true
     data.value.doneAt = r.doneAt
     ElMessage.success(t('makeup.portal.doneSuccess'))
@@ -45,17 +51,17 @@ async function markDone() {
   }
 }
 
-onMounted(load)
+watch(sessionId, load, { immediate: true })
 </script>
 
 <template>
   <div class="page">
     <PortalSurface>
-      <el-button link icon="ArrowLeft" class="back" @click="router.push('/portal/makeup')">{{ t('makeup.portal.back') }}</el-button>
+      <el-button link icon="ArrowLeft" class="back" @click="router.push({ path: '/portal/makeup', query: route.query.all === '1' ? { all: '1' } : {} })">{{ t('makeup.portal.back') }}</el-button>
 
       <div v-loading="loading" class="stack">
         <div v-if="missing && !loading" class="page-card">
-          <el-empty :description="t('makeup.portal.notFound')" />
+          <div>{{ t('makeup.loadFailed') }} <el-button @click="load(sessionId)">{{ t('common.refresh') }}</el-button></div>
         </div>
 
         <template v-else-if="data">
@@ -71,7 +77,7 @@ onMounted(load)
               </div>
             </div>
             <div class="meta">
-              <template v-if="data.className">{{ data.className }} · </template>
+              <template v-if="data.className && data.className.trim() !== data.title.trim()">{{ data.className }} · </template>
               {{ fmtMonthDay(data.startAt) }} {{ fmtTime(data.startAt) }}–{{ fmtTime(data.endAt) }}
               <template v-if="data.teacherName"> · {{ data.teacherName }}</template>
             </div>
@@ -133,6 +139,7 @@ onMounted(load)
           <div class="page-card done-box">
             <div v-if="data.done" class="done-info">
               <el-tag type="success" size="large" disable-transitions>{{ t('makeup.portal.doneTag') }}</el-tag>
+              <el-button @click="router.push('/portal/makeup')">{{ t('makeup.backTodo') }}</el-button>
               <span v-if="data.doneAt" class="meta">{{ t('makeup.portal.doneAt', { time: fmtDateTime(data.doneAt) }) }}</span>
             </div>
             <el-button v-else type="primary" size="large" icon="Check" :loading="submitting" class="submit-button" @click="markDone">

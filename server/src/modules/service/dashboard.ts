@@ -9,7 +9,9 @@ import { financeCounts } from '../operations/service'
 import { prisma } from '../../lib/prisma'
 import { staff, staffOnly, hasPerm, scopeWhere } from '../../plugins/auth'
 import type { Prisma } from '../../generated/prisma/client'
-import { campusTz, dayRange } from './util'
+import { dayjs, DEFAULT_TZ, zonedDateTime } from '../../lib/time'
+import { documentScope } from './documents'
+import { reviewWhere } from './wage'
 import { staffNoticeVisible, staffVisible } from './notices'
 
 interface Todo {
@@ -25,8 +27,8 @@ interface Todo {
 export default async function (app: FastifyInstance) {
   app.get('/dashboard', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
-    const tz = await campusTz(me.campusId)
-    const today = dayRange(new Date(), tz)
+    const day = dayjs().tz(DEFAULT_TZ)
+    const today = { start: day.startOf('day').toDate(), end: zonedDateTime(day.add(1, 'day').format('YYYY-MM-DD'), '00:00') }
     const vis = staffVisible(me)
 
     const [notices, files, todaySessions, todayInterviews] = await Promise.all([
@@ -54,7 +56,7 @@ export default async function (app: FastifyInstance) {
           status: true,
           classGroupId: true,
           room: { select: { name: true } },
-          classGroup: { select: { _count: { select: { students: true } } } },
+          classGroup: { select: { name: true, _count: { select: { students: true } } } },
           vipPackage: { select: { student: { select: { name: true } } } },
           _count: { select: { attendances: true } },
         },
@@ -80,23 +82,23 @@ export default async function (app: FastifyInstance) {
         ? pendingHomework(me).then(where => prisma.assignment.count({ where })) : 0,
       RULES.academicEnabled && hasPerm(me, 'academic.grade') ? sections(prisma, me, undefined, true) : [],
     ])
-    if (customers) todos.push({ key: 'followDue', label: '待跟进客户', count: customers, link: '/crm/customers?due=1', tone: 'warning', icon: 'Phone' })
+    if (customers) todos.push({ key: 'followDue', label: '待跟进客户', count: customers, link: '/crm/customers?due=1&sort=nextFollowAt', tone: 'warning', icon: 'Phone' })
     if (pending) todos.push({ key: 'reviewRequests', label: '待我审批的申请', count: pending, link: '/service/applications?pending=1', tone: 'primary', icon: 'Document' })
     if (handling) todos.push({ key: 'finishRequests', label: '待办理的申请', count: handling, link: '/service/applications?status=APPROVED', tone: 'warning', icon: 'Tickets' })
     if (homework) todos.push({ key: 'homeworkPending', label: '待批改作业', count: homework, link: '/teacher/grading', tone: 'warning', icon: 'EditPen' })
     if (grades.length) todos.push({ key: 'gradeReview', label: '待审核成绩的班级', count: grades.length, link: '/academic/grades?pending=1', tone: 'primary', icon: 'Medal' })
-    const docBase: Prisma.DocumentRequestWhereInput = { deletedAt: null }
+    const docBase: Prisma.DocumentRequestWhereInput = { deletedAt: null, AND: [documentScope(me)] }
     if (hasPerm(me, 'document.review') || hasPerm(me, 'document.manage')) {
       const n = await prisma.documentRequest.count({ where: { ...docBase, assignedTeacherId: me.id, status: 'ASSIGNED' } })
-      todos.push({ key: 'docAssigned', label: '待我批改的文书', count: n, link: '/service/documents?mine=1', tone: 'warning', icon: 'EditPen' })
+      todos.push({ key: 'docAssigned', label: '待我批改的文书', count: n, link: '/service/documents?mine=1&status=ASSIGNED', tone: 'warning', icon: 'EditPen' })
     }
     if (hasPerm(me, 'document.manage')) {
       const n = await prisma.documentRequest.count({ where: { ...docBase, status: 'SUBMITTED' } })
       todos.push({ key: 'docUnassigned', label: '待分配文书', count: n, link: '/service/documents?status=SUBMITTED', tone: 'danger', icon: 'Document' })
     }
     if (hasPerm(me, 'wage.review')) {
-      const n = await prisma.wageClaim.count({ where: { deletedAt: null, status: 'PENDING', user: scopeWhere(me) as Prisma.UserWhereInput } })
-      todos.push({ key: 'wagePending', label: '待审核工资', count: n, link: '/hr/wage-review?status=PENDING', tone: 'primary', icon: 'Money' })
+      const n = await prisma.wageClaim.count({ where: await reviewWhere(req, { status: 'PENDING' }) })
+      todos.push({ key: 'wagePending', label: '待审核工资', count: n, link: '/hr/wage-review?status=PENDING&month=all', tone: 'primary', icon: 'Money' })
     }
     if (hasPerm(me, 'print.manage')) {
       const n = await prisma.printRequest.count({ where: { deletedAt: null, status: 'PENDING', student: scopeWhere(me) as Prisma.StudentWhereInput } })
@@ -112,7 +114,7 @@ export default async function (app: FastifyInstance) {
     }
     todos.push({ key: 'todaySessions', label: '今日我的课程', count: todaySessions.length, link: '#today', tone: 'success', icon: 'Calendar' })
     if (hasPerm(me, 'interview.manage') || todayInterviews.length)
-      todos.push({ key: 'todayInterviews', label: '今日我的面谈', count: todayInterviews.length, link: '/service/interviews', tone: 'info', icon: 'ChatDotRound' })
+      todos.push({ key: 'todayInterviews', label: '今日我的面谈', count: todayInterviews.length, link: '#today', tone: 'info', icon: 'ChatDotRound' })
 
     return {
       notices,
@@ -120,6 +122,7 @@ export default async function (app: FastifyInstance) {
       todos,
       todaySessions: todaySessions.map(({ classGroup, vipPackage, _count, ...s }) => ({
         ...s,
+        classGroupName: classGroup?.name ?? null,
         studentCount: classGroup?._count.students ?? (vipPackage ? 1 : 0),
         studentName: vipPackage?.student.name ?? null,
         attendanceRecorded: _count.attendances,

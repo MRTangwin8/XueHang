@@ -72,7 +72,7 @@ function save(preview: boolean) {
         <el-form-item :label="t('academic.capacity')"><el-input-number v-model="form.capacity" :min="1" :precision="0" :placeholder="t('academic.unlimited')" /></el-form-item>
       </div>
       <el-form-item :label="t('academic.className')"><el-input v-model="form.name" :placeholder="t('academic.defaultName')" /></el-form-item>
-      <h3 class="page-title">{{ t('academic.timetable') }}</h3>
+      <h3 class="page-title">{{ t('academic.weekly') }}（{{ t('academic.timetable') }}）</h3>
       <p>{{ t(options.periods.length ? 'academic.slotHint' : 'academic.noPeriod') }}</p>
       <div v-for="(p, i) in form.slots" :key="p.id ?? i" class="slot">
         <el-select v-model="p.weekday" :placeholder="t('academic.weekday')"><el-option v-for="n in 7" :key="n" :value="n" :label="weekday(n)" /></el-select>
@@ -96,7 +96,7 @@ function save(preview: boolean) {
     <template #footer>
       <el-button @click="emit('close')">{{ t('common.cancel') }}</el-button>
       <el-button :type="canPreview ? 'default' : 'primary'" :disabled="!valid" :loading="busy" @click="save(false)">
-        {{ t('academic.saveOnly') }}
+        {{ t(form.slots.length ? 'academic.weeklyOnly' : 'academic.scheduleLater') }}
       </el-button>
       <el-button v-if="canPreview" type="primary" :disabled="!valid" :loading="busy" @click="save(true)">
         {{ t('academic.savePreview') }}

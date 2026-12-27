@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "集計結果または面談内容が変わったため、下書きを保存しました。プレビューを確認してから公開してください。",
     menu: {
       list: "学習レポート",
       edit: "学習レポートの編集",
@@ -119,7 +120,7 @@ export default {
       vipPackage: "授業パック",
       vipTotal: "総コマ数",
       vipUsed: "確定済み",
-      vipPending: "確認待ち",
+      vipPending: "確定待ち",
       vipExpire: "有効期限",
       hoursUnit: "コマ",
       interviews: "面談で決めた次のアクション",

@@ -19,7 +19,7 @@ import bcrypt from 'bcryptjs'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
-import { ALL_PERMISSION_CODES } from '../src/permissions'
+import { createDefaults } from '../src/lib/defaults'
 import type { Campus, CourseProduct, Order, Organization, Prisma, Room, Student, User } from '../src/generated/prisma/client'
 
 dayjs.extend(utc)
@@ -51,44 +51,8 @@ async function main() {
     campuses.push(await prisma.campus.create({ data: { ...data, sort: index + 1 } }))
   const [sjk, hcj, spk, bjg] = campuses
 
-  // ---------- 科目（教授课程）----------
-  const subjectGroups: Record<string, string[]> = {
-    EJU: ['EJU日语', 'EJU文综', 'EJU文科数学', 'EJU生物', 'EJU物理', 'EJU化学', 'EJU理科数学'],
-    语言与通识: ['JLPT', 'MBA', '英语', '国语', '世界史', '日本史'],
-    TA: ['学部文科TA', '学部理科TA', '大学院文科TA', '大学院理科TA', '学部美术TA', '大学院美术TA'],
-    大学院文科: ['大学院日本语教育学', '大学院教育学', '大学院经济学', '大学院经营学', '大学院国际关系学', '大学院社会学', '大学院传媒'],
-    大学院理科: ['大学院电子电气', '大学院高数', '大学院情报', '大学院土木工程', '大学院生物', '大学院建筑'],
-    美术: ['设计', '纯艺', 'ACG', '日式素描', '服装', '映像写真', '作品集排版'],
-  }
-  let sort = 1
-  for (const [category, names] of Object.entries(subjectGroups))
-    for (const name of names) await prisma.teachingSubject.create({ data: { name, category, sort: sort++ } })
+  const roles = await createDefaults(prisma)
   const subj = async (name: string) => (await prisma.teachingSubject.findUniqueOrThrow({ where: { name } })).id
-
-  // ---------- 角色 ----------
-  const mkRole = (name: string, dataScope: string, codes: string[], description?: string, isSystem = false) =>
-    prisma.role.create({ data: { name, dataScope, description, isSystem, permissions: { create: codes.map((code) => ({ code })) } } })
-  const rAdmin = await mkRole('超级管理员', 'ALL', ['*'], '校长 / 系统管理员，拥有全部权限', true)
-  const rReadOnly = await prisma.role.create({
-    data: { name: '只读管理员', dataScope: 'ALL', readOnly: true, description: '演示 / 审计用：可以查看全部页面和数据，但不能做任何修改', permissions: { create: [{ code: '*' }] } },
-  })
-  const rJw = await mkRole('教务', 'CAMPUS', [
-    'daily.write', 'wage.claim', 'teacher.students', 'student.view', 'student.all', 'student.edit',
-    'schedule.view', 'schedule.edit', 'room.manage', 'class.manage', 'vip.manage', 'vip.delete_confirmed', 'attendance.manage',
-    'interview.manage', 'document.manage', 'document.review', 'print.manage', 'notice.manage', 'file.manage',
-    'grade.view', 'grade.manage', 'gradebook.manage',
-  ])
-  const rSales = await mkRole('市场销售', 'SELF', [
-    'daily.write', 'crm.customer.view', 'crm.pool', 'crm.channel', 'student.enroll', 'student.view', 'student.edit',
-    'order.view', 'order.pay', 'schedule.view', 'interview.manage',
-  ])
-  const rTeacher = await mkRole('教师', 'SELF', [
-    'daily.write', 'wage.claim', 'teacher.students', 'schedule.view', 'schedule.own', 'attendance.manage', 'interview.manage', 'document.review', 'grade.enter', 'gradebook.own',
-  ])
-  const rClerk = await mkRole('事务', 'CAMPUS', [
-    'daily.write', 'student.all', 'order.all', 'order.pay', 'order.refund', 'product.manage', 'print.manage', 'notice.manage', 'file.manage', 'wage.review', 'schedule.view', 'grade.view',
-  ])
-  void ALL_PERMISSION_CODES
 
   // ---------- 教职工 ----------
   const mkUser = (staffNo: string, name: string, identity: string, roleId: number, campusId: number, extra: Pick<Prisma.UserUncheckedCreateInput, 'hourlyWage' | 'transportFee'> = {}, subjects: number[] = []) =>
@@ -101,13 +65,13 @@ async function main() {
         ...extra,
       },
     })
-  const admin = await mkUser('admin', '系统管理员', 'STAFF', rAdmin.id, sjk.id)
-  await mkUser('demo', '演示账号（只读）', 'STAFF', rReadOnly.id, sjk.id)
-  const jw01 = await mkUser('jw01', '教务 林知夏', 'STAFF', rJw.id, sjk.id)
-  const jw02 = await mkUser('jw02', '教务 森田', 'STAFF', rJw.id, spk.id)
-  const sales01 = await mkUser('sales01', '销售 许明', 'STAFF', rSales.id, sjk.id)
-  const sales02 = await mkUser('sales02', '销售 周悦', 'STAFF', rSales.id, bjg.id)
-  const clerk = await mkUser('sw01', '事务 小林', 'STAFF', rClerk.id, sjk.id)
+  const admin = await mkUser('admin', '系统管理员', 'STAFF', roles.admin, sjk.id)
+  await mkUser('demo', '演示账号（只读）', 'STAFF', roles.readonly, sjk.id)
+  const jw01 = await mkUser('jw01', '教务 林知夏', 'STAFF', roles.academic, sjk.id)
+  const jw02 = await mkUser('jw02', '教务 森田', 'STAFF', roles.academic, spk.id)
+  const sales01 = await mkUser('sales01', '销售 许明', 'STAFF', roles.sales, sjk.id)
+  const sales02 = await mkUser('sales02', '销售 周悦', 'STAFF', roles.sales, bjg.id)
+  const clerk = await mkUser('sw01', '事务 小林', 'STAFF', roles.clerk, sjk.id)
   await prisma.userCampus.createMany({
     data: [
       { userId: jw01.id, campusId: hcj.id }, { userId: jw02.id, campusId: bjg.id },
@@ -130,7 +94,7 @@ async function main() {
   const teachers: User[] = []
   for (const [index, teacher] of teacherData.entries()) {
     const subjects = await Promise.all(teacher.subjects.map(subj))
-    teachers.push(await mkUser(`t${String(index + 1).padStart(2, '0')}`, teacher.name, 'TEACHER', rTeacher.id, teacher.campus.id,
+    teachers.push(await mkUser(`t${String(index + 1).padStart(2, '0')}`, teacher.name, 'TEACHER', roles.teacher, teacher.campus.id,
       { hourlyWage: teacher.hourlyWage, transportFee: teacher.transportFee }, subjects))
   }
   const salesByCampus = [sales01, sales01, sales02, sales02]
@@ -158,8 +122,6 @@ async function main() {
   }
 
   // ---------- 渠道 / 机构 ----------
-  for (const [i, name] of ['渠道推荐', '渠道名单邀约', '语言学校说明会', '主动上门', '企宣&网络', '学员转介绍', '二次转化', '身边资源'].entries())
-    await prisma.channel.create({ data: { name, sort: i + 1 } })
   const channels = await prisma.channel.findMany({ orderBy: { sort: 'asc' } })
   const organizations: Organization[] = []
   const regions = [['東京都', '新宿区'], ['東京都', '八王子市'], ['北海道', '札幌市'], ['北京市', '朝阳区']]
@@ -296,6 +258,9 @@ async function main() {
         payments: campusIndex === 2 ? [] : [product.price * (campusIndex === 1 ? 0.5 : 1)] }
     }),
   ]
+  // 本月展示三笔补款和一笔班课缴费；月初不跨到上月，也不晚于安装时间。
+  const tokyo = now.tz('Asia/Tokyo')
+  const recent = (days: number) => tokyo.subtract(Math.min(days, tokyo.date() - 1), 'day').toDate()
   const orders: Order[] = []
   for (const [index, order] of orderData.entries()) {
     const campusIndex = campuses.findIndex((campus) => campus.id === order.campus.id)
@@ -312,7 +277,8 @@ async function main() {
         signedAt: at(-35, '10:00', order.campus.timezone), expireAt: at(180, '23:59', order.campus.timezone), note: '虚构演示订单及收款',
         items: { create: [{ productId: order.product.id, name: order.product.name, price: order.product.price }] },
         payments: { create: order.payments.map((amount, paymentIndex) => ({ amount, currency, method: currency === 'CNY' ? '微信支付' : '银行转账',
-          kind: paymentIndex === 0 ? '报名缴费' : '报名缴费补款', paidAt: at(-34 + paymentIndex * 7, '11:00', order.campus.timezone), payeeId: sales.id })) } },
+          kind: paymentIndex === 0 ? '报名缴费' : '报名缴费补款', payeeId: sales.id,
+          paidAt: paymentIndex ? recent(Math.floor(index / 3)) : index === vipData.length ? recent(3) : at(-34, '11:00', order.campus.timezone) })) } },
     }))
   }
 
@@ -746,6 +712,9 @@ async function main() {
       holidays: ['2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23', '2027-04-29', '2027-05-03', '2027-05-04', '2027-05-05'],
     }) },
   })
+
+  const { seedFeatures } = await import('./seed-features')
+  await seedFeatures({ admin, clerk, jw01, jw02, sales01, sales02, teachers, students, orders, singles, now })
 
   // ---------- 写入汇总 ----------
   const counts = {

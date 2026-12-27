@@ -4,18 +4,20 @@ import { z } from 'zod'
 import ExcelJS from 'exceljs'
 import { prisma } from '../../lib/prisma'
 import { parse, pageArgs, pageQuery, paged, zId, zIdParam, zOptStr } from '../../lib/http'
-import { badRequest, forbidden } from '../../lib/errors'
+import { pickLang, translate } from '../../i18n'
+import { badRequest, conflict, forbidden } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { notifyStudent } from '../../lib/notify'
+import { digest, zVersion, stale } from '../../lib/version-guard'
 import { fmtZoned } from '../../lib/time'
 import { workbookBuffer } from '../../lib/excel'
 import { DICTS, RULES } from '../../dict'
-import { EDU, TOTAL_MODES, cleanScores, computeTotal, defaultEdu, examCodesInUse, parseScores, saveEdu, subjectSchema } from '../../lib/educonfig'
+import { EDU, TOTAL_MODES, cleanScores, computeTotal, defaultEdu, eduVersions, examCodesInUse, parseScores, saveEdu, subjectSchema } from '../../lib/educonfig'
 import { PRESET_PARTS, PRESET_RULES, applyPreset, presetRuleError, presetSummaries } from '../../lib/presets'
 import { saveRules } from '../../lib/rules'
 import { andCampus, hasPerm, perm, staff, student, studentOnly } from '../../plugins/auth'
 import { assertCanView, loadStudentOr404 } from '../students/service'
-import { assertTargets, assessmentScope, computeStats, loadAssessment, readSubjects, type AssessmentSubjects } from './service'
+import { assessmentFullMark, assertTargets, assessmentScope, computeStats, loadAssessment, readSubjects, type AssessmentSubjects } from './service'
 
 const VIEW = perm('grade.view', 'grade.enter', 'grade.publish', 'grade.manage')
 const MANAGE = perm('grade.manage')
@@ -33,7 +35,15 @@ const subjectsBody = z
   })
   .refine((v) => new Set(v.subjects.map((s) => s.key.toLowerCase())).size === v.subjects.length, { message: '科目代码不能重复', path: ['subjects'] })
 
+function checkAverage(conf: AssessmentSubjects, old?: AssessmentSubjects) {
+  if (conf.totalMode !== 'avg' || new Set(conf.subjects.map(s => s.max)).size <= 1) return
+  const original = old?.totalMode === 'avg' && z.array(subjectSchema).safeParse(old.subjects)
+  if (original && original.success && JSON.stringify(conf.subjects) === JSON.stringify(original.data)) return
+  throw badRequest('采用各科平均时，各科满分必须一致')
+}
+
 const assessmentBody = z.object({
+  updatedAt: zVersion,
   name: z.string({ error: '请填写考试名称' }).trim().min(1, '请填写考试名称').max(60),
   kind: z.string({ error: '请选择考试类别' }).trim().min(1, '请选择考试类别').max(30),
   examDate: z.coerce.date({ error: '请选择考试日期' }),
@@ -44,15 +54,13 @@ const assessmentBody = z.object({
   note: zOptStr,
 })
 
-const scoreRows = z.array(
-  z.object({
-    studentId: zId,
-    scores: z.record(z.string(), z.unknown()).nullable().optional(),
-    total: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullable().optional()),
-    absent: z.boolean().default(false),
-    comment: z.string().trim().max(500).nullable().optional(),
-  }),
-).max(1000)
+const scoreValues = z.object({
+  scores: z.record(z.string(), z.unknown()).nullable().optional(),
+  total: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().min(0).nullable().optional()),
+  absent: z.boolean().default(false),
+  comment: z.string().trim().max(500).nullable().optional(),
+})
+const scoreRows = z.array(scoreValues.extend({ studentId: zId, was: scoreValues.optional() })).max(1000)
 
 const studentLite = { select: { id: true, name: true, studentNo: true, deletedAt: true } } as const
 
@@ -105,7 +113,7 @@ export default async function (app: FastifyInstance) {
   // 成绩与档案设置 / 行业模板
   // ==================================================================
   app.get('/config', { preHandler: EDU_ADMIN }, async () => ({
-    config: EDU,
+    config: structuredClone(EDU), updatedAt: eduVersions(EDU),
     defaults: defaultEdu(),
     inUse: await examCodesInUse(),
     kinds: DICTS.assessmentKinds,
@@ -114,7 +122,7 @@ export default async function (app: FastifyInstance) {
   app.put('/config', { preHandler: EDU_ADMIN }, async (req) => {
     const conf = await saveEdu(req.body)
     await audit(req, 'update', 'EduConfig', null)
-    return conf
+    return { ...conf, updatedAt: eduVersions(conf) }
   })
 
   app.get('/presets', { preHandler: EDU_ADMIN }, async () => presetSummaries())
@@ -206,9 +214,11 @@ export default async function (app: FastifyInstance) {
     return {
       ...rest,
       conf,
+      configVersion: digest([full.campusId, conf]),
       rows: scores
         .map((r) => ({
           studentId: r.studentId,
+          updatedAt: r.updatedAt,
           student: r.student,
           scores: parseScores(r.scores),
           total: r.total,
@@ -228,6 +238,7 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const body = parse(assessmentBody.extend({ studentIds: z.array(zId).max(1000).default([]) }), req.body)
     checkKind(body.kind)
+    checkAverage(body.conf)
     // 校区、关联班课、追加的学员都必须在当前账号的数据范围内（班课名单随班课一起授权）
     await assertTargets(me, { campusId: body.campusId, classGroupId: body.classGroupId, studentIds: body.studentIds })
     const ids = await memberIds(body.classGroupId, body.studentIds)
@@ -255,21 +266,37 @@ export default async function (app: FastifyInstance) {
     const old = await loadAssessment(me, id)
     const body = parse(assessmentBody, req.body)
     checkKind(body.kind)
-    await assertTargets(me, {
-      campusId: body.campusId !== old.campusId ? body.campusId : undefined,
-      classGroupId: body.classGroupId && body.classGroupId !== old.classGroupId ? body.classGroupId : undefined,
-    })
+    const moving = body.campusId !== old.campusId
+    if (moving && body.classGroupId && !await prisma.classGroup.count({ where: { id: body.classGroupId, campusId: body.campusId, deletedAt: null } }))
+      body.classGroupId = null
+    if (moving || (body.classGroupId && body.classGroupId !== old.classGroupId))
+      await assertTargets(me, { campusId: body.campusId, classGroupId: body.classGroupId })
+    checkAverage(body.conf, readSubjects(old.subjects))
     const conf = body.conf as AssessmentSubjects
     // 科目变化后重新计算总分（删除的科目分数一并移除）
-    const rows = await prisma.assessmentScore.findMany({ where: { assessmentId: id } })
     await prisma.$transaction(async (tx) => {
-      await tx.assessment.update({
-        where: { id },
+      // 第一条语句须是 updateMany（见 lib/lock.ts），否则 MySQL 会按旧快照重算总分
+      const locked = await tx.assessment.updateMany({
+        where: { id, deletedAt: null, updatedAt: body.updatedAt ?? old.updatedAt },
         data: {
           name: body.name, kind: body.kind, examDate: body.examDate, campusId: body.campusId, classGroupId: body.classGroupId ?? null,
           subjects: JSON.stringify(conf), published: body.published, note: body.note ?? null,
         },
       })
+      if (!locked.count) throw stale()
+      const rows = await tx.assessmentScore.findMany({ where: { assessmentId: id }, include: { student: { select: { name: true } } } })
+      if (moving && rows.some(r => r.total != null || r.absent || r.comment || Object.keys(parseScores(r.scores)).length))
+        throw badRequest('已有成绩的考试不能更换校区')
+      if (moving) {
+        await tx.assessmentScore.deleteMany({ where: { assessmentId: id, student: { campusId: { not: body.campusId } } } })
+        return
+      }
+      const previous = readSubjects(old.subjects)
+      if (conf.totalMode === 'manual' && (previous.totalMode !== 'manual' || assessmentFullMark(conf) < assessmentFullMark(previous))) {
+        const max = assessmentFullMark(conf)
+        const over = rows.filter(r => r.total != null && r.total > max)
+        if (over.length) throw badRequest(`${over.map(r => r.student.name).join('、')}「总分」分数应在 0–${max} 之间`)
+      }
       for (const r of rows) {
         const kept: Record<string, number> = {}
         const map = parseScores(r.scores)
@@ -287,9 +314,9 @@ export default async function (app: FastifyInstance) {
   app.post('/assessments/:id/publish', { preHandler: PUBLISH }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const { published } = parse(z.object({ published: z.boolean() }), req.body)
+    const { published, updatedAt } = parse(z.object({ published: z.boolean(), updatedAt: zVersion }), req.body)
     const a = await loadAssessment(me, id)
-    await prisma.assessment.update({ where: { id }, data: { published } })
+    if (!(await prisma.assessment.updateMany({ where: { id, deletedAt: null, updatedAt: updatedAt ?? a.updatedAt }, data: { published } })).count) throw stale()
     if (published && !a.published) await notifyPublished(id)
     await audit(req, published ? 'publish' : 'unpublish', 'Assessment', id)
     return { ok: true }
@@ -303,8 +330,9 @@ export default async function (app: FastifyInstance) {
   app.delete('/assessments/:id', { preHandler: MANAGE }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    await loadAssessment(me, id)
-    await prisma.assessment.update({ where: { id }, data: { deletedAt: new Date() } })
+    const a = await loadAssessment(me, id)
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.query)
+    if (!(await prisma.assessment.updateMany({ where: { id, deletedAt: null, updatedAt: updatedAt ?? a.updatedAt }, data: { deletedAt: new Date() } })).count) throw stale()
     await audit(req, 'delete', 'Assessment', id)
     return { ok: true }
   })
@@ -327,12 +355,17 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const a = await loadAssessment(me, id)
     const body = parse(z.object({ studentIds: z.array(zId).max(1000).default([]), fromClass: z.boolean().default(false) }), req.body)
+    if (body.fromClass && a.classGroupId) await assertTargets(me, { campusId: a.campusId, classGroupId: a.classGroupId })
     await assertTargets(me, { studentIds: body.studentIds })
     const ids = await memberIds(body.fromClass ? a.classGroupId : null, body.studentIds)
     const valid = await prisma.student.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } })
-    const existing = new Set((await prisma.assessmentScore.findMany({ where: { assessmentId: id }, select: { studentId: true } })).map((r) => r.studentId))
-    const add = valid.map((s) => s.id).filter((sid) => !existing.has(sid))
-    if (add.length) await prisma.assessmentScore.createMany({ data: add.map((studentId) => ({ assessmentId: id, studentId })) })
+    const add = await prisma.$transaction(async tx => {
+      if (!(await tx.assessment.updateMany({ where: { id, deletedAt: null, campusId: a.campusId, classGroupId: a.classGroupId }, data: { updatedAt: new Date() } })).count) throw stale()
+      const existing = new Set((await tx.assessmentScore.findMany({ where: { assessmentId: id }, select: { studentId: true } })).map(r => r.studentId))
+      const add = valid.map(s => s.id).filter(sid => !existing.has(sid))
+      if (add.length) await tx.assessmentScore.createMany({ data: add.map(studentId => ({ assessmentId: id, studentId })) })
+      return add
+    })
     await audit(req, 'addStudents', 'Assessment', id, { added: add.length })
     return { added: add.length }
   })
@@ -340,8 +373,13 @@ export default async function (app: FastifyInstance) {
   app.delete('/assessments/:id/students/:studentId', { preHandler: MANAGE }, async (req) => {
     const me = staff(req)
     const { id, studentId } = parse(z.object({ id: zId, studentId: zId }), req.params)
-    await loadAssessment(me, id)
-    await prisma.assessmentScore.deleteMany({ where: { assessmentId: id, studentId } })
+    const a = await loadAssessment(me, id)
+    const { updatedAt } = parse(z.object({ updatedAt: zVersion }), req.query)
+    await prisma.$transaction(async tx => {
+      if (!(await tx.assessment.updateMany({ where: { id, deletedAt: null, campusId: a.campusId }, data: { updatedAt: new Date() } })).count) throw stale()
+      const removed = await tx.assessmentScore.deleteMany({ where: { assessmentId: id, studentId, updatedAt } })
+      if (updatedAt && !removed.count) throw stale()
+    })
     await audit(req, 'removeStudent', 'Assessment', id, { studentId })
     return { ok: true }
   })
@@ -350,34 +388,65 @@ export default async function (app: FastifyInstance) {
   app.put('/assessments/:id/scores', { preHandler: ENTER }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const a = await loadAssessment(me, id)
-    const conf = readSubjects(a.subjects)
-    const rows = parse(z.object({ rows: scoreRows }), req.body).rows
-    const roster = await prisma.assessmentScore.findMany({
-      where: { assessmentId: id, studentId: { in: rows.map((r) => r.studentId) } },
-      select: { studentId: true, student: { select: { name: true } } },
-    })
-    const names = new Map(roster.map((s) => [s.studentId, s.student.name]))
-    const data = rows.map((r) => {
-      const name = names.get(r.studentId)
-      if (!name) throw badRequest(`学员 ${r.studentId} 不在本次考试名单中，请先添加学员`)
-      const scores = r.absent ? {} : cleanScores(conf.subjects, r.scores as Record<string, unknown> | null, name)
-      let total = r.absent ? null : computeTotal(conf.subjects, scores, conf.totalMode, conf.scoreStep)
-      if (conf.totalMode === 'manual' && !r.absent) total = r.total ?? null
-      return {
-        studentId: r.studentId,
-        scores: Object.keys(scores).length ? JSON.stringify(scores) : null,
-        total,
-        absent: r.absent,
-        comment: r.comment || null,
-      }
-    })
+    const opened = await loadAssessment(me, id)
+    const { rows, configVersion } = parse(z.object({ rows: scoreRows, configVersion: z.string().optional() }), req.body)
+    const lang = pickLang(req.headers['accept-language'])
     await prisma.$transaction(async (tx) => {
-      for (const { studentId, ...d } of data)
-        await tx.assessmentScore.update({ where: { assessmentId_studentId: { assessmentId: id, studentId } }, data: d })
-    })
-    await audit(req, 'saveScores', 'Assessment', id, { rows: data.length })
-    return { saved: data.length }
+      // 先锁考试，再读科目和成绩，避免并发请求从同一份旧快照合并。
+      const locked = await tx.assessment.updateMany({ where: { id, deletedAt: null, campusId: opened.campusId }, data: { updatedAt: new Date() } })
+      if (!locked.count) throw badRequest('考试不存在或已删除')
+      const a = await tx.assessment.findUniqueOrThrow({ where: { id } })
+      const conf = readSubjects(a.subjects)
+      if (configVersion && configVersion !== digest([a.campusId, conf])) throw stale()
+      const roster = await tx.assessmentScore.findMany({
+        where: { assessmentId: id, studentId: { in: rows.map(r => r.studentId) } },
+        include: { student: { select: { name: true } } },
+      })
+      const current = new Map(roster.map(r => [r.studentId, r]))
+      const conflicts: string[] = []
+      const updates = rows.map(r => {
+        const db = current.get(r.studentId)
+        if (!db) throw badRequest(`学员 ${r.studentId} 不在本次考试名单中，请先添加学员`)
+        const name = db.student.name
+        const fields = new Set<string>()
+        const was = r.was
+        function merge<T>(field: string, before: T, now: T, next: T): T {
+          if (!was) return next
+          if (next === before) return now
+          if (now !== before && now !== next) fields.add(field)
+          return next
+        }
+        const absent = merge(translate('缺考', lang), was?.absent ?? false, db.absent, r.absent)
+        const comment = merge(translate('评语', lang), was?.comment || null, db.comment || null, r.comment || null)
+        const scores = r.absent ? {} : cleanScores(conf.subjects, r.scores, name)
+        const saved = parseScores(db.scores)
+        // 满分可能刚被调低，旧分数只用来比较，不做上限校验
+        const before: Record<string, number> = {}
+        for (const [key, value] of Object.entries(was?.scores ?? {})) if (value != null && value !== '') before[key] = Number(value)
+        for (const subject of conf.subjects) {
+          const key = subject.key
+          const value = merge(subject.name, before[key], saved[key], scores[key])
+          if (value == null) delete scores[key]
+          else scores[key] = value
+          // 缺考会清空分数，不得吞掉另一人刚录入的成绩。
+          if (absent && value != null) fields.add(subject.name)
+        }
+        const totalLabel = translate('总分', lang)
+        const total = conf.totalMode === 'manual'
+          ? merge(totalLabel, was?.total ?? null, db.total, r.absent ? null : r.total ?? null)
+          : computeTotal(conf.subjects, scores, conf.totalMode, conf.scoreStep)
+        if (conf.totalMode === 'manual' && total != null && total > assessmentFullMark(conf) && total !== db.total)
+          throw badRequest(`${name}「${totalLabel}」分数应在 0–${assessmentFullMark(conf)} 之间`)
+        if (absent && total != null && conf.totalMode === 'manual') fields.add(totalLabel)
+        if (fields.size) conflicts.push(`${name} (${[...fields].join(', ')})`)
+        return { id: db.id, data: { absent, comment, total: absent ? null : total,
+          scores: absent || !Object.keys(scores).length ? null : JSON.stringify(scores) } }
+      })
+      if (conflicts.length) throw conflict(`以下成绩已被他人修改：${conflicts.slice(0, 5).join('; ')}`)
+      for (const update of updates) await tx.assessmentScore.update({ where: { id: update.id }, data: update.data })
+    }, { timeout: 30_000 })
+    await audit(req, 'saveScores', 'Assessment', id, { rows: rows.length })
+    return { saved: rows.length }
   })
 
   /** 导出 Excel：成绩单 + 统计 */

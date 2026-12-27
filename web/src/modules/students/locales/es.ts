@@ -1,6 +1,11 @@
 export default {
   students: {
     messages: {
+      prefillFailed: "No se pudo cargar la ficha del cliente. Vuelve a intentarlo o regresa a la ficha.",
+      moreProfile: "Más datos personales y de contacto",
+      pendingOrder: "Expediente creado. Falta crear el pedido.",
+      resumeOrder: "Continuar con el pedido",
+      openProfile: "Abrir expediente del estudiante",
       japaneseProficiency: "Nivel de japonés",
       toefl: "TOEFL",
       toeic: "TOEIC",
@@ -102,7 +107,7 @@ export default {
       assignedContract: "Asignado: {p1} · Contrato: {p2}",
       sales: "· Ventas: {p1}",
       paid: "Pagado {p1} / {p2}",
-      courseEnrollmentPayment: "Inscripción y pago",
+      courseEnrollmentPayment: "Nuevo pedido",
       interview: "Entrevista",
       student: "Estudiante",
       assignedContract2: "Asignado / Contrato",
@@ -123,6 +128,9 @@ export default {
       prefilledFromCustomerTheCustomerWillBe: "Datos rellenados a partir del cliente «{p1}». Tras la inscripción figurará con contrato firmado.",
       nextCoursePayment: "Siguiente: pago de cursos",
       previous: "Anterior",
+      submitAndPay: "Enviar inscripción y registrar pago",
+      viewOrder: "Ver pedido",
+      viewAndPay: "Ver pedido / Registrar pago",
       submitEnrollment: "Enviar inscripción",
       enrollmentSuccessful: "Inscripción completada",
       studentIdPortalUsername: "N.º de estudiante (usuario del portal)",

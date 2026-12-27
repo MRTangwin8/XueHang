@@ -1,6 +1,11 @@
 export default {
   students: {
     messages: {
+      prefillFailed: "无法加载客户资料，请重试或返回客户详情。",
+      moreProfile: "更多联系方式与个人资料",
+      pendingOrder: "已建档，待建订单",
+      resumeOrder: "继续创建订单",
+      openProfile: "进入学员档案",
       japaneseProficiency: "日语能力",
       toefl: "托福",
       toeic: "托业",
@@ -102,7 +107,7 @@ export default {
       assignedContract: "担当 {p1} · 签约 {p2}",
       sales: "· 销售 {p1}",
       paid: "已收 {p1} / {p2}",
-      courseEnrollmentPayment: "选课缴费",
+      courseEnrollmentPayment: "新建订单",
       interview: "面谈",
       student: "学员",
       assignedContract2: "担当 / 签约",
@@ -123,6 +128,9 @@ export default {
       prefilledFromCustomerTheCustomerWillBe: "已从客户「{p1}」预填信息，报名后该客户将标记为已签约。",
       nextCoursePayment: "下一步：项目缴费",
       previous: "上一步",
+      submitAndPay: "提交报名并登记收款",
+      viewOrder: "查看订单",
+      viewAndPay: "查看订单 / 收款",
       submitEnrollment: "提交报名",
       enrollmentSuccessful: "报名成功",
       studentIdPortalUsername: "学号（学生端登录名）",

@@ -7,17 +7,17 @@ import { useI18n } from 'vue-i18n'
  *  - 点空白 → emit('create', 预填教室与时间)；点课次 → emit('open', id)
  *  - 手机：日视图改为按教室分组的卡片列表；周视图改为按日期分组
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useIsMobile } from '@/utils/format'
 import { useDict } from '@/stores/dict'
-import { dayjs, today, tz } from '@/utils/time'
+import { dayjs, today, tz, toApi, TZ } from '@/utils/time'
 import type { Room, SessionItem, SessionPreset } from '../api'
 import { weekdayLabel, addDays, assignLanes, dateOf, hm, kindStyle, minutesOfDay, timeRange } from '../utils'
 
 const { t } = useI18n()
 
 const props = withDefaults(
-  defineProps<{ rooms: Room[]; sessions: SessionItem[]; mode: 'day' | 'week'; date: string; canCreate?: boolean; startHour?: number; endHour?: number }>(),
+  defineProps<{ filtered?: boolean; pending?: boolean; rooms: Room[]; sessions: SessionItem[]; mode: 'day' | 'week'; date: string; canCreate?: boolean; startHour?: number; endHour?: number }>(),
   { canCreate: false, startHour: undefined, endHour: undefined },
 )
 const emit = defineEmits<{ create: [preset: SessionPreset]; open: [id: number] }>()
@@ -37,11 +37,21 @@ const box = ref<HTMLElement>()
 const boxW = ref(1100)
 let ro: ResizeObserver | undefined
 onMounted(() => {
-  ro = new ResizeObserver((e) => (boxW.value = e[0].contentRect.width))
+  let positioned = false
+  ro = new ResizeObserver(async ([entry]) => {
+    const el = box.value?.querySelector<HTMLElement>('.scroller')
+    boxW.value = el?.clientWidth || entry.contentRect.width
+    await nextTick()
+    tick()
+    if (!positioned && el && el.clientWidth && isToday.value && props.mode === 'day') {
+      positioned = true
+      if (nowLeft.value != null) el.scrollLeft = Math.max(0, nowLeft.value - (el.clientWidth - LABEL_W) / 2)
+    }
+  })
   if (box.value) ro.observe(box.value)
 })
 onBeforeUnmount(() => ro?.disconnect())
-const slotW = computed(() => Math.max(34, Math.floor((boxW.value - LABEL_W - 18) / SLOTS.value)))
+const slotW = computed(() => Math.max(30, (boxW.value - LABEL_W) / SLOTS.value))
 const trackW = computed(() => slotW.value * SLOTS.value)
 const px = (min: number) => ((min - START.value) / 30) * slotW.value
 
@@ -104,9 +114,11 @@ onBeforeUnmount(() => clearInterval(timer))
 function createAt(room: Room, date: string, startMin?: number) {
   if (!props.canCreate) return
   const s = startMin ?? 10 * 60
+  const start = dayjs(toApi(date, hm(s))).tz(room.campus?.timezone || TZ)
+  const end = start.add(1, 'hour')
   emit('create', {
-    roomId: room.id || null, campusId: room.id ? room.campusId : null, date,
-    startTime: hm(s), endTime: hm(Math.min(s + 60, 23 * 60)),
+    roomId: room.id || null, campusId: room.id ? room.campusId : null, date: start.format('YYYY-MM-DD'),
+    startTime: start.format('HH:mm'), endTime: end.isSame(start, 'day') ? end.format('HH:mm') : '23:59',
     kind: room.kind === 'VIP' ? 'VIP' : undefined,
   })
 }
@@ -135,7 +147,7 @@ function hint(e: MouseEvent) {
           <div class="m-room-head">
             <b>{{ r.name }}</b>
             <span class="muted">{{
-              (dayRows.get(r.id)?.blocks.length ?? 0) ? t('schedule.sessionCount', { p0: dayRows.get(r.id)!.blocks.length }) : t('schedule.available')
+              pending ? t('common.loading') : (dayRows.get(r.id)?.blocks.length ?? 0) ? t('schedule.sessionCount', { p0: dayRows.get(r.id)!.blocks.length }) : t(filtered ? 'schedule.noMatchingSessions' : 'schedule.available')
             }}</span>
             <span class="spacer" />
             <el-button v-if="canCreate" size="small" text type="primary" icon="Plus" @click="createAt(r, date)">{{ t('schedule.book') }}</el-button>
@@ -155,7 +167,7 @@ function hint(e: MouseEvent) {
           </div>
         </div>
       </template>
-      <el-empty v-if="!roomList.length" :description="t('schedule.noRoomsAtThisCampus')" />
+      <el-empty v-if="!pending && !roomList.length" :description="t('schedule.noRoomsAtThisCampus')" />
     </template>
 
     <!-- ================= 手机：周视图按日期 ================= -->
@@ -222,7 +234,7 @@ function hint(e: MouseEvent) {
           </div>
         </template>
         <div v-if="isToday && nowLeft != null" class="now" :style="{ left: `${LABEL_W + nowLeft}px` }" />
-        <el-empty v-if="!roomList.length" :description="t('schedule.noRoomsAtThisCampus')" />
+        <el-empty v-if="!pending && !roomList.length" :description="t('schedule.noRoomsAtThisCampus')" />
       </div>
     </div>
 
@@ -337,7 +349,8 @@ function hint(e: MouseEvent) {
 .m-room-head .spacer { flex: 1; }
 .m-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin-top: 6px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--c); font-size: 13px; }
 .m-item .t { color: var(--c); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.m-item .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-item .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.m-item, .m-room-head .el-button { min-height: 44px; }
 .m-item.CONFIRMED { background: color-mix(in srgb, var(--bg) 55%, #fff); }
 .m-item.SCHEDULED.past { border-left-style: dashed; }
 .creatable { position: relative }

@@ -10,7 +10,9 @@
 import { copyFile, mkdir } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { prisma } from '../../lib/prisma'
+import { stale } from '../../lib/version-guard'
+import { withLock } from '../../lib/lock'
+import { prisma, type Tx } from '../../lib/prisma'
 import { badRequest } from '../../lib/errors'
 import { dayjs, startOfZonedDay } from '../../lib/time'
 import { HOMEWORK_DIR, uploadPath } from '../../lib/upload'
@@ -35,11 +37,12 @@ export async function planCopy(me: StaffPrincipal, src: ClassCore, dst: ClassCor
   const now = new Date()
   const sessions = await prisma.session.findMany({
     where: { classGroupId: dst.id, status: { not: 'CANCELLED' } },
-    orderBy: { startAt: 'asc' },
+    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
     select: { id: true, startAt: true, endAt: true, courseUnits: { where: { deletedAt: null }, select: { id: true } } },
   })
   const free = sessions.filter((s) => !s.courseUnits.length)
   let from = startSessionId ? free.findIndex((s) => s.id === startSessionId) : -1
+  if (startSessionId && from < 0) throw stale()
   if (from < 0) {
     const today = startOfZonedDay(now, await campusTz(dst.campusId))
     from = free.findIndex((s) => s.startAt >= today)
@@ -83,86 +86,92 @@ export function previewDto(p: Plan) {
 }
 
 /** 复制一份作业附件（作业文件按作业逐个鉴权，不能跨作业共用） */
-async function cloneHwFile(f: { url: string; name: string; size: number }, userId: number, assignmentId: number) {
+async function cloneHwFile(tx: Tx, f: { url: string; name: string; size: number }, userId: number, assignmentId: number) {
   const month = dayjs().format('YYYYMM')
   const ext = path.extname(f.url).toLowerCase()
   const url = `/uploads/${HOMEWORK_DIR}/${month}/${randomBytes(16).toString('hex')}${ext}`
   const dst = uploadPath(url)
   await mkdir(path.dirname(dst), { recursive: true })
   await copyFile(uploadPath(f.url), dst)
-  await prisma.homeworkFile.create({ data: { url, name: f.name, size: f.size, userId, role: 'ATTACHMENT', assignmentId } })
+  await tx.homeworkFile.create({ data: { url, name: f.name, size: f.size, userId, role: 'ATTACHMENT', assignmentId } })
   return { url, name: f.name, size: f.size }
 }
 
 export async function runCopy(me: StaffPrincipal, dst: ClassCore, plan: Plan, copyHomework: boolean) {
   const tz = await campusTz(dst.campusId)
-  const maxSort = await prisma.courseUnit.aggregate({ where: { classGroupId: dst.id, deletedAt: null }, _max: { sort: true } })
-  let sort = (maxSort._max.sort ?? 0) + 1
-  const sessionOf = new Map(plan.mapping.map((m) => [m.unitId, m.to]))
-
-  // 作业：同一份作业只复制一次
-  const hwMap = new Map<number, number>()
-  let hwSkipped = 0
-  const srcAsg = copyHomework && plan.hwIds.length
-    ? await prisma.assignment.findMany({ where: { id: { in: plan.hwIds }, deletedAt: null }, include: { session: { select: { startAt: true } } } })
-    : []
   const canHw = copyHomework && (await canManageHomework(me, { campusId: dst.campusId, teacherId: dst.teacherId, createdById: null, classGroupId: dst.id, sessionId: null, vipPackageId: null }))
 
-  async function cloneAssignment(srcId: number, unitId: number): Promise<number | null> {
-    if (hwMap.has(srcId)) return hwMap.get(srcId)!
-    const a = srcAsg.find((x) => x.id === srcId)
-    if (!a || !canHw) return null
-    const to = sessionOf.get(unitId) ?? null
-    const due = to && a.session
-      ? new Date(to.startAt.getTime() + (a.dueAt.getTime() - a.session.startAt.getTime()))
-      : new Date(startOfZonedDay(dayjs().add(8, 'day').toDate(), tz).getTime() - 60_000)
-    const created = await prisma.assignment.create({
-      data: {
-        campusId: dst.campusId, classGroupId: dst.id, sessionId: to?.sessionId ?? null, teacherId: dst.teacherId ?? me.id, createdById: me.id,
-        title: a.title, body: a.body, dueAt: due, allowLate: a.allowLate, allowResubmit: a.allowResubmit, submitType: a.submitType, maxScore: a.maxScore,
-      },
-    })
-    const files = []
-    for (const f of parseFiles(a.attachments)) {
-      try {
-        files.push(await cloneHwFile(f, me.id, created.id))
-      } catch {
-        // 原文件丢失时跳过这个附件
-      }
+  return withLock('schedule', async (tx) => {
+    const targets = plan.mapping.flatMap((m) => m.to ? [m.to] : [])
+    if (targets.length) {
+      const where = { classGroupId: dst.id, status: { not: 'CANCELLED' }, id: { in: targets.map((t) => t.sessionId) } }
+      const free = await tx.session.findMany({ where: { ...where, courseUnits: { none: { deletedAt: null } } }, select: { id: true, startAt: true } })
+      if (targets.some((t) => !free.some((s) => s.id === t.sessionId && +s.startAt === +t.startAt))) throw stale()
     }
-    if (files.length) await prisma.assignment.update({ where: { id: created.id }, data: { attachments: JSON.stringify(files) } })
-    hwMap.set(srcId, created.id)
-    return created.id
-  }
+    const maxSort = await tx.courseUnit.aggregate({ where: { classGroupId: dst.id, deletedAt: null }, _max: { sort: true } })
+    let sort = (maxSort._max.sort ?? 0) + 1
+    const sessionOf = new Map(plan.mapping.map((m) => [m.unitId, m.to]))
 
-  let units = 0
-  for (const u of plan.units) {
-    const to = sessionOf.get(u.id) ?? null
-    // 目标课次在预览之后被别的单元占用了：不关联课次
-    const taken = to ? await prisma.courseUnit.count({ where: { sessionId: to.sessionId, deletedAt: null } }) : 0
-    const nu = await prisma.courseUnit.create({
-      data: { classGroupId: dst.id, title: u.title, summary: u.summary, sort: sort++, sessionId: to && !taken ? to.sessionId : null, hidden: true, notify: u.notify, createdById: me.id },
-    })
-    units++
-    let itemSort = 0
-    for (const i of u.items) {
-      const base = { unitId: nu.id, section: i.section, kind: i.kind, title: i.title, body: i.body, sort: itemSort, createdById: me.id }
-      if (i.kind === 'QUIZ') {
-        if (!i.paperId || !plan.okPapers.has(i.paperId)) continue
-        await prisma.courseItem.create({ data: { ...base, paperId: i.paperId } })
-      } else if (i.kind === 'HOMEWORK') {
-        if (!i.assignmentId) continue
-        const id = await cloneAssignment(i.assignmentId, u.id)
-        if (!id) {
-          hwSkipped++
-          continue
+    // 作业：同一份作业只复制一次
+    const hwMap = new Map<number, number>()
+    let hwSkipped = 0
+    const srcAsg = copyHomework && plan.hwIds.length
+      ? await tx.assignment.findMany({ where: { id: { in: plan.hwIds }, deletedAt: null }, include: { session: { select: { startAt: true } } } })
+      : []
+    async function cloneAssignment(srcId: number, unitId: number): Promise<number | null> {
+      if (hwMap.has(srcId)) return hwMap.get(srcId)!
+      const a = srcAsg.find((x) => x.id === srcId)
+      if (!a || !canHw) return null
+      const to = sessionOf.get(unitId) ?? null
+      const due = to && a.session
+        ? new Date(to.startAt.getTime() + (a.dueAt.getTime() - a.session.startAt.getTime()))
+        : new Date(startOfZonedDay(dayjs().add(8, 'day').toDate(), tz).getTime() - 60_000)
+      const created = await tx.assignment.create({
+        data: {
+          campusId: dst.campusId, classGroupId: dst.id, sessionId: to?.sessionId ?? null, teacherId: dst.teacherId ?? me.id, createdById: me.id,
+          title: a.title, body: a.body, dueAt: due, allowLate: a.allowLate, allowResubmit: a.allowResubmit, submitType: a.submitType, maxScore: a.maxScore,
+        },
+      })
+      const files = []
+      for (const f of parseFiles(a.attachments)) {
+        try {
+          files.push(await cloneHwFile(tx, f, me.id, created.id))
+        } catch {
+          // 原文件丢失时跳过这个附件
         }
-        await prisma.courseItem.create({ data: { ...base, assignmentId: id } })
-      } else {
-        await prisma.courseItem.create({ data: { ...base, url: i.url, fileId: i.fileId } })
       }
-      itemSort++
+      if (files.length) await tx.assignment.update({ where: { id: created.id }, data: { attachments: JSON.stringify(files) } })
+      hwMap.set(srcId, created.id)
+      return created.id
     }
-  }
-  return { units, homework: hwMap.size, homeworkSkipped: copyHomework ? hwSkipped : 0 }
+
+    let units = 0
+    for (const u of plan.units) {
+      const to = sessionOf.get(u.id) ?? null
+      const nu = await tx.courseUnit.create({
+        data: { classGroupId: dst.id, title: u.title, summary: u.summary, sort: sort++, sessionId: to?.sessionId ?? null, hidden: true, notify: u.notify, createdById: me.id },
+      })
+      units++
+      let itemSort = 0
+      for (const i of u.items) {
+        const base = { unitId: nu.id, section: i.section, kind: i.kind, title: i.title, body: i.body, sort: itemSort, createdById: me.id }
+        if (i.kind === 'QUIZ') {
+          if (!i.paperId || !plan.okPapers.has(i.paperId)) continue
+          await tx.courseItem.create({ data: { ...base, paperId: i.paperId } })
+        } else if (i.kind === 'HOMEWORK') {
+          if (!i.assignmentId) continue
+          const id = await cloneAssignment(i.assignmentId, u.id)
+          if (!id) {
+            hwSkipped++
+            continue
+          }
+          await tx.courseItem.create({ data: { ...base, assignmentId: id } })
+        } else {
+          await tx.courseItem.create({ data: { ...base, url: i.url, fileId: i.fileId } })
+        }
+        itemSort++
+      }
+    }
+    return { units, homework: hwMap.size, homeworkSkipped: copyHomework ? hwSkipped : 0 }
+  }, { timeout: 30_000 })
 }

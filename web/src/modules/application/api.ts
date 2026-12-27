@@ -15,6 +15,7 @@ export interface Form {
   fields: CustomField[]
 }
 export interface TypeEntry extends Form {
+  updatedAt?: string
   academicAction?: string | null
   id?: number
   campusId: number | null
@@ -22,10 +23,12 @@ export interface TypeEntry extends Form {
   active: boolean
   removable?: boolean
 }
-export type Available = Form & { id: number }
+export type Available = Form & { id: number; updatedAt?: string }
 export interface Settings { all: boolean; campuses: { id: number; name: string }[]; items: TypeEntry[] }
 export interface Data { data: Record<string, string | number | boolean | null>; files: Attachment[] }
 export interface RequestRow extends Pick<Form, 'name' | 'preset'> {
+  canIssue: boolean
+  canReview: boolean
   id: number
   submittedAt: string
   version: number
@@ -35,7 +38,12 @@ export interface RequestRow extends Pick<Form, 'name' | 'preset'> {
 }
 export interface Detail extends RequestRow, Data {
   form: Form
-  canReview: boolean
+  awaitIssue: boolean
+  canCancel: boolean
+  canResubmit: boolean
+  canReturn: boolean
+  canReassign: boolean
+  showCertificate: boolean
   canFinish: boolean
   resultNote: string | null
   resultFiles: Attachment[]
@@ -72,8 +80,9 @@ export const applications = {
     const query = requestId ? `?requestId=${requestId}` : typeId ? `?typeId=${typeId}` : ''
     return api.post<Attachment>(resultId ? `${staff}/${resultId}/upload` : `${root}/portal/upload${query}`, fd)
   },
-  submit: (typeId: number, data: Data) => api.post<{ id: number }>(student, { typeId, ...data }),
+  submit: ({ id: typeId, updatedAt }: Available, data: Data) => api.post<{ id: number }>(student, { typeId, updatedAt, ...data }),
   resubmit: (row: Detail, data: Data) => api.post(`${student}/${row.id}/resubmit`, { ...data, ...version(row) }),
+  reassign: (row: Detail) => api.post(`${staff}/${row.id}/reassign`, version(row)),
   cancel: (row: Detail) => api.post(`${student}/${row.id}/cancel`, version(row)),
   review: (row: Detail, action: Action, note: string, files: Attachment[]) =>
     api.post(`${staff}/${row.id}/review`, { ...version(row), action, note, files }),

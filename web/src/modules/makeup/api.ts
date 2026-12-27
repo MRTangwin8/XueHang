@@ -74,8 +74,8 @@ export interface PortalMakeupDetail {
 
 export const makeupApi = {
   session: (sessionId: number) => api.get<MakeupSessionDetail>(`/makeup/sessions/${sessionId}`, undefined, { silent: true }),
-  saveSession: (sessionId: number, body: { note: string | null; links: MakeupLink[] }) =>
-    api.put<{ sessionId: number; note: string | null; links: MakeupLink[] }>(`/makeup/sessions/${sessionId}`, body),
+  saveSession: (sessionId: number, body: { updatedAt?: string | null; note: string | null; links: MakeupLink[] }) =>
+    api.put<{ sessionId: number; updatedAt: string; note: string | null; links: MakeupLink[] }>(`/makeup/sessions/${sessionId}`, body),
 
   portalList: (all = false) => api.get<PortalMakeupRow[]>('/makeup/portal/list', all ? { all: '1' } : {}),
   portalDetail: (sessionId: number) => api.get<PortalMakeupDetail>(`/makeup/portal/${sessionId}`),

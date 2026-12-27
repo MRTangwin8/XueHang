@@ -15,7 +15,8 @@ import { generatePassword, hashPassword } from '../../lib/password'
 import { prisma, type Tx } from '../../lib/prisma'
 import { assertCampus, hasPerm, staff, staffOnly, type StaffPrincipal } from '../../plugins/auth'
 import { atomic } from '../academic/shared'
-import { change, mark, roster } from '../academic-grades/service'
+import { change, lockedGrades, mark, roster } from '../academic-grades/service'
+import { phoneKey } from '../crm/phone'
 import { studentNumberSequence, profileData, studentSchema, validateStudentInput } from '../students/service'
 
 const query = z.object({ kind: z.enum(['customers', 'students', 'grades']), id: zId, confirm: z.string().length(64).optional() })
@@ -93,7 +94,7 @@ async function read(buf: Buffer, kind: Target['kind']) {
     const rows: ExcelJS.Row[] = []
     sheet.eachRow(row => {
       if (row.number === 1) return
-      if (rows.length >= limit(kind)) throw badRequest('Excel 行数超过导入上限')
+      if (rows.length >= (kind === 'grades' ? 20_000 : limit(kind))) throw badRequest('Excel 行数超过导入上限')
       rows.push(row)
     })
     for (const row of rows) {
@@ -102,6 +103,7 @@ async function read(buf: Buffer, kind: Target['kind']) {
       const cells = keys.map((_, i) => row.getCell(i + 1).value)
       const [a, b, c, d, e] = cells.map(v => String(v ?? '').trim())
       if (kind === 'grades' && !c) continue // 模板中的空分数保留原值
+      if (lines.length >= limit(kind)) throw badRequest('Excel 行数超过导入上限')
       const invalid = cells.some(v => v != null && typeof v !== 'string' && typeof v !== 'number')
       if (kind === 'grades') {
         const score = Number(c)
@@ -123,34 +125,43 @@ async function read(buf: Buffer, kind: Target['kind']) {
 
 async function duplicates(tx: Tx, lines: Line[], kind: Target['kind'], campusId: number) {
   const seen = new Map<string, Line>()
+  const contact = (key: string, value: string) => `${key}:${(key === 'phone' ? phoneKey(value) : value).toLowerCase()}`
 
   for (const line of lines) {
     for (const key of ['phone', 'wechat', 'email'] as const) {
       const value = line[key]
       if (!value) continue
-      const id = `${key}:${value.toLowerCase()}`
+      const id = contact(key, value)
       const prev = seen.get(id)
       if (prev) prev.error = line.error = 'duplicate'
       seen.set(id, line)
     }
   }
-  const filters = (['phone', 'wechat', 'email'] as const).flatMap(key => {
+  const filters = (['wechat', 'email'] as const).flatMap(key => {
     const values = lines.flatMap(l => l[key] ? [l[key]!.toLowerCase()] : [])
     return values.length ? [Prisma.sql`LOWER(${ident(key)}) IN (${Prisma.join(values)})`] : []
   })
+  if (lines.some(l => l.phone)) filters.push(Prisma.sql`phone IS NOT NULL`)
   if (!filters.length) return
-  const found = await tx.$queryRaw<Record<string,string | null>[]>`SELECT phone, wechat, email
-    FROM ${ident(kind === 'students' ? 'Student' : 'Customer')}
-    WHERE ${ident('deletedAt')} IS NULL AND ${ident('campusId')} = ${campusId} AND (${Prisma.join(filters, ' OR ')})`
-  for (const row of found) for (const [key, value] of Object.entries(row)) {
-    const line = value && seen.get(`${key}:${value.toLowerCase()}`)
-    if (line) line.error = 'duplicate'
+  let after = 0
+  for (;;) {
+    const found = await tx.$queryRaw<{id:number;phone:string|null;wechat:string|null;email:string|null}[]>`SELECT id, phone, wechat, email
+      FROM ${ident(kind === 'students' ? 'Student' : 'Customer')}
+      WHERE ${ident('deletedAt')} IS NULL AND ${ident('campusId')} = ${campusId} AND id > ${after}
+      AND (${Prisma.join(filters, ' OR ')}) ORDER BY id LIMIT 1000`
+    for (const row of found) for (const key of ['phone', 'wechat', 'email'] as const) {
+      const value = row[key]
+      const line = value && seen.get(contact(key, value))
+      if (line) line.error = 'duplicate'
+    }
+    if (found.length < 1000) break
+    after = found[found.length - 1].id
   }
 }
 
-export async function retryImport<T>(fn: (tx: Tx) => Promise<T>) {
+export async function retryImport<T>(fn: (tx: Tx) => Promise<T>, sectionId?: number) {
   for (let i = 0; ; i++) {
-    try { return await atomic(fn) } catch (err) {
+    try { return await (sectionId ? lockedGrades(sectionId, fn) : atomic(fn)) } catch (err) {
       // 并发发号也可能先触发学号唯一约束，回滚后重新查重、取号。
       if (!['P2034', 'P2002'].includes((err as { code?: string }).code ?? '')) throw err
       if (i === 3) throw conflict('记录已变化，请刷新后重试')
@@ -254,6 +265,6 @@ export default async function (app: FastifyInstance) {
       await tx.operationLog.create({ data: { userId: me.id, action: 'import', entity: { students: 'Student', customers: 'Customer', grades: 'CourseGrade' }[kind],
         detail: JSON.stringify({ ids, count: ids.length }), ip: req.ip } })
       return { lines, count: ids.length }
-    })
+    }, kind === 'grades' && confirm ? id : undefined)
   })
 }

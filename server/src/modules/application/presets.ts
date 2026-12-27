@@ -36,15 +36,30 @@ export async function ensurePresets() {
   }
 }
 
+export const issuanceFields = [
+  { key: 'kind', label: '种类', options: ['ENROLLMENT', 'GRADUATION', 'EXPECTED'] },
+  { key: 'lang', label: '语言', options: ['zh-CN', 'ja', 'en'] },
+].map(f => customFieldSchema.parse({ ...f, type: 'select', required: true }))
+
+// 旧模板及退回的旧快照可能缺少签发字段；保留自定义标签和其他问题。
+export function repairFields(fields: CustomField[]) {
+  const result = [...fields]
+  for (const fixed of issuanceFields) {
+    const i = result.findIndex(f => f.key === fixed.key)
+    if (i < 0) result.push(fixed)
+    else result[i] = { ...fixed, label: result[i].label || fixed.label }
+  }
+  return result
+}
+
 export async function ensureCertificate() {
   const key = 'migrated.registrar.certificate'
   if (await prisma.setting.count({where:{key}})) return
-  const choices = (key:string,label:string,options:string[]) => customFieldSchema.parse({key,label,options,type:'select',required:true})
   try {
     await prisma.$transaction(async tx => {
       await tx.setting.create({data:{key,value:'1'}})
       await tx.applicationType.create({data:{name:'证明书申请',preset:'CERTIFICATE',active:false,flow:'ONE',sort:9,
-        fields:JSON.stringify([choices('kind','种类',['ENROLLMENT','GRADUATION','EXPECTED']),choices('lang','语言',['zh-CN','ja','en']),...certificate])}})
+        fields:JSON.stringify([...issuanceFields, ...certificate])}})
     })
   } catch(e) { if (!await prisma.setting.count({where:{key}})) throw e }
 }

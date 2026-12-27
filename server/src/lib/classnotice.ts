@@ -1,5 +1,20 @@
-import { prisma } from './prisma'
-import { notifyStudent } from './notify'
+import { prisma, type Tx } from './prisma'
+import { mailIfEnabled } from './notify'
+import { badRequest } from './errors'
+
+export const noticeLinks = (id: number) => [`/portal/notices/${id}`, `/portal/notices?id=${id}`]
+
+export async function notifyClass(tx: Tx, id: number, classGroupId: number, title: string, link: string) {
+  const members = await tx.classGroupStudent.findMany({
+    where: { classGroupId, student: { deletedAt: null } },
+    select: { studentId: true, student: { select: { email: true } } },
+  })
+  const existing = await tx.notification.findMany({ where: { link: { in: noticeLinks(id) } }, select: { studentId: true } })
+  const already = new Set(existing.map(e => e.studentId))
+  const targets = members.filter(m => !already.has(m.studentId))
+  if (targets.length) await tx.notification.createMany({ data: targets.map(({ studentId }) => ({ studentId, title, link })) })
+  return targets
+}
 
 /**
  * 发布一条课程公告（只给该班课当前在班的学员看），并给这些学员发站内提醒。
@@ -14,34 +29,28 @@ export async function createClassNotice(opts: {
   authorId?: number | null
   /** 是否同时给在班学员发站内提醒（默认发） */
   notify?: boolean
+  pinned?: boolean
   /** 提醒里的跳转链接（默认学生端通知详情） */
   link?: string
   publishedAt?: Date
   createdAt?: Date
 }) {
-  const g = await prisma.classGroup.findFirst({
-    where: { id: opts.classGroupId, deletedAt: null },
-    select: { id: true, campusId: true, students: { where: { student: { deletedAt: null } }, select: { studentId: true } } },
-  })
-  if (!g) return null
+  if (Buffer.byteLength(opts.content) > 65000) throw badRequest('公告正文太长，请缩短后重试')
   const createdAt = opts.createdAt ?? new Date()
   const publishedAt = opts.publishedAt ?? createdAt
   const immediate = publishedAt <= createdAt
-  const n = await prisma.notice.create({
-    data: {
-      campusId: g.campusId,
-      classGroupId: g.id,
-      audience: 'STUDENT',
-      title: opts.title,
-      content: opts.content,
-      authorId: opts.authorId ?? null,
-      createdAt, publishedAt,
-      dispatchedAt: immediate ? createdAt : null,
-    },
-  })
-  if (immediate && opts.notify !== false) {
+  const group = await prisma.classGroup.findFirst({ where: { id: opts.classGroupId, deletedAt: null }, select: { id: true, campusId: true } })
+  if (!group) return null
+  const result = await prisma.$transaction(async tx => {
+    const n = await tx.notice.create({ data: {
+      campusId: group.campusId, classGroupId: group.id, audience: 'STUDENT', pinned: opts.pinned,
+      title: opts.title, content: opts.content, authorId: opts.authorId ?? null,
+      createdAt, publishedAt, dispatchedAt: immediate ? createdAt : null,
+    } })
     const link = opts.link ?? `/portal/notices?id=${n.id}`
-    for (const { studentId } of g.students) await notifyStudent(studentId, opts.title, { link })
-  }
-  return n
+    const targets = immediate && opts.notify !== false ? await notifyClass(tx, n.id, group.id, n.title, link) : []
+    return { n, targets, link }
+  })
+  for (const { student } of result.targets) void mailIfEnabled(student.email, result.n.title, { link: result.link })
+  return result.n
 }

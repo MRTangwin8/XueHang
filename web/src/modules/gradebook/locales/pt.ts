@@ -1,5 +1,9 @@
 export default {
   gradebook: {
+    incomplete: 'Faltam notas', unsaved: 'Conflito de edição. Alterações não salvas', latest: 'Valor atual: {value}', accept: 'Usar valor atual', retry: 'Conferir e tentar de novo',
+    denied: "Você não tem permissão para ver o diário desta turma.",
+    missingBook: "Turma ou diário não encontrado.",
+    unpublished: "Testes não publicados excluídos da nota final: {names}",
     title: "Livro de notas", portal: "Notas da turma", group: "Turma", search: "Buscar turma, unidade ou professor", finished: "Encerrada",
     new: "Não configurado", published: "Publicado", draft: "Não publicado", publish: "Publicar para os alunos", empty: "Ainda não há notas de turma publicadas",
     start: "Defina as categorias, os pesos e as regras de cálculo. Salve para adicionar itens de avaliação.", setup: "Criar livro de notas", settings: "Configurações do livro de notas",

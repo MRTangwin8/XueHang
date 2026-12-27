@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
+import type { IntakeTerm } from '../../generated/prisma/client'
 import { prisma } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { digest, stale } from '../../lib/version-guard'
 import { audit } from '../../lib/audit'
 import { badRequest, conflict, notFound } from '../../lib/errors'
 import { parse } from './parse'
@@ -11,6 +14,9 @@ const term = z.object({
   name, campusId: zId, startsAt: date, docsDue: date, submissionDue: date, capacity: z.number().int().positive(), status: z.enum(['OPEN', 'CLOSED', 'FINISHED'])
 })
 const template = z.object({ name, countries: z.array(name).max(200), items: z.array(item).min(1).max(100) })
+const identity = { id: zId.optional(), updatedAt: z.string().optional() }
+const termVersion = (t: IntakeTerm) => digest([t.name, t.campusId, t.startsAt, t.docsDue, t.submissionDue, t.capacity, t.status])
+const templateVersion = (t: { name: string; countries: string; items: string }) => digest([t.name, t.countries, t.items])
 const defaults = [
   ['护照', 'IDENTITY'], ['照片', 'IDENTITY'], ['最终学历毕业证明', 'EDUCATION'], ['成绩证明', 'EDUCATION'], ['日语学习证明', 'LANGUAGE'], ['经费支弁书', 'FINANCIAL'], ['支弁者在职 / 收入证明', 'FINANCIAL'], ['存款证明', 'FINANCIAL'], ['关系证明', 'FINANCIAL']
 ]
@@ -57,23 +63,23 @@ export function config(app: FastifyInstance) {
     })
   })
 
-  app.get('/terms', async (req) => prisma.intakeTerm.findMany({ where: { ...campuses(staff(req)), campus: { deletedAt: null } }, include: { campus: { select: { name: true } }, _count: { select: { applicants: true } } }, orderBy: { startsAt: 'desc' } }))
+  app.get('/terms', async (req) => (await prisma.intakeTerm.findMany({ where: { ...campuses(staff(req)), campus: { deletedAt: null } }, include: { campus: { select: { name: true } }, _count: { select: { applicants: true } } }, orderBy: { startsAt: 'desc' } })).map(t => ({ ...t, updatedAt: termVersion(t) })))
 
   app.post('/terms', guard, async (req) => {
-    const data = parse(term, req.body)
+    const { id, updatedAt, ...data } = parse(term.extend(identity), req.body)
     assertCampus(staff(req), data.campusId)
     if (!await prisma.campus.count({ where: { id: data.campusId, deletedAt: null } }))
       throw notFound()
     if (data.docsDue > data.submissionDue || data.submissionDue > data.startsAt)
       throw badRequest('请检查入学流程的必填日期和先后顺序')
-    const id = parse(zId.optional(), (req.body as {
-      id?: number
-    }).id)
-    if (id && !await prisma.intakeTerm.count({ where: { id, campusId: data.campusId } }))
-      throw notFound()
-    const row = id ? await prisma.intakeTerm.update({ where: { id }, data }) : await prisma.intakeTerm.create({ data })
+    const row = id ? await prisma.$transaction(async tx => {
+      const locked = await tx.intakeTerm.updateMany({ where: { id, campusId: data.campusId }, data: { capacity: { increment: 0 } } })
+      if (!locked.count) throw notFound()
+      if (updatedAt !== undefined && updatedAt !== termVersion(await tx.intakeTerm.findUniqueOrThrow({ where: { id } }))) throw stale()
+      return tx.intakeTerm.update({ where: { id }, data })
+    }) : await prisma.intakeTerm.create({ data })
     await audit(req, id ? 'update' : 'create', 'IntakeTerm', row.id)
-    return row
+    return { ...row, updatedAt: termVersion(row) }
   })
 
   app.delete('/terms/:id', guard, async (req) => {
@@ -87,24 +93,27 @@ export function config(app: FastifyInstance) {
     return { ok: true }
   })
 
-  app.get('/templates', guard, async () => (await prisma.intakeChecklist.findMany()).map(t => ({ ...t, countries: JSON.parse(t.countries), items: JSON.parse(t.items) })))
+  app.get('/templates', guard, async () => (await prisma.intakeChecklist.findMany()).map(t => ({ ...t, updatedAt: templateVersion(t), countries: JSON.parse(t.countries), items: JSON.parse(t.items) })))
 
   app.post('/templates', guard, async (req) => {
-    const { id, name, countries, items } = parse(template.extend({ id: zId.optional() }), req.body)
+    const { id, updatedAt, name, countries, items } = parse(template.extend(identity), req.body)
     const data = { name, countries: JSON.stringify(countries), items: JSON.stringify(items) }
-    const row = await prisma.$transaction(async (tx) => {
+    const row = await withLock('setting', async tx => {
       const all = await tx.intakeChecklist.findMany()
+      const current = all.find(t => t.id === id)
+      if (id && !current) throw notFound()
+      if (current && updatedAt !== undefined && updatedAt !== templateVersion(current)) throw stale()
       if (all.some(t => t.id !== id && (countries.length ? countries.some(c => JSON.parse(t.countries).includes(c)) : t.countries === '[]')) || countries.length && all.some(t => t.id === id && t.countries === '[]'))
         throw badRequest('材料模板国籍重复或缺少默认模板')
       return id ? tx.intakeChecklist.update({ where: { id }, data }) : tx.intakeChecklist.create({ data })
     })
     await audit(req, id ? 'update' : 'create', 'IntakeChecklist', row.id)
-    return row
+    return { ...row, updatedAt: templateVersion(row) }
   })
 
   app.delete('/templates/:id', guard, async (req) => {
     const { id } = parse(zIdParam, req.params)
-    if (!(await prisma.intakeChecklist.deleteMany({ where: { id, countries: { not: '[]' } } })).count)
+    if (!(await withLock('setting', tx => tx.intakeChecklist.deleteMany({ where: { id, countries: { not: '[]' } } }))).count)
       throw badRequest('材料模板国籍重复或缺少默认模板')
     await audit(req, 'delete', 'IntakeChecklist', id)
     return { ok: true }

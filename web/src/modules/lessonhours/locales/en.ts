@@ -1,10 +1,11 @@
 export default {
   lh: {
+    exportHint: "Select a class to export",
     from: "Start date",
     to: "End date",
     jump: "Show weeks below target and shortfalls",
     title: "Instructional hours",
-    note: "For schedule checks. Use school-approved figures for official reports.",
+    note: "“Ended” is based on scheduled end times, not teacher confirmation. Use school-verified figures for official reports.",
     april: "From April",
     october: "From October",
     custom: "Custom",
@@ -14,7 +15,7 @@ export default {
     campus: "Campus",
     all: "All classes combined",
     total: "Teaching units",
-    done: "Taught",
+    done: "Ended",
     planned: "Scheduled",
     weekCount: "Teaching weeks",
     average: "Weekly average",

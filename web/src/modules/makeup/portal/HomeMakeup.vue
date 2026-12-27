@@ -34,13 +34,15 @@ onMounted(async () => {
         <DictTag dict="attendanceStatuses" :value="r.attendanceStatus" />
       </div>
       <div class="meta">
-        <template v-if="r.className">{{ r.className }} · </template>
+        <template v-if="r.className && r.className.trim() !== r.title.trim()">{{ r.className }} · </template>
         {{ fmtMonthDay(r.startAt) }} {{ fmtTime(r.startAt) }}–{{ fmtTime(r.endAt) }}
+        <span class="go">{{ t('makeup.go') }} ›</span>
       </div>
     </router-link>
   </section>
 </template>
 
 <style scoped>
+.go { color: var(--xh-primary); margin-inline-start: 8px; }
 .list-link b { margin-right: 6px; }
 </style>

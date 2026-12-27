@@ -14,6 +14,8 @@ const { t } = useI18n()
 const router = useRouter()
 const dlgWidth = useDialogWidth('500px')
 
+const page = ref(1), total = ref(0)
+let revision = 0
 const items = ref<ReportSummary[]>([])
 const loading = ref(false)
 const createDlg = ref(false)
@@ -31,15 +33,20 @@ watch(() => form.primaryLang, (p) => { if (form.secondaryLang === p) form.second
 const langLabel = (codes: LocaleCode[]) => codes.map((c) => LOCALES.find((l) => l.code === c)?.name ?? c).join(' / ')
 
 async function load() {
+  const v = ++revision
   loading.value = true
   try {
-    const r = await reportApi.list({ studentId: props.studentId, page: 1, pageSize: 50 })
+    const r = await reportApi.list({ studentId: props.studentId, page: page.value, pageSize: 50 })
+    if (v !== revision) return
+    total.value = r.total
+    if (!r.items.length && page.value > 1) { page.value--; return }
     items.value = r.items
   } finally {
-    loading.value = false
+    if (v === revision) loading.value = false
   }
 }
-watch(() => props.studentId, load, { immediate: true })
+watch(() => props.studentId, () => { page.value = 1; items.value = []; total.value = 0 })
+watch([() => props.studentId, page], load, { immediate: true })
 
 async function createReport() {
   if (!form.range || form.range.length !== 2) return ElMessage.warning(t('report.period'))
@@ -62,21 +69,21 @@ async function createReport() {
 
 async function publish(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.publishConfirm'), t('common.confirmTitle'), { type: 'info' })
-  await reportApi.publish(row.id)
+  await reportApi.publish(row.id, row.updatedAt)
   ElMessage.success(t('report.published'))
   load()
 }
 
 async function unpublish(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.unpublishConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  await reportApi.unpublish(row.id)
+  await reportApi.unpublish(row.id, row.updatedAt)
   ElMessage.success(t('report.unpublished'))
   load()
 }
 
 async function remove(row: ReportSummary) {
   await ElMessageBox.confirm(t('report.deleteConfirm'), t('common.confirmTitle'), { type: 'warning' })
-  await reportApi.remove(row.id)
+  await reportApi.remove(row.id, row.updatedAt)
   ElMessage.success(t('common.deleted'))
   load()
 }
@@ -91,10 +98,10 @@ async function remove(row: ReportSummary) {
 
     <el-table :data="items" size="small">
       <el-table-column :label="t('report.reportTitle')" min-width="180">
-        <template #default="{ row }: any">{{ row.title || `${fmtDate(row.fromDate)} – ${fmtDate(row.toDate)}` }}</template>
+        <template #default="{ row }: any">{{ row.title || `${row.from ?? fmtDate(row.fromDate)} – ${row.to ?? fmtDate(row.toDate)}` }}</template>
       </el-table-column>
       <el-table-column :label="t('report.period')" width="190">
-        <template #default="{ row }: any">{{ fmtDate(row.fromDate) }} – {{ fmtDate(row.toDate) }}</template>
+        <template #default="{ row }: any">{{ row.from ?? fmtDate(row.fromDate) }} – {{ row.to ?? fmtDate(row.toDate) }}</template>
       </el-table-column>
       <el-table-column :label="t('report.langs')" width="160">
         <template #default="{ row }: any">{{ langLabel(row.langs) }}</template>
@@ -119,6 +126,7 @@ async function remove(row: ReportSummary) {
       </el-table-column>
       <template #empty><el-empty :description="t('report.noReports')" :image-size="60" /></template>
     </el-table>
+    <div v-if="total > 50" class="pager"><el-pagination v-model:current-page="page" :total="total" :page-size="50" layout="prev, pager, next" /></div>
 
     <el-dialog v-model="createDlg" :title="t('report.create')" :width="dlgWidth">
       <el-form label-width="100px">

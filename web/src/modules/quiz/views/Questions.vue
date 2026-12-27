@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 题库：题目列表（筛选 / 新建 / 编辑 / 删除）、共用材料、JSON 导入 */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -86,17 +86,20 @@ async function loadGroups() {
   groups.value = await quizApi.groups(groupQ.value || undefined)
 }
 const groupOpen = ref(false)
-const groupForm = reactive({ id: 0, title: '', content: '', imageUrl: null as string | null, audioUrl: null as string | null, subject: '', level: '' })
+const groupForm = reactive({ id: 0, updatedAt: undefined as string | undefined, title: '', content: '', imageUrl: null as string | null, audioUrl: null as string | null, subject: '', level: '' })
 const groupKey = ref(0)
+const uploading = reactive({ audio: false, image: false })
+const busyUpload = computed(() => uploading.audio || uploading.image)
 function openGroup(g?: QuestionGroup) {
-  Object.assign(groupForm, g ? { ...g, content: g.content ?? '', subject: g.subject ?? '', level: g.level ?? '' } : { id: 0, title: '', content: '', imageUrl: null, audioUrl: null, subject: '', level: '' })
+  Object.assign(groupForm, { updatedAt: g?.updatedAt }, g ? { ...g, content: g.content ?? '', subject: g.subject ?? '', level: g.level ?? '' } : { id: 0, title: '', content: '', imageUrl: null, audioUrl: null, subject: '', level: '' })
   groupKey.value++
   groupOpen.value = true
 }
 async function saveGroup() {
+  if (busyUpload.value) return
   if (!groupForm.title.trim()) return ElMessage.warning(t('quiz.groups.needTitle'))
   const { id, ...b } = groupForm
-  if (id) await quizApi.updateGroup(id, b)
+  if (id) groupForm.updatedAt = (await quizApi.updateGroup(id, b)).updatedAt
   else await quizApi.createGroup(b)
   ElMessage.success(t('common.saved'))
   groupOpen.value = false
@@ -295,7 +298,7 @@ onMounted(() => {
 
     <QuestionEditor v-model="editorOpen" :question="editing" :group-id="editorGroup" @saved="onSaved" />
 
-    <el-dialog v-model="groupOpen" :title="groupForm.id ? t('quiz.groups.edit') : t('quiz.groups.add')" :width="dlgWidth" top="6vh">
+    <el-dialog v-model="groupOpen" :before-close="(done: () => void) => { if (!busyUpload) done() }" :title="groupForm.id ? t('quiz.groups.edit') : t('quiz.groups.add')" :width="dlgWidth" top="6vh">
       <el-form label-position="top">
         <el-form-item :label="t('quiz.groups.name')" required><el-input v-model="groupForm.title" maxlength="200" /></el-form-item>
         <el-form-item :label="t('quiz.groups.content')">
@@ -307,14 +310,14 @@ onMounted(() => {
           <el-col :span="12"><el-form-item :label="t('quiz.fields.level')"><el-input v-model="groupForm.level" maxlength="30" /></el-form-item></el-col>
           <el-col :xs="24" :sm="12">
             <el-form-item :label="t('quiz.fields.audio')">
-              <FileUpload :key="`ga${groupKey}`" kind="audio" @uploaded="(f) => (groupForm.audioUrl = f.url)" />
+              <FileUpload :key="`ga${groupKey}`" kind="audio" @update:uploading="uploading.audio = $event" @uploaded="(f) => (groupForm.audioUrl = f.url)" />
               <audio v-if="groupForm.audioUrl" :src="groupForm.audioUrl" controls preload="metadata" class="audio" />
               <el-button v-if="groupForm.audioUrl" link type="danger" @click="groupForm.audioUrl = null">{{ t('quiz.editor.removeFile') }}</el-button>
             </el-form-item>
           </el-col>
           <el-col :xs="24" :sm="12">
             <el-form-item :label="t('quiz.fields.image')">
-              <FileUpload :key="`gi${groupKey}`" kind="image" @uploaded="(f) => (groupForm.imageUrl = f.url)" />
+              <FileUpload :key="`gi${groupKey}`" kind="image" @update:uploading="uploading.image = $event" @uploaded="(f) => (groupForm.imageUrl = f.url)" />
               <img v-if="groupForm.imageUrl" :src="groupForm.imageUrl" class="thumb" alt="">
               <el-button v-if="groupForm.imageUrl" link type="danger" @click="groupForm.imageUrl = null">{{ t('quiz.editor.removeFile') }}</el-button>
             </el-form-item>
@@ -322,8 +325,8 @@ onMounted(() => {
         </el-row>
       </el-form>
       <template #footer>
-        <el-button @click="groupOpen = false">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" @click="saveGroup">{{ t('common.save') }}</el-button>
+        <el-button :disabled="busyUpload" @click="groupOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :disabled="busyUpload" @click="saveGroup">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
 

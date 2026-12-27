@@ -1,5 +1,15 @@
 export default {
   application: {
+    noCertificates: "尚无已签发的证明书，可在申请列表查看进度。",
+    absenceHint: "上课请假请先联系老师；因学校认可的事由缺席，请提交公欠届",
+    certKinds: "在学、毕业、预计毕业证明",
+    issue: "去签发",
+    review: "审批申请",
+    awaitIssue: "已审批，等待有权限的事务人员签发",
+    issued: "证明已签发",
+    standalone: "不关联申请签发",
+    byRequest: "按申请签发",
+    unavailable: "该申请不在可签发名单中，请返回核对申请。",
     menu: { manage: '各种申请', types: '申请类型设置', portal: '各种申请' },
     presets: { CERTIFICATE: "证明书申请",
       ENROLLMENT_CERT: '在学证明书', GRADE_CERT: '成绩证明书', LEAVE: '休学申请', RESUME: '复学申请',
@@ -10,7 +20,9 @@ export default {
       SUBMITTED: '审批中', RETURNED: '待补充', APPROVED: '已同意，待办理',
       REJECTED: '已驳回', DONE: '已办结', CANCELLED: '已撤回',
     },
+    "reassignHint": "改派给学员当前的担当老师；若没有可用的担当老师，将由你处理第一步。",
     actions: {
+      "REASSIGN": "改派",
       SUBMIT: '提交申请', RESUBMIT: '重新提交', APPROVE: '同意', REJECT: '驳回', RETURN: '退回补充',
       DONE: '办结', CANCEL: '撤回申请',
     },

@@ -2,11 +2,14 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
 import { audit } from '../../lib/audit'
+import { withLock } from '../../lib/lock'
+import { zVersion, stale } from '../../lib/version-guard'
 import { prisma } from '../../lib/prisma'
 import { badRequest, conflict, forbidden } from '../../lib/errors'
 import { pageArgs, paged, pageQuery, parse, zId, zIdParam } from '../../lib/http'
 import { dayjs, fmtZoned, zonedDateTime } from '../../lib/time'
 import { hasPerm, perm, staff } from '../../plugins/auth'
+import { customerSearch } from '../crm/phone'
 import { atomic } from '../academic/shared'
 import { customers, debts, orders, packages, renewalList, lowHours } from './service'
 
@@ -41,7 +44,8 @@ export default async function (app: FastifyInstance) {
     const q = parse(search.extend({ stage: z.enum(stages).optional(), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), day: date.optional(),
       calendar: z.enum(['0','1']).optional() }), req.query)
     if (q.calendar === '1' && !q.month) q.month = fmtZoned(new Date(), 'YYYY-MM')
-    const base = { ...customers(staff(req)), ...(q.q && { OR: [{ name: { contains: q.q } }, { phone: { contains: q.q } }, { wechat: { contains: q.q } }] }) }
+    const scope = customers(staff(req))
+    const base = q.q ? { AND: [scope, await customerSearch(prisma, q.q, scope)] } : scope
     const sites = await prisma.campus.findMany({ where: { deletedAt: null }, select: { id: true, timezone: true } })
     const zones = new Map(sites.map(c=>[c.id,c.timezone]))
     const range = (day?: string): Prisma.CustomerWhereInput => ({ ...active, OR: sites.map(c => ({ campusId: c.id,
@@ -111,32 +115,40 @@ export default async function (app: FastifyInstance) {
   app.post('/customers/:id/trials', crm, async req => {
     const { id } = parse(zIdParam, req.params), me = staff(req)
     const body = parse(z.object({ sessionId: zId, status: z.enum(['BOOKED','CANCELLED','ATTENDED','ABSENT']),
-      note: z.string().trim().max(1000).optional(), updatedAt: z.iso.datetime().optional() }), req.body)
-    return atomic(async tx => {
+      note: z.string().trim().max(1000).optional(), updatedAt: zVersion }), req.body)
+    const head = await prisma.customer.findFirst({ where: { ...customers(me), id }, select: { updatedAt: true } })
+    if (!head) throw forbidden()
+    return withLock('schedule', async tx => {
+      const locked = await tx.customer.updateMany({ where: { ...customers(me), id, updatedAt: head.updatedAt }, data: { updatedAt: head.updatedAt } })
+      if (!locked.count) throw stale()
       const c = await tx.customer.findFirst({ where: { ...customers(me), id } })
       if (!c) throw forbidden()
       const s = await tx.session.findFirst({ where: { id: body.sessionId, kind: 'CLASS', campusId: c.campusId,
         classGroup: { campusId: c.campusId, deletedAt: null } }, include: { classGroup: { select: { status: true } } } })
       if (!s) throw forbidden()
       const prior = await tx.trialBooking.findUnique({ where: { customerId_sessionId: { customerId: id, sessionId: s.id } } })
-      if (s.status === 'CANCELLED' || prior?.updatedAt.toISOString() !== body.updatedAt) throw changed()
+      if (s.status === 'CANCELLED' || (body.updatedAt && prior?.updatedAt.toISOString() !== body.updatedAt)) throw stale()
       if (body.status === 'BOOKED') {
         if ((prior && prior.status !== 'CANCELLED') || !['NEW','FOLLOWING'].includes(c.status) || c.studentId ||
           s.status !== 'SCHEDULED' || s.classGroup?.status !== 'ACTIVE' || s.startAt <= new Date()) throw changed()
         if (await tx.trialBooking.count({ where: { customerId: id, status: 'BOOKED', session: { status: { not: 'CANCELLED' },
           startAt: { lt: s.endAt }, endAt: { gt: s.startAt } } } })) throw conflict('试听时间冲突')
       } else if (prior?.status !== 'BOOKED' || (body.status !== 'CANCELLED' && s.startAt > new Date())) throw changed()
-      const data = { status: body.status, note: body.note || null, userId: me.id,
+      const title = body.status === 'BOOKED' ? '预约备注' : '试听反馈'
+      const note = !prior ? body.note : !body.note || body.note === prior.note ? prior.note
+        : [prior.note, `【${fmtZoned(new Date(), 'YYYY-MM-DD')} ${title}】${body.note}`].filter(Boolean).join('\n')
+      const data = { status: body.status, note: note || null, userId: me.id,
         updatedAt: new Date(Math.max(Date.now(), (prior?.updatedAt.getTime() ?? 0) + 1)) }
       const row = prior ? await tx.trialBooking.update({ where: { id: prior.id }, data })
         : await tx.trialBooking.create({ data: { ...data, customerId: id, sessionId: s.id } })
       await tx.operationLog.create({ data: { userId: me.id, entity: 'TrialBooking', entityId: String(row.id), action: body.status, detail: JSON.stringify({ customerId: id, sessionId: s.id }) } })
       return row
-    })
+    }, { isolationLevel: 'Serializable' })
   })
 
   app.get('/renewals', finance, async req => {
-    const q = parse(search.extend({ hours: z.coerce.number().min(0).max(1000).default(lowHours) }), req.query)
+    const q = parse(search.extend({ hours: z.coerce.number().min(0).max(1000).default(lowHours),
+      packageId: zId.optional(), orderState: z.enum(['marked', 'ordered']).optional() }), req.query)
     return renewalList(staff(req), q)
   })
   app.get('/renewals/:id', finance, async req => {
@@ -145,7 +157,11 @@ export default async function (app: FastifyInstance) {
   })
   app.post('/renewals/:id', finance, async req => {
     const { id } = parse(zIdParam, req.params), me = staff(req), b = parse(contact, req.body)
+    // 占锁时写回原来的 updatedAt，不影响打开着的课时包表单
+    const head = await prisma.vipPackage.findUnique({ where: { id }, select: { updatedAt: true } })
+    if (!head) throw forbidden()
     const row = await atomic(async tx => {
+      if (!(await tx.vipPackage.updateMany({ where: { id, updatedAt: head.updatedAt }, data: { updatedAt: head.updatedAt } })).count) throw changed()
       const p = await tx.vipPackage.findFirst({ where: { ...packages(me), id }, select: { renewals: { orderBy: { id: 'desc' }, take: 1, select: { id: true } } } })
       if (!p) throw forbidden()
       if ((p.renewals[0]?.id ?? null) !== b.lastId) throw changed()
@@ -163,17 +179,17 @@ export default async function (app: FastifyInstance) {
     const me = staff(req), { id } = parse(zIdParam, req.params), input = parse(plan, req.body)
     if (!hasPerm(me, 'order.pay') && !hasPerm(me, 'order.all')) throw forbidden()
     return atomic(async tx => {
+      const updatedAt = new Date(Math.max(Date.now(), Date.parse(input.updatedAt) + 1))
+      const result = await tx.order.updateMany({ where: { id, updatedAt: input.updatedAt }, data: { updatedAt } })
       const o = await tx.order.findFirst({ where: { ...orders(me), id } })
       if (!o) throw forbidden()
-      if (o.updatedAt.toISOString() !== input.updatedAt || o.paidAmount >= o.payableAmount) throw changed()
+      if (!result.count || o.paidAmount >= o.payableAmount) throw changed()
       if (input.rows.length && (input.rows.reduce((n, r) => n + r.amount, 0) !== o.payableAmount ||
         new Set(input.rows.map(r => r.dueDate)).size !== input.rows.length)) throw badRequest('分期日期不能重复，合计须等于订单应收')
-      const result = await tx.order.updateMany({ where: { id, updatedAt: o.updatedAt }, data: { updatedAt: new Date(Math.max(Date.now(), +o.updatedAt + 1)) } })
-      if (!result.count) throw changed()
       await tx.orderInstallment.deleteMany({ where: { orderId: id } })
       if (input.rows.length) await tx.orderInstallment.createMany({ data: input.rows.map(r => ({ ...r, orderId: id })) })
       await tx.operationLog.create({ data: { userId: me.id, entity: 'Order', entityId: String(id), action: 'installments', detail: JSON.stringify(input.rows) } })
-      return { ok: true }
+      return { ok: true, updatedAt }
     })
   })
 }

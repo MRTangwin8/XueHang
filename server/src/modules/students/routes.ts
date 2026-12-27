@@ -5,11 +5,14 @@ import type { FastifyInstance } from 'fastify'
 import { generatePassword, hashPassword } from '../../lib/password'
 import { z } from 'zod'
 import { Prisma } from '../../generated/prisma/client'
-import { prisma } from '../../lib/prisma'
+import { prisma, type Tx } from '../../lib/prisma'
+import { withLock } from '../../lib/lock'
+import { stale, zVersion } from '../../lib/version-guard'
 import { parse, pageQuery, pageArgs, paged, zIdParam, zId } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { assertCampus, inCampus, invalidatePrincipal, perm, staff, staffOnly, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
 import { orderTitle } from '../orders/lines'
+import { visibleOrders } from '../orders/service'
 import { canEditCustomer, canViewCustomer } from '../crm/util'
 import { lockCustomer } from '../crm/customerLock'
 import { audit } from '../../lib/audit'
@@ -27,6 +30,14 @@ import {
   UNIVERSITIES,
   normalizeUni,
 } from './service'
+
+async function checkAcademicLinks(tx: Tx, studentId: number) {
+  if (await tx.courseGrade.count({ where: { studentId, kind: 'GRADE', status: { in: ['DRAFT', 'SUBMITTED'] } } }))
+    throw conflict('请先处理该学员的草稿或已提交的科目成绩')
+  if (await tx.courseRegistration.count({ where: { studentId, status: { in: ['CONFIRMED', 'APPLIED', 'WAITLIST'] },
+    section: { term: { deletedAt: null, status: { not: 'CLOSED' } }, classGroup: { deletedAt: null } } } }))
+    throw conflict('请先办理退选或取消该学员的抽签申请、候补')
+}
 
 const listQuery = pageQuery.extend({
   scope: z.enum(['sales', 'teacher', 'all']).optional(),
@@ -149,7 +160,7 @@ export default async function (app: FastifyInstance) {
           some: {
             deletedAt: null,
             status: { not: 'CANCELLED' },
-            ...(q.packageId ? { packageId: q.packageId } : {}),
+            ...(q.packageId ? { OR: [{ packageId: q.packageId }, { items: { some: { productId: q.packageId } } }] } : {}),
             ...(q.classMode ? { classMode: q.classMode } : {}),
           },
         },
@@ -161,16 +172,17 @@ export default async function (app: FastifyInstance) {
     const wEnrolled: Prisma.StudentWhereInput = { AND: [where, { status: 'ENROLLED' }] }
     const wOther: Prisma.StudentWhereInput = { AND: [where, { status: { not: 'ENROLLED' } }] }
     const [total, nEnrolled] = await Promise.all([prisma.student.count({ where }), prisma.student.count({ where: wEnrolled })])
+    const showMoney = scope !== 'teacher' && (hasPerm(me, 'order.view') || hasPerm(me, 'order.all'))
+    const select = showMoney ? { ...listSelect, orders: { ...listSelect.orders, where: { ...listSelect.orders.where, ...visibleOrders(me) } } } : listSelect
     const rows: ListRow[] = []
     if (skip < nEnrolled)
-      rows.push(...(await prisma.student.findMany({ where: wEnrolled, select: listSelect, orderBy: { id: 'desc' }, skip, take })))
+      rows.push(...(await prisma.student.findMany({ where: wEnrolled, select, orderBy: { id: 'desc' }, skip, take })))
     const remain = take - rows.length
     if (remain > 0)
       rows.push(
-        ...(await prisma.student.findMany({ where: wOther, select: listSelect, orderBy: { id: 'desc' }, skip: Math.max(0, skip - nEnrolled), take: remain })),
+        ...(await prisma.student.findMany({ where: wOther, select, orderBy: { id: 'desc' }, skip: Math.max(0, skip - nEnrolled), take: remain })),
       )
 
-    const showMoney = scope !== 'teacher' && (hasPerm(me, 'order.view') || hasPerm(me, 'order.all'))
     // 学员预警标记：只给能看学习概况的范围（担当 / 签约老师、数据范围内的教务），销售视角不显示
     const alertMap = new Map<number, string[]>()
     if (RULES.alertEnabled && scope !== 'sales' && rows.length) {
@@ -202,6 +214,7 @@ export default async function (app: FastifyInstance) {
   // ---------------- 详情 ----------------
   app.get('/:id', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
+    const canViewOrders = hasPerm(me, 'order.view') || hasPerm(me, 'order.all')
     const { id } = parse(zIdParam, req.params)
     const s = await prisma.student.findFirst({
       where: { id },
@@ -231,7 +244,7 @@ export default async function (app: FastifyInstance) {
           },
         },
         orders: {
-          where: { deletedAt: null, status: { not: 'CANCELLED' } },
+          where: { deletedAt: null, status: { not: 'CANCELLED' }, ...(canViewOrders && visibleOrders(me)) },
           orderBy: { id: 'desc' },
           take: 1,
           select: { id: true, classMode: true, vipHours: true, items: { select: { name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }, package: { select: { id: true, name: true } } },
@@ -243,12 +256,10 @@ export default async function (app: FastifyInstance) {
     const access = studentAccess(me, s)
     if (!access.canView) throw forbidden('无权查看该学员')
 
-    const canViewOrders = hasPerm(me, 'order.view') || hasPerm(me, 'order.all')
     let orders: unknown[] | undefined
     if (canViewOrders) {
-      const owned = hasPerm(me, 'order.all') || s.salesId === me.id
       orders = await prisma.order.findMany({
-        where: { studentId: s.id, deletedAt: null, ...(owned ? {} : { salesId: me.id }) },
+        where: { studentId: s.id, deletedAt: null, ...visibleOrders(me) },
         orderBy: { id: 'desc' },
         select: {
           id: true, orderNo: true, classMode: true, vipHours: true, vipContent: true, currency: true, listAmount: true, discountAmount: true,
@@ -292,10 +303,14 @@ export default async function (app: FastifyInstance) {
     const { exams, admissions } = await validateStudentInput(body)
     const { customerId, ...input } = body
     assertCampus(me, input.campusId, '只能在本校区办理报名')
+    const salesId = input.salesId === undefined ? me.id : input.salesId
+    if (salesId !== me.id && !hasPerm(me, 'order.all') && !studentAccess(me, {
+      id: 0, campusId: input.campusId, salesId, mainTeacherId: input.mainTeacherId ?? null, contractTeacherId: input.contractTeacherId ?? null,
+    }).canView) throw forbidden('无权为该学员下单')
     const initialPassword = generatePassword()
     const hash = await hashPassword(initialPassword)
 
-    let created: { id: number; studentNo: string } | null = null
+    let created: { id: number; studentNo: string; updatedAt: Date } | null = null
     for (let attempt = 0; attempt < 3 && !created; attempt++) {
       try {
         const customer = customerId ? await prisma.customer.findFirst({ where: { id: customerId, deletedAt: null } }) : null
@@ -313,11 +328,11 @@ export default async function (app: FastifyInstance) {
           const s = await tx.student.create({
             data: {
               ...profileData(input, cleanCustomFields(input.customFields)),
-              salesId: input.salesId === undefined ? me.id : input.salesId,
+              salesId,
               studentNo,
               portalPasswordHash: hash,
             },
-            select: { id: true, studentNo: true },
+            select: { id: true, studentNo: true, updatedAt: true },
           })
           await replaceExamsAndAdmissions(tx, s.id, exams, admissions)
           if (customerId) await tx.customer.update({ where: { id: customerId }, data: { studentId: s.id, status: 'SIGNED' } })
@@ -331,7 +346,7 @@ export default async function (app: FastifyInstance) {
     }
     if (!created) throw conflict('学号生成失败，请重试')
     await audit(req, 'create', 'Student', created.id, { studentNo: created.studentNo, name: input.name, customerId })
-    return { id: created.id, studentNo: created.studentNo, initialPassword }
+    return { ...created, initialPassword }
   })
 
   // ---------------- 编辑档案 ----------------
@@ -341,15 +356,27 @@ export default async function (app: FastifyInstance) {
     const s = await loadStudentOr404(id)
     if (!canEditStudent(me, s)) throw forbidden('无权编辑该学员档案')
     if (RULES.academicEnabled && req.body && typeof req.body === 'object' && ('status' in req.body || 'leftAt' in req.body)) throw forbidden('请通过学籍异动办理')
-    const input = parse(studentSchema, req.body)
+    const { updatedAt, ...input } = parse(studentSchema.extend({ updatedAt: zVersion }), req.body)
+    const submitted = req.body as Record<string, unknown>
+    if (updatedAt && Date.parse(updatedAt) !== s.updatedAt.getTime()) throw stale()
     if (input.campusId !== s.campusId) assertCampus(me, input.campusId, '无权把学员转到其他校区')
     const { exams, admissions } = await validateStudentInput(input)
-    await prisma.$transaction(async (tx) => {
-      await tx.student.update({ where: { id }, data: profileData(input, cleanCustomFields(input.customFields, parseCustomFields(s.customFields))) })
-      await replaceExamsAndAdmissions(tx, id, exams, admissions)
-    })
+    const moving = input.campusId !== s.campusId
+    const save = async (tx: Tx) => {
+      const version = new Date(Math.max(Date.now(), s.updatedAt.getTime() + 1))
+      const saved = await tx.student.updateMany({ where: { id, deletedAt: null, updatedAt: s.updatedAt },
+        data: { ...profileData(input, input.customFields === undefined ? parseCustomFields(s.customFields)
+          : cleanCustomFields(input.customFields, parseCustomFields(s.customFields))), updatedAt: version } })
+      if (!saved.count) throw stale()
+      if (input.email !== undefined && input.email !== s.email) await tx.passwordReset.updateMany({ where: { type: 'student', accountId: id, usedAt: null }, data: { usedAt: new Date() } })
+      if (moving) await checkAcademicLinks(tx, id)
+      await replaceExamsAndAdmissions(tx, id, 'exams' in submitted ? exams : undefined, 'admissions' in submitted ? admissions : undefined)
+      return version
+    }
+    const version = moving ? await withLock('schedule', save) : await prisma.$transaction(save)
+    if (moving) invalidatePrincipal('student', id)
     await audit(req, 'update', 'Student', id, { name: input.name })
-    return { ok: true }
+    return { ok: true, updatedAt: version }
   })
 
   // ---------------- 重置学生端密码 ----------------
@@ -359,7 +386,12 @@ export default async function (app: FastifyInstance) {
     const s = await loadStudentOr404(id)
     assertCanView(me, s)
     const password = generatePassword()
-    await prisma.student.update({ where: { id }, data: { portalPasswordHash: await hashPassword(password), portalEnabled: true } })
+    const portalPasswordHash = await hashPassword(password)
+    await prisma.$transaction(async tx => {
+      const saved = await tx.student.updateMany({ where: { id, deletedAt: null }, data: { portalPasswordHash, portalEnabled: true } })
+      if (!saved.count) throw stale()
+      await tx.passwordReset.updateMany({ where: { type: 'student', accountId: id, usedAt: null }, data: { usedAt: new Date() } })
+    })
     invalidatePrincipal('student', id)
     await audit(req, 'reset_password', 'Student', id)
     return { studentNo: s.studentNo, password }
@@ -374,21 +406,26 @@ export default async function (app: FastifyInstance) {
       z.object({
         status: z.enum(DICTS.studentStatuses.map((o) => o.value) as [string, ...string[]], { error: '状态无效' }),
         leftAt: z.preprocess((v) => (v === '' ? null : v), z.coerce.date().nullable().optional()),
+        updatedAt: zVersion,
       }),
       req.body,
     )
     const s = await loadStudentOr404(id)
     assertCanView(me, s)
+    if (body.updatedAt && Date.parse(body.updatedAt) !== +s.updatedAt) throw stale()
+    const updatedAt = new Date(Math.max(Date.now(), +s.updatedAt + 1))
     const leaving = body.status === 'LEFT' || body.status === 'GRADUATED'
     await prisma.$transaction(async tx => {
-      await tx.student.update({
-        where: { id },
-        data: { status: body.status, leftAt: leaving ? (body.leftAt ?? new Date()) : null },
+      const changed = await tx.student.updateMany({
+        where: { id, deletedAt: null, updatedAt: s.updatedAt },
+        data: { updatedAt, status: body.status, leftAt: leaving ? (body.leftAt ?? new Date()) : null },
       })
+      if (!changed.count) throw stale()
       if (leaving) await tx.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } })
     })
+    invalidatePrincipal('student', id)
     await audit(req, 'status', 'Student', id, { from: s.status, to: body.status })
-    return { ok: true }
+    return { ok: true, updatedAt }
   })
 
   // ---------------- 删除 / 恢复 ----------------
@@ -397,10 +434,13 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const s = await loadStudentOr404(id)
     if (!studentAccess(me, s).byAll) throw forbidden('无权删除该学员')
-    await prisma.$transaction([
-      prisma.student.update({ where: { id }, data: { deletedAt: new Date() } }),
-      prisma.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ])
+    await withLock('schedule', async tx => {
+      const removed = await tx.student.updateMany({ where: { id, deletedAt: null, updatedAt: s.updatedAt }, data: { deletedAt: new Date() } })
+      if (!removed.count) throw stale()
+      await checkAcademicLinks(tx, id)
+      await tx.guardianLink.updateMany({ where: { contact: { studentId: id }, revokedAt: null }, data: { revokedAt: new Date() } })
+    })
+    invalidatePrincipal('student', id)
     await audit(req, 'delete', 'Student', id, { name: s.name, studentNo: s.studentNo })
     return { ok: true }
   })

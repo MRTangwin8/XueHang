@@ -30,7 +30,7 @@ function save() {
     </div>
     <div v-if="writable && loaded" class="toolbar">
       <el-button :disabled="rows.length >= 10" @click="rows.push({ no: rows.length + 1, start: '', end: '' })">{{ t('academic.addPeriod') }}</el-button>
-      <el-button type="primary" :loading="busy" @click="save">{{ t('common.save') }}</el-button>
+      <el-button type="primary" plain :loading="busy" @click="save">{{ t('common.save') }}</el-button>
     </div>
   </div>
 </template>

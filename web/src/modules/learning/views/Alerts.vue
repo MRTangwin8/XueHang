@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 学员预警：担当老师 / 教务范围内未解除的预警；可筛选、查看联系方式、标记已知悉（7 天不再提醒） */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { useDict } from '@/stores/dict'
@@ -13,29 +14,56 @@ const { t } = useI18n()
 const dict = useDict()
 const isMobile = useIsMobile()
 
-const q = reactive({ status: 'open' as 'open' | 'acked' | 'all', kind: '' as AlertKind | '', mine: false, q: '' })
+const { query } = useRoute()
+const router = useRouter()
+const q = reactive({
+  status: (query.status === 'acked' || query.status === 'all' ? query.status : 'open') as 'open' | 'acked' | 'all',
+  kind: (ALERT_KINDS.find(k => k === query.kind) ?? '') as AlertKind | '', mine: query.mine === '1', q: String(query.q ?? ''),
+})
+const filtered = computed(() => !!(q.q.trim() || q.kind || q.mine || q.status !== 'open'))
+const failed = ref(false)
 const rows = ref<AlertRow[]>([])
 const counts = ref({ open: 0, acked: 0 })
 const enabled = ref(true)
 const loading = ref(false)
+const page = ref(Math.max(1, Number(query.page) || 1))
+const pageSize = 50
+const total = computed(() => q.status === 'all' ? counts.value.open + counts.value.acked : counts.value[q.status])
+let request = 0
 async function load() {
+  const seq = ++request
+  router.replace({ query: { status: q.status === 'open' ? undefined : q.status, kind: q.kind || undefined, mine: q.mine ? '1' : undefined, q: q.q.trim() || undefined, page: page.value > 1 ? page.value : undefined } })
   loading.value = true
   try {
-    const r = await learningApi.alerts({ status: q.status, kind: q.kind || undefined, mine: q.mine || undefined, q: q.q.trim() || undefined })
+    const r = await learningApi.alerts({ page: page.value, pageSize, status: q.status, kind: q.kind || undefined, mine: q.mine || undefined, q: q.q.trim() || undefined })
+    if (seq !== request) return
+    failed.value = false
     rows.value = r.rows
     counts.value = r.counts
     enabled.value = r.enabled
+    if (page.value > 1 && !r.rows.length) {
+      page.value = Math.max(1, Math.ceil(total.value / pageSize))
+      await load()
+    }
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 onMounted(load)
-watch(() => [q.status, q.kind, q.mine], load)
+function filterChanged() {
+  page.value = 1
+  load()
+}
 let timer: ReturnType<typeof setTimeout> | undefined
-watch(() => q.q, () => {
+watch(() => [q.status, q.kind, q.mine, q.q], (values, old) => {
+  request++
   clearTimeout(timer)
-  timer = setTimeout(load, 300)
+  if (values[3] !== old[3] && q.q) timer = setTimeout(filterChanged, 300)
+  else filterChanged()
 })
+onBeforeUnmount(() => { clearTimeout(timer); request++ })
 
 const KIND_TYPE: Record<AlertKind, 'danger' | 'warning' | 'info'> = { ABSENCE: 'danger', HOMEWORK: 'warning', LOW_RATE: 'info' }
 const rules = computed(() => dict.rules)
@@ -90,9 +118,12 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
       </div>
 
       <div v-loading="loading">
-        <el-empty v-if="!rows.length && !loading" :description="t('learning.alerts.empty')" />
+        <el-alert v-if="failed" type="error" :closable="false" :title="t('learning.alerts.loadFailed')" />
+        <el-empty v-else-if="!rows.length && !loading" :description="t(filtered ? 'learning.alerts.noMatch' : 'learning.alerts.empty')">
+          <el-button v-if="filtered" @click="Object.assign(q, { status: 'open', kind: '', mine: false, q: '' })">{{ t('learning.alerts.clear') }}</el-button>
+        </el-empty>
         <!-- 手机：卡片 -->
-        <template v-if="isMobile">
+        <template v-else-if="isMobile">
           <div v-for="r in rows" :key="r.id" class="card">
             <div class="card-head">
               <router-link :to="`/students/${r.student.id}?tab=learning`" class="name">{{ r.student.name }}</router-link>
@@ -105,7 +136,9 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
               {{ t('learning.alerts.teacher') }}：{{ r.student.mainTeacher?.name ?? '—' }} · {{ t('learning.alerts.firstAt') }} {{ fmtDate(r.firstAt) }}
             </div>
             <div v-if="r.ackAt" class="muted small">{{ ackText(r) }}<span v-if="r.ackNote">：{{ r.ackNote }}</span></div>
+            <div v-if="r.snoozed && r.snoozeUntil" class="small">{{ t('learning.alerts.snoozeUntil', { time: fmtDateTime(r.snoozeUntil) }) }}</div>
             <div class="card-actions">
+              <router-link :to="`/students/${r.student.id}?tab=learning`">{{ t('learning.alerts.view') }}</router-link>
               <el-popover trigger="click" width="260">
                 <template #reference><el-button size="small" icon="Phone">{{ t('learning.alerts.contact') }}</el-button></template>
                 <div class="contact">
@@ -117,32 +150,32 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
                   </div>
                 </div>
               </el-popover>
-              <el-button v-if="!r.snoozed" size="small" type="primary" plain @click="openAck(r)">{{ t('learning.alerts.ack') }}</el-button>
+              <el-button v-if="!r.snoozed" size="small" type="primary" plain @click="openAck(r)">{{ t('learning.alerts.pause') }}</el-button>
             </div>
           </div>
         </template>
         <!-- 电脑：表格 -->
         <el-table v-else-if="rows.length" :data="rows" size="small">
           <el-table-column :label="t('learning.alerts.student')" width="150">
-            <template #default="{ row }">
+            <template #default="{ row }: any">
               <router-link :to="`/students/${row.student.id}?tab=learning`" class="name">{{ row.student.name }}</router-link>
               <div class="muted small">{{ row.student.studentNo }}</div>
             </template>
           </el-table-column>
           <el-table-column :label="t('learning.alerts.kind')" width="100">
-            <template #default="{ row }"><el-tag :type="KIND_TYPE[row.kind as AlertKind]" size="small">{{ t(`learning.kind.${row.kind}`) }}</el-tag></template>
+            <template #default="{ row }: any"><el-tag :type="KIND_TYPE[row.kind as AlertKind]" size="small">{{ t(`learning.kind.${row.kind}`) }}</el-tag></template>
           </el-table-column>
           <el-table-column :label="t('learning.alerts.detail')" min-width="280">
-            <template #default="{ row }"><AlertText :alert="row as AlertRow" /></template>
+            <template #default="{ row }: any"><AlertText :alert="row as AlertRow" /></template>
           </el-table-column>
           <el-table-column :label="t('learning.alerts.teacher')" width="100">
-            <template #default="{ row }">{{ row.student.mainTeacher?.name ?? '—' }}</template>
+            <template #default="{ row }: any">{{ row.student.mainTeacher?.name ?? '—' }}</template>
           </el-table-column>
           <el-table-column :label="t('learning.alerts.firstAt')" width="110">
-            <template #default="{ row }">{{ fmtDate(row.firstAt) }}</template>
+            <template #default="{ row }: any">{{ fmtDate(row.firstAt) }}</template>
           </el-table-column>
           <el-table-column :label="t('learning.alerts.state')" min-width="150">
-            <template #default="{ row }">
+            <template #default="{ row }: any">
               <template v-if="row.ackAt">
                 <div class="small">{{ ackText(row as AlertRow) }}</div>
                 <div v-if="row.ackNote" class="small note">{{ row.ackNote }}</div>
@@ -151,8 +184,8 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('common.operation')" width="250" fixed="right">
-            <template #default="{ row }">
+          <el-table-column :label="t('common.operation')" width="280" fixed="right" class-name="alert-actions">
+            <template #default="{ row }: any">
               <el-popover trigger="click" width="260">
                 <template #reference><el-button link type="primary">{{ t('learning.alerts.contact') }}</el-button></template>
                 <div class="contact">
@@ -165,11 +198,14 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
                   <div v-if="!row.student.phone && !row.student.email && !row.student.wechat && !row.student.emergencyPhone" class="muted">—</div>
                 </div>
               </el-popover>
-              <el-button v-if="!row.snoozed" link type="primary" @click="openAck(row as AlertRow)">{{ t('learning.alerts.ack') }}</el-button>
+              <el-button v-if="!row.snoozed" link type="primary" @click="openAck(row as AlertRow)">{{ t('learning.alerts.pause') }}</el-button>
               <router-link :to="`/students/${row.student.id}?tab=learning`" class="el-button el-button--primary is-link link">{{ t('learning.alerts.view') }}</router-link>
             </template>
           </el-table-column>
         </el-table>
+        <div v-if="!failed && total > pageSize" class="pager">
+          <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="prev, pager, next" :pager-count="5" @current-change="load" />
+        </div>
       </div>
 
       <div v-if="rules" class="rules muted small">
@@ -203,12 +239,14 @@ const ackText = (r: AlertRow) => (r.ackAt ? t('learning.alerts.ackedBy', { name:
 .small { font-size: 12px; }
 .note { color: var(--xh-text-2); }
 .link { text-decoration: none; margin-left: 12px; }
+:deep(.alert-actions .el-button) { white-space: normal; height: auto; }
 .contact { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .ci { display: flex; align-items: center; gap: 6px; }
 .rules { margin-top: 14px; line-height: 1.7; }
 .card { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
-.card-head { display: flex; align-items: baseline; gap: 8px; }
+.card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .card-head .spacer { flex: 1; }
-.card-actions { display: flex; gap: 8px; margin-top: 4px; }
+.card-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; align-items: center; }
+.card-actions > * { display: inline-flex; align-items: center; min-height: 44px; height: auto; margin: 0; white-space: normal; }
 .detail { font-size: 13px; }
 </style>

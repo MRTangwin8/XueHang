@@ -6,23 +6,24 @@
  *   文件：POST /upload → 存 uploads/course/，按文件逐个鉴权
  */
 import type { FastifyInstance } from 'fastify'
-import type { Prisma } from '../../generated/prisma/client'
+import type { CourseUnit, Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { prisma } from '../../lib/prisma'
+import { stale, digest } from '../../lib/version-guard'
+import { withLock } from '../../lib/lock'
+import { prisma, type Tx } from '../../lib/prisma'
 import { parse, zIdParam } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { audit } from '../../lib/audit'
 import { notifyStudent } from '../../lib/notify'
-import { fmtZoned, zonedDateTime } from '../../lib/time'
+import { dayjs, DEFAULT_TZ, zonedDateTime } from '../../lib/time'
 import { saveUpload } from '../../lib/upload'
 import { RULES } from '../../dict'
 import { hasPerm, perm, staff, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
-import { campusTz } from '../service/util'
 import { effectiveDue, latestByStudent, stateOf } from '../homework/service'
 import { effectivePaper, personalLimits, paperOpenError, paperScope, rateLimit } from '../quiz/service'
 import {
   KINDS, MATERIAL_KINDS, SECTIONS, assignmentOfClass, canManageClass, classScope, isMember, isUnitVisible, memberIds, syncVisible,
-  unitPublishedTime, unitState, visibleUnitWhere,
+  unitPublishedTime, unitState, visibleContent, visibleUnitWhere,
 } from './service'
 import { planCopy, previewDto, runCopy } from './copy'
 
@@ -38,6 +39,8 @@ const unitBody = z.object({
   publishAt: z.coerce.date().nullable().optional(),
   notify: z.boolean().optional(),
 })
+// 后台标记已公开、已通知不应使编辑窗口失效。
+const unitVersion = (u: CourseUnit) => digest([u.title, u.summary, u.sessionId, u.hidden, u.publishAt, u.notify])
 const itemBody = z.object({
   section: z.enum(SECTIONS).default('CLASS'),
   kind: z.enum(KINDS),
@@ -79,10 +82,11 @@ async function loadItem(me: StaffPrincipal, id: number) {
 }
 
 /** 课次必须属于本班、没取消、还没有别的单元 */
-async function checkSession(classGroupId: number, sessionId: number, unitId: number | null) {
-  const s = await prisma.session.findFirst({ where: { id: sessionId, classGroupId }, select: { id: true, status: true } })
+async function checkSession(tx: Tx, classGroupId: number, sessionId: number, unitId: number | null) {
+  const s = await tx.session.findFirst({ where: { id: sessionId, classGroupId }, select: { id: true, status: true } })
   if (!s) throw badRequest('课次不属于这个班课')
-  const used = await prisma.courseUnit.findFirst({ where: { sessionId, deletedAt: null, ...(unitId ? { id: { not: unitId } } : {}) }, select: { id: true } })
+  if (s.status === 'CANCELLED') throw badRequest('课次已取消')
+  const used = await tx.courseUnit.findFirst({ where: { sessionId, deletedAt: null, ...(unitId ? { id: { not: unitId } } : {}) }, select: { id: true } })
   if (used) throw badRequest('这节课已经有单元了')
 }
 
@@ -250,7 +254,7 @@ export default async function (app: FastifyInstance) {
       perms: { quiz: hasPerm(me, 'quiz.manage'), homework: hasPerm(me, 'homework.own') || hasPerm(me, 'homework.manage') },
       units: units.map((u) => ({
         id: u.id, title: u.title, summary: u.summary, sort: u.sort, hidden: u.hidden, publishAt: u.publishAt, publishedAt: u.publishedAt,
-        notify: u.notify, notifiedAt: u.notifiedAt, state: unitState(u, now),
+        notify: u.notify, notifiedAt: u.notifiedAt, state: unitState(u, now), updatedAt: unitVersion(u),
         session: u.session ? { ...u.session, no: numbers.get(u.session.id) ?? null } : null,
         items: u.items.map((i) => {
           const p = i.paperId ? papers.find((x) => x.id === i.paperId) : null
@@ -323,13 +327,15 @@ export default async function (app: FastifyInstance) {
     const { id } = parse(zIdParam, req.params)
     const g = await loadClass(me, id)
     const b = parse(unitBody, req.body)
-    if (b.sessionId) await checkSession(g.id, b.sessionId, null)
-    const max = await prisma.courseUnit.aggregate({ where: { classGroupId: g.id, deletedAt: null }, _max: { sort: true } })
-    const u = await prisma.courseUnit.create({
-      data: {
-        classGroupId: g.id, title: b.title, summary: b.summary || null, sessionId: b.sessionId ?? null, hidden: b.hidden ?? true,
-        publishAt: b.publishAt ?? null, notify: b.notify ?? true, sort: (max._max.sort ?? 0) + 1, createdById: me.id,
-      },
+    const u = await withLock('schedule', async (tx) => {
+      if (b.sessionId) await checkSession(tx, g.id, b.sessionId, null)
+      const max = await tx.courseUnit.aggregate({ where: { classGroupId: g.id, deletedAt: null }, _max: { sort: true } })
+      return tx.courseUnit.create({
+        data: {
+          classGroupId: g.id, title: b.title, summary: b.summary || null, sessionId: b.sessionId ?? null, hidden: b.hidden ?? true,
+          publishAt: b.publishAt ?? null, notify: b.notify ?? true, sort: (max._max.sort ?? 0) + 1, createdById: me.id,
+        },
+      })
     })
     await syncVisible({ id: u.id })
     await audit(req, 'create', 'CourseUnit', u.id)
@@ -339,23 +345,32 @@ export default async function (app: FastifyInstance) {
   app.put('/units/:id', { preHandler: any }, async (req) => {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
-    const u = await loadUnit(me, id)
-    const b = parse(unitBody.partial(), req.body)
-    if (b.sessionId) await checkSession(u.classGroupId, b.sessionId, u.id)
-    await prisma.courseUnit.update({
-      where: { id },
-      data: {
-        ...(b.title !== undefined ? { title: b.title } : {}),
-        ...(b.summary !== undefined ? { summary: b.summary || null } : {}),
-        ...(b.sessionId !== undefined ? { sessionId: b.sessionId } : {}),
-        ...(b.hidden !== undefined ? { hidden: b.hidden } : {}),
-        ...(b.publishAt !== undefined ? { publishAt: b.publishAt } : {}),
-        ...(b.notify !== undefined ? { notify: b.notify } : {}),
-      },
+    await loadUnit(me, id)
+    const b = parse(unitBody.partial().extend({ updatedAt: z.string().optional() }), req.body)
+    if (b.updatedAt == null && Object.keys(b).length > 1) throw stale()
+    const updatedAt = await withLock('schedule', async (tx) => {
+      const u = await tx.courseUnit.findFirst({ where: { id, deletedAt: null } })
+      if (!u) throw stale()
+      if (b.updatedAt != null && b.updatedAt !== unitVersion(u)) throw stale()
+      if (!Object.keys(b).some(k => k !== 'updatedAt')) return unitVersion(u)
+      if (b.sessionId && b.sessionId !== u.sessionId) await checkSession(tx, u.classGroupId, b.sessionId, u.id)
+      const changed = await tx.courseUnit.updateMany({
+        where: { id, deletedAt: null, sessionId: u.sessionId, updatedAt: b.updatedAt == null ? undefined : u.updatedAt },
+        data: {
+          ...(b.title !== undefined ? { title: b.title } : {}),
+          ...(b.summary !== undefined ? { summary: b.summary || null } : {}),
+          ...(b.sessionId !== undefined ? { sessionId: b.sessionId } : {}),
+          ...(b.hidden !== undefined ? { hidden: b.hidden } : {}),
+          ...(b.publishAt !== undefined ? { publishAt: b.publishAt } : {}),
+          ...(b.notify !== undefined ? { notify: b.notify } : {}),
+        },
+      })
+      if (!changed.count) throw stale()
+      return unitVersion(await tx.courseUnit.findUniqueOrThrow({ where: { id } }))
     })
     await syncVisible({ id })
     await audit(req, 'update', 'CourseUnit', id)
-    return { ok: true }
+    return { ok: true, updatedAt }
   })
 
   app.delete('/units/:id', { preHandler: any }, async (req) => {
@@ -416,13 +431,12 @@ export default async function (app: FastifyInstance) {
       const r = await prisma.courseUnit.updateMany({ where, data: { hidden: true } })
       return { updated: r.count, skipped: 0 }
     }
-    const tz = await campusTz(g.campusId)
     const list = await prisma.courseUnit.findMany({ where, select: { id: true, session: { select: { startAt: true } } } })
     let updated = 0
     for (const u of list) {
       if (!u.session) continue
-      const day = fmtZoned(new Date(u.session.startAt.getTime() - b.daysBefore * 86_400_000), 'YYYY-MM-DD', tz)
-      await prisma.courseUnit.update({ where: { id: u.id }, data: { hidden: false, publishAt: zonedDateTime(day, b.time, tz) } })
+      const day = dayjs(u.session.startAt).tz(DEFAULT_TZ).subtract(b.daysBefore, 'day').format('YYYY-MM-DD')
+      await prisma.courseUnit.update({ where: { id: u.id }, data: { hidden: false, publishAt: zonedDateTime(day, b.time) } })
       updated++
     }
     await syncVisible(where)
@@ -439,22 +453,25 @@ export default async function (app: FastifyInstance) {
       z.object({ items: z.array(z.object({ sessionId: z.coerce.number().int().positive(), title: z.string().trim().min(1).max(100) })).min(1, '请选择课次').max(300) }),
       req.body,
     )
-    const sessions = await prisma.session.findMany({
-      where: { id: { in: b.items.map((i) => i.sessionId) }, classGroupId: g.id, status: { not: 'CANCELLED' }, courseUnits: { none: { deletedAt: null } } },
-      orderBy: { startAt: 'asc' },
-      select: { id: true, assignments: { where: { deletedAt: null }, orderBy: { id: 'asc' }, select: { id: true, title: true } } },
-    })
-    const max = await prisma.courseUnit.aggregate({ where: { classGroupId: g.id, deletedAt: null }, _max: { sort: true } })
-    let sort = (max._max.sort ?? 0) + 1
-    for (const s of sessions) {
-      const title = b.items.find((i) => i.sessionId === s.id)!.title
-      await prisma.courseUnit.create({
-        data: {
-          classGroupId: g.id, title, sessionId: s.id, hidden: true, sort: sort++, createdById: me.id,
-          items: { create: s.assignments.map((a, k) => ({ section: 'REVIEW', kind: 'HOMEWORK', title: a.title, assignmentId: a.id, sort: k, createdById: me.id })) },
-        },
+    const sessions = await withLock('schedule', async (tx) => {
+      const sessions = await tx.session.findMany({
+        where: { id: { in: b.items.map((i) => i.sessionId) }, classGroupId: g.id, status: { not: 'CANCELLED' }, courseUnits: { none: { deletedAt: null } } },
+        orderBy: { startAt: 'asc' },
+        select: { id: true, assignments: { where: { deletedAt: null }, orderBy: { id: 'asc' }, select: { id: true, title: true } } },
       })
-    }
+      const max = await tx.courseUnit.aggregate({ where: { classGroupId: g.id, deletedAt: null }, _max: { sort: true } })
+      let sort = (max._max.sort ?? 0) + 1
+      for (const s of sessions) {
+        const title = b.items.find((i) => i.sessionId === s.id)!.title
+        await tx.courseUnit.create({
+          data: {
+            classGroupId: g.id, title, sessionId: s.id, hidden: true, sort: sort++, createdById: me.id,
+            items: { create: s.assignments.map((a, k) => ({ section: 'REVIEW', kind: 'HOMEWORK', title: a.title, assignmentId: a.id, sort: k, createdById: me.id })) },
+          },
+        })
+      }
+      return sessions
+    }, { timeout: 30_000 })
     await audit(req, 'generate', 'ClassGroup', g.id, { units: sessions.length })
     return { created: sessions.length, skipped: b.items.length - sessions.length }
   })
@@ -582,6 +599,7 @@ export default async function (app: FastifyInstance) {
     unitIds: z.array(z.coerce.number().int().positive()).min(1, '请选择要复制的单元').max(300),
     startSessionId: z.coerce.number().int().positive().nullable().optional(),
     copyHomework: z.boolean().default(true),
+    mapping: z.array(z.object({ unitId: z.number(), from: z.coerce.date().nullable(), to: z.object({ sessionId: z.number(), startAt: z.coerce.date() }).nullable() })).max(300).optional(),
   })
   async function copyArgs(me: StaffPrincipal, srcId: number, body: unknown) {
     const b = parse(copyBody, body)
@@ -601,6 +619,8 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { id } = parse(zIdParam, req.params)
     const { b, dst, plan } = await copyArgs(me, id, req.body)
+    const mapping = plan.mapping.map(({ unitId, from, to }) => ({ unitId, from, to }))
+    if (!b.mapping || digest(mapping) !== digest(b.mapping)) throw stale()
     const r = await runCopy(me, dst, plan, b.copyHomework)
     await audit(req, 'copy', 'ClassGroup', id, { target: dst.id, ...r })
     return { ...r, skippedQuizzes: plan.skippedQuizzes }
@@ -623,15 +643,16 @@ export default async function (app: FastifyInstance) {
       orderBy: [{ sort: 'asc' }, { id: 'asc' }],
       select: {
         id: true, classGroupId: true, title: true, publishedAt: true, publishAt: true, updatedAt: true,
-        items: { where: { deletedAt: null }, select: { id: true, kind: true, createdAt: true } },
+        items: { where: { deletedAt: null }, select: { id: true, kind: true, createdAt: true, assignmentId: true, paperId: true } },
       },
     })
+    const visible = await visibleContent(units.flatMap((u) => u.items), me.id)
     const matIds = units.flatMap((u) => u.items.filter((i) => MATERIAL_KINDS.includes(i.kind)).map((i) => i.id))
     const seen = new Set(matIds.length ? (await prisma.courseView.findMany({ where: { studentId: me.id, itemId: { in: matIds } }, select: { itemId: true } })).map((v) => v.itemId) : [])
     const since = now.getTime() - NEW_DAYS * 86_400_000
     return links
       .map(({ classGroup: g }) => {
-        const mine = units.filter((u) => u.classGroupId === g.id && u.items.length)
+        const mine = units.filter((u) => u.classGroupId === g.id && visible(u, me.id))
         let newCount = 0
         for (const u of mine) {
           const pub = unitPublishedTime(u).getTime()
@@ -673,7 +694,7 @@ export default async function (app: FastifyInstance) {
       paperIds.length
         ? prisma.paper.findMany({ where: { id: { in: paperIds }, deletedAt: null, status: { in: ['PUBLISHED', 'CLOSED'] } }, select: { id: true, title: true, status: true, openAt: true, closeAt: true, maxAttempts: true, timeLimitMin: true, deletedAt: true, overrides: personalLimits(me.id) } })
         : [],
-      paperIds.length ? prisma.quizAttempt.findMany({ where: { studentId: me.id, paperId: { in: paperIds } }, select: { id: true, paperId: true, status: true, score: true, maxScore: true } }) : [],
+      paperIds.length ? prisma.quizAttempt.findMany({ where: { studentId: me.id, paperId: { in: paperIds } }, select: { id: true, paperId: true, status: true, score: true, maxScore: true, needsGrading: true } }) : [],
       asgIds.length ? prisma.assignment.findMany({ where: { id: { in: asgIds }, deletedAt: null, status: { not: 'DRAFT' } }, select: { id: true, title: true, status: true, dueAt: true, maxScore: true } }) : [],
       asgIds.length ? prisma.assignmentTarget.findMany({ where: { studentId: me.id, assignmentId: { in: asgIds } } }) : [],
       asgIds.length ? prisma.submission.findMany({ where: { studentId: me.id, assignmentId: { in: asgIds } }, select: { assignmentId: true, studentId: true, version: true, status: true, score: true } }) : [],
@@ -701,6 +722,8 @@ export default async function (app: FastifyInstance) {
               const p = effectivePaper(row)
               const mine = attempts.filter((a) => a.paperId === p.id)
               const done = mine.filter((a) => a.status === 'SUBMITTED')
+              // 各次作答的满分可能不同，按得分率取最好的一次
+              const best = done.filter(a => !a.needsGrading).sort((a, b) => b.score / (b.maxScore || 1) - a.score / (a.maxScore || 1))[0]
               const going = mine.find((a) => a.status === 'IN_PROGRESS') ?? null
               const left = p.maxAttempts === 0 ? null : Math.max(0, p.maxAttempts - mine.length)
               const closed = paperOpenError(p)
@@ -708,7 +731,7 @@ export default async function (app: FastifyInstance) {
                 ...base, title: p.title,
                 quiz: {
                   id: p.id, status: p.status, openAt: p.openAt, closeAt: p.closeAt, timeLimitMin: p.timeLimitMin, attempts: done.length,
-                  best: done.length ? Math.max(...done.map((a) => a.score)) : null, maxScore: done[0]?.maxScore ?? null,
+                  best: best?.score ?? null, maxScore: best?.maxScore ?? null,
                   inProgressId: going?.id ?? null, canStart: !closed && !going && (left == null || left > 0), closedReason: closed,
                 },
               }

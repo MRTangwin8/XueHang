@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 统计区间选择：快捷（本周 / 本月 / 上月 / 近 30 天 / 今年）+ 自定义日期 + 校区 */
-import CampusSelect from '@/components/CampusSelect.vue'
-import { computed } from 'vue'
+import { useAuth } from '@/stores/auth'
+import { api } from '@/api/http'
+import { computed, onMounted, ref } from 'vue'
 import { tz } from '@/utils/time'
 
 const { t } = useI18n()
+const auth = useAuth()
 
 const range = defineModel<[string, string]>('range', { required: true })
 const campusId = defineModel<number | null | undefined>('campusId')
 defineProps<{ showCampus?: boolean }>()
+const campuses = ref<{ id: number; name: string }[]>([])
+onMounted(async () => { campuses.value = await api.get('/crm/stats/campuses') })
 const emit = defineEmits<{ change: [] }>()
 
 const F = 'YYYY-MM-DD'
@@ -45,8 +49,11 @@ function pick(p: Preset) {
       style="width: 250px"
       @change="emit('change')"
     />
-    <CampusSelect v-if="showCampus" v-model="campusId" @change="emit('change')" />
+    <el-select v-if="showCampus || campuses.length > 1" v-model="campusId" clearable :placeholder="t('common.allCampuses')" @change="emit('change')">
+      <el-option v-for="c in campuses" :key="c.id" :value="c.id" :label="c.name" />
+    </el-select>
     <span class="spacer" />
+    <router-link v-if="auth.can('order.all')" :to="{ path: '/orders/payments', query: { from: range[0], to: range[1], campusId: campusId || undefined } }">{{ t('orders.messages.paymentDetails') }}</router-link>
     <slot />
   </div>
 </template>

@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "Seleccionar estudiante",
+    planHint: "Selecciona un estudiante para ver sus centros elegidos, solicitudes y registros de orientación.",
+    targetCount: "Centros elegidos: {n}",
+    addTarget: "Añadir centro de interés",
+    emptyPlan: "Este estudiante aún no tiene un plan de estudios futuros.",
     active: "Sin archivar",
     limit: "Se muestran hasta 500 resultados. Ajusta los filtros.",
     title: "Admisión universitaria",
@@ -38,9 +43,9 @@ export default {
     PASSED: "Admitido",
     FAILED: "Rechazado",
     WITHDRAWN: "Retirada",
-    feedback: "Comentarios del examen y entrevista (visibles para el alumno)",
+    feedback: "Comentarios del examen y entrevista (visibles para el estudiante)",
     internal: "Notas internas (solo personal)",
-    people: "Alumnos admitidos",
+    people: "Estudiantes admitidos",
     offers: "Ofertas",
   },
 }

@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, type Paged } from '@/api/http'
+import { useDict } from '@/stores/dict'
 import { useAuth } from '@/stores/auth'
 import { fmtDateTime } from '@/utils/time'
 import { useIsMobile } from '@/utils/format'
 
 interface Config {
+  versions: Record<string, string>
   enabled: boolean; hasSecret: boolean; hasToken: boolean; kinds: string[]; webhook: string | null
   basicId?: string; displayName?: string; boundCount: number; lastError?: { at: string; code: string }
   quota?: { value?: number; totalUsage?: number; unlimited: boolean }
@@ -29,17 +31,28 @@ async function list(p = page.value) {
   await router.replace({ query: { q: q.value || undefined, page: p > 1 ? p : undefined } })
   result.value = await api.get<Paged<Binding>>('/line/bindings', { page: p, q: q.value })
 }
-async function reload() { settings.value = await api.get<Config>('/line/settings') }
+const dict = useDict()
+let baseline: Config
+function apply(s: Config) {
+  baseline = structuredClone(s)
+  settings.value = s
+}
+async function reload() { apply(await api.get<Config>('/line/settings')) }
 onMounted(() => Promise.all([reload(), list()]))
 async function save(check = false) {
   if (!settings.value) return
   busy.value = true
   try {
-    const { enabled, kinds } = settings.value
-    settings.value = await api.put<Config>('/line/settings', { enabled, kinds, secret: secret.value, token: token.value })
+    const { enabled, kinds, versions } = settings.value
+    apply(await api.put<Config>('/line/settings', {
+      versions, enabled: enabled !== baseline.enabled ? enabled : undefined,
+      kinds: JSON.stringify(kinds) !== JSON.stringify(baseline.kinds) ? kinds : undefined,
+      secret: secret.value || undefined, token: token.value || undefined,
+    }))
     secret.value = token.value = ''
+    await dict.load(true)
     if (check) {
-      try { settings.value = await api.post<Config>('/line/check') }
+      try { apply(await api.post<Config>('/line/check')) }
       catch { await reload(); return }
     }
     ElMessage.success(t(check ? 'line.checked' : 'line.saved'))

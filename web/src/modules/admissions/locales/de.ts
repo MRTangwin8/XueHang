@@ -1,5 +1,10 @@
 export default {
   admission: {
+    selectStudent: "Person auswählen",
+    planHint: "Wählen Sie eine Person aus, um Wunschhochschulen, Bewerbungsstand und Beratungsnotizen zu sehen.",
+    targetCount: "Wunschhochschulen: {n}",
+    addTarget: "Wunschhochschule hinzufügen",
+    emptyPlan: "Für diese Person liegt noch kein Studienplan vor.",
     active: "Nicht archiviert",
     limit: "Bis zu 500 Ergebnisse. Bitte grenzen Sie die Suche ein.",
     title: "Hochschulzulassung",
@@ -38,7 +43,7 @@ export default {
     PASSED: "Zugelassen",
     FAILED: "Abgelehnt",
     WITHDRAWN: "Zurückgezogen",
-    feedback: "Feedback zu Prüfung und Gespräch (für Lernende sichtbar)",
+    feedback: "Feedback zu Prüfung und Gespräch (für Schüler sichtbar)",
     internal: "Interne Notizen (nur Personal)",
     people: "Zugelassene Personen",
     offers: "Zusagen",

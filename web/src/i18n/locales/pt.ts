@@ -49,7 +49,7 @@ export default {
     "recycleBin": "Lixeira",
     "other": "Outros"
   },
-  "search": { "placeholder": "Buscar páginas, configurações, estudantes (Ctrl+K)", "student": "Estudante" },
+  "search": { "placeholder": "Buscar páginas, configurações, alunos (Ctrl+K)", "student": "Aluno" },
   "menu": {
     "home": "Central de informações",
     "teacher": "Área do professor",
@@ -68,7 +68,7 @@ export default {
     "channels": "Canais e parceiros",
     "intake": "Processo de admissão",
     "students": "Alunos ativos",
-    "residence": "Residência",
+    "residence": "Status de residência",
     "billing": "Pedidos e pagamentos",
     "products": "Itens de cobrança",
     "timetable": "Horário",
@@ -94,6 +94,7 @@ export default {
     "weakPassword": "Sua senha é muito simples (mínimo de 8 caracteres com letras e números). Altere-a em breve para proteger sua conta.",
     "changeNow": "Alterar agora",
     "readOnlyBanner": "Conta de demonstração somente leitura: você pode ver todas as páginas, mas as alterações não são salvas.",
+    readOnlyScheduleBanner: "Conta de demonstração somente leitura: você pode testar o agendamento de aulas. Outras alterações não serão salvas.",
     "studentPortal": "Portal do aluno",
     "signOut": "Sair"
   },
@@ -129,6 +130,8 @@ export default {
     "steps": { "welcome": "Boas-vindas", "database": "Banco de dados", "site": "Site e campus", "admin": "Administrador", "running": "Instalação" },
     "welcomeTitle": "Boas-vindas ao Xuehang", "tokenHelp": "O código está no console e em server/.install-token.", "token": "Código de instalação",
     "tokenRequired": "Informe o código", "environment": "Verificação do ambiente", "environmentBlocked": "Corrija os problemas e tente novamente.",
+    "nodeRequirement": "Use Node.js 22.x a partir da versão 22.12 ou a versão 24 ou superior.",
+    "demoCampuses": "Serão usados os quatro campi de demonstração predefinidos em vez do campus informado na etapa anterior.",
     "nodeVersion": "Versão do Node.js", "serverWritable": "Diretório do servidor gravável", "prismaWritable": "Diretório do Prisma gravável",
     "platform": "Plataforma", "passed": "Aprovado", "failed": "Falhou", "databaseTitle": "Escolher banco de dados",
     "sqliteHelp": "Sem configuração, para testes ou instalações pequenas.",
@@ -168,6 +171,9 @@ export default {
     "login": "Entrar",
     "studentLogin": "Acesso do aluno",
     "forbiddenTitle": "Acesso negado",
+    "goBack": "Voltar à página anterior",
+    "staffHome": "Voltar ao painel",
+    "studentHome": "Voltar ao início do aluno",
     "forbiddenDesc": "Sua conta não tem acesso a esta página. Entre em contato com o administrador.",
     "notFoundDesc": "Página não encontrada",
     "backHome": "Voltar ao início"
@@ -198,7 +204,7 @@ export default {
     ],
     "footerText": "© Xuehang · Gestão educacional",
     "portalTitle": "Portal do aluno",
-    "portalLoginSubtitle": "Entre com seu número de estudante e senha", "portalHeroTitle": "Sua grade, notas e solicitações\nem um só lugar", "portalHeroPoints": ["Veja sua grade e confirme as aulas concluídas", "Acompanhe notas e evolução a qualquer momento", "Agende entrevistas e envie documentos e impressões online"]
+    "portalLoginSubtitle": "Entre com seu número de aluno e senha", "portalHeroTitle": "Sua grade, notas e solicitações\nem um só lugar", "portalHeroPoints": ["Veja sua grade e confirme as aulas concluídas", "Acompanhe notas e evolução a qualquer momento", "Agende entrevistas e envie documentos e impressões online"]
   }
 }
 

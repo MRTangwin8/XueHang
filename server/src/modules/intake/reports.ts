@@ -9,6 +9,7 @@ import { parse } from './parse'
 import { zId } from '../../lib/http'
 import { perm, staff } from '../../plugins/auth'
 import { dateOnly } from '../learning/residence'
+import { applicants } from './list'
 import { campuses, scope, stages } from './service'
 const query = z.object({ termId: zId, group: z.enum(['all', 'nationality', 'organization']).default('all') })
 const pct = (n: number, d: number) => d ? Math.round(10000 * n / d) / 100 : null
@@ -51,7 +52,7 @@ export function reports(app: FastifyInstance) {
   })
 
   app.get('/export', { preHandler: perm('intake.manage') }, async (req, reply) => {
-    const { termId, group, kind } = parse(query.extend({ kind: z.enum(['list', 'stats']) }), req.query)
+    const { termId, group, kind, filtered } = parse(query.extend({ filtered: z.literal('1').optional(), kind: z.enum(['list', 'stats']) }), req.query)
     const term = await prisma.intakeTerm.findFirst({ where: { id: termId, ...campuses(staff(req)) } })
     if (!term)
       throw notFound()
@@ -68,15 +69,18 @@ export function reports(app: FastifyInstance) {
       ws.addRow([
         '氏名 / 罗马字姓名', '母語氏名 / 本国文字姓名', '性別 / 性别', '生年月日 / 生日', '国籍 / 国籍', '在籍予定期間 / 预定在籍期间', '最終学歴 / 最终学历', '卒業年月 / 毕业年月', '日本語教育機関 / 日语学习机构', '学習時間 / 日语学习小时', '日本語試験 / 日语考试', '経費支弁者続柄 / 经费支弁者关系'
       ])
+      const selected = filtered ? new Set((await applicants(staff(req), req.query, true)).items.map(r => r.id)) : null
       const list = await prisma.applicant.findMany({
         where: { termId, ...scope(staff(req)) }, select: {
-          name: true, nativeName: true, gender: true, birthday: true, nationality: true, duration: true, education: true, graduatedAt: true, languageSchool: true, hours: true, exams: true, relation: true
+          id: true, name: true, nativeName: true, gender: true, birthday: true, nationality: true, duration: true, education: true, graduatedAt: true, languageSchool: true, hours: true, exams: true, relation: true
         }
       })
-      for (const a of list)
+      for (const a of list) {
+        if (selected && !selected.has(a.id)) continue
         ws.addRow([
           a.name, a.nativeName, a.gender, dateOnly(a.birthday), a.nationality, a.duration, a.education, dateOnly(a.graduatedAt)?.slice(0, 7), a.languageSchool, a.hours, JSON.parse(a.exams).map((e: object) => Object.values(e).join(' ')).join('; '), a.relation
         ])
+      }
     }
     ws.columns.forEach(c => { c.width = 30; })
     ws.getRow(1).font = { bold: true }

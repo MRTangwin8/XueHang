@@ -5,12 +5,15 @@
  * 启动时 loadSettings()；保存后原地更新 dict.ts 中的 RULES / DICTS / DICT_HIDDEN，其他模块无需改动即可读到新值。
  */
 import { z } from 'zod'
-import { prisma } from './prisma'
+import { prisma, type Tx } from './prisma'
+import { withLock } from './lock'
+import { digest, stale } from './version-guard'
 import { badRequest } from './errors'
 import { loadEdu } from './educonfig'
 import { DEFAULT_RULES, DICT_HIDDEN, DICTS, EDITABLE_DICTS, RULES, type EditableDictKey, type Rules, PORTAL_HOME_SECTIONS, PORTAL_MODULES } from '../dict'
 
 import { isIpRule } from './ipmatch'
+import { setBusinessTimezone, timezoneSchema } from './time'
 
 const HM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间格式应为 HH:mm')
 const int = (min: number, max: number) =>
@@ -19,6 +22,7 @@ const int = (min: number, max: number) =>
 /** 每项规则的校验与取值范围（前端表单同样按此范围限制） */
 export const rulesSchema = z
   .object({
+    timezone: timezoneSchema,
     vipAutoConfirmEnabled: z.boolean(),
     vipAutoConfirmHours: int(1, 720),
     vipStudentConfirm: z.boolean(),
@@ -105,8 +109,8 @@ export const dictSchema = z.object({
   hidden: z.array(z.string().trim()).max(100).default([]),
 })
 
-async function readJson<T>(key: string): Promise<T | null> {
-  const row = await prisma.setting.findUnique({ where: { key } })
+async function readJson<T>(key: string, db: Tx = prisma): Promise<T | null> {
+  const row = await db.setting.findUnique({ where: { key } })
   if (!row) return null
   try {
     return JSON.parse(row.value) as T
@@ -114,9 +118,9 @@ async function readJson<T>(key: string): Promise<T | null> {
     return null
   }
 }
-async function writeJson(key: string, value: unknown) {
+async function writeJson(key: string, value: unknown, db: Tx) {
   const v = JSON.stringify(value)
-  await prisma.setting.upsert({ where: { key }, create: { key, value: v }, update: { value: v } })
+  await db.setting.upsert({ where: { key }, create: { key, value: v }, update: { value: v } })
 }
 
 /** 默认下拉选项（首次加载时记录，用于「恢复默认」） */
@@ -154,11 +158,16 @@ function withNewPortalItems(saved: StoredRules | null): Partial<Rules> | null {
   return rest
 }
 
-function applyRules(stored: StoredRules | null) {
+function resolveRules(stored: StoredRules | null) {
   const saved = withNewPortalItems(stored)
   const merged = { ...structuredClone(DEFAULT_RULES), ...(saved ?? {}) }
   const r = rulesSchema.safeParse(merged)
-  Object.assign(RULES, r.success ? r.data : structuredClone(DEFAULT_RULES))
+  return r.success ? r.data : structuredClone(DEFAULT_RULES)
+}
+
+function applyRules(stored: StoredRules | null) {
+  Object.assign(RULES, resolveRules(stored))
+  setBusinessTimezone(RULES.timezone)
 }
 
 function applyDicts(saved: Partial<Record<EditableDictKey, { values: string[]; hidden: string[] }>> | null) {
@@ -178,33 +187,77 @@ export async function loadSettings() {
 }
 
 type DictConf = Record<string, { values: string[]; hidden: string[] }>
-/** 读取 / 写入全部自定义下拉选项（行业模板导入用） */
-export async function readDictConfig(): Promise<DictConf> {
-  return (await readJson<DictConf>('dicts')) ?? {}
-}
-export async function applyDictConfig(all: DictConf) {
-  await writeJson('dicts', all)
-  applyDicts(all as never)
+async function changeDicts(edit: (all: DictConf) => void) {
+  const saved = await withLock('setting', async tx => {
+    const all = await readJson<DictConf>('dicts', tx) ?? {}
+    edit(all)
+    await writeJson('dicts', all, tx)
+    return all
+  })
+  applyDicts(saved)
 }
 
-export async function saveRules(patch: unknown): Promise<Rules> {
-  const merged = { ...structuredClone(RULES), ...(patch && typeof patch === 'object' ? patch : {}) }
-  const r = rulesSchema.safeParse(merged)
+// 模板先读取再替换指定组；锁内只合并模板改过的组，期间有编辑则提示重试。
+const dictBases = new WeakMap<DictConf, DictConf>()
+export async function readDictConfig(): Promise<DictConf> {
+  const all = await readJson<DictConf>('dicts') ?? {}
+  dictBases.set(all, structuredClone(all))
+  return all
+}
+export async function applyDictConfig(all: DictConf) {
+  const base = dictBases.get(all)
+  await changeDicts(current => {
+    for (const key of EDITABLE_DICTS) {
+      if (digest(base?.[key]) === digest(all[key])) continue
+      if (base && digest(base[key]) !== digest(current[key])) throw stale()
+      const next = all[key]
+      const extra = current[key]?.values?.filter(v => !next.values.includes(v)) ?? []
+      const merged = { values: [...next.values, ...extra], hidden: [...next.hidden, ...extra] }
+      if (!dictSchema.safeParse(merged).success) throw badRequest(`合并历史选项后下拉选项不符合要求：${key}`)
+      current[key] = merged
+    }
+  })
+}
+
+function validateRules(current: Rules, patch: Partial<Rules>, original?: Partial<Rules>) {
+  for (const key of Object.keys(patch) as (keyof Rules)[]) {
+    if (original && Object.hasOwn(original, key) && digest(current[key]) !== digest(original[key]) &&
+      digest(current[key]) !== digest(patch[key])) throw stale()
+  }
+  const r = rulesSchema.safeParse({ ...current, ...patch })
   if (!r.success) {
     const first = r.error.issues[0]
-    throw badRequest(`参数错误（${first?.path.map(String).join('.')}）：${first?.message ?? ''}`, r.error.issues)
+    throw badRequest('参数错误（' + first?.path.map(String).join('.') + '）：' + (first?.message ?? ''), r.error.issues)
   }
-  // 记下保存时已有的学生端功能 / 首页板块：管理员刚取消勾选的项不会被当成「新项」自动打开
-  const stored = { ...r.data, portalModulesSeen: [...PORTAL_MODULES], portalHomeSectionsSeen: [...PORTAL_HOME_SECTIONS] }
-  if (r.data.residenceEnabled && !RULES.residenceEnabled) await (await import('../modules/residence/upgrade')).migrateVisa()
-  if (r.data.academicEnabled && !RULES.academicEnabled) await (await import('../modules/application/presets')).ensureCertificate()
-  await writeJson('rules', stored)
+  return r.data
+}
+
+export async function saveRules(patch: unknown, original?: Partial<Rules>): Promise<Rules> {
+  const fields = (patch && typeof patch === 'object' ? patch : {}) as Partial<Rules>
+  // 两项初始化自带事务，在设置锁外完成；写入前再按锁内最新值校验。
+  if (fields.residenceEnabled || fields.academicEnabled) {
+    const current = resolveRules(await readJson<StoredRules>('rules'))
+    const next = validateRules(current, fields, original)
+    if (next.residenceEnabled && !current.residenceEnabled) await (await import('../modules/residence/upgrade')).migrateVisa()
+    if (next.academicEnabled && !current.academicEnabled) await (await import('../modules/application/presets')).ensureCertificate()
+  }
+  const stored = await withLock('setting', async tx => {
+    const current = resolveRules(await readJson<StoredRules>('rules', tx))
+    const data = validateRules(current, fields, original)
+    const saved = { ...data, portalModulesSeen: [...PORTAL_MODULES], portalHomeSectionsSeen: [...PORTAL_HOME_SECTIONS] }
+    await writeJson('rules', saved, tx)
+    return saved
+  })
   applyRules(stored)
   return structuredClone(RULES)
 }
 
-export async function resetRules(): Promise<Rules> {
-  await prisma.setting.deleteMany({ where: { key: 'rules' } })
+export async function resetRules(original?: Partial<Rules>): Promise<Rules> {
+  await withLock('setting', async tx => {
+    const current = resolveRules(await readJson<StoredRules>('rules', tx))
+    validateRules(current, DEFAULT_RULES, original)
+    await tx.setting.deleteMany({ where: { key: 'rules' } })
+  })
   applyRules(null)
   return structuredClone(RULES)
 }
@@ -216,34 +269,40 @@ export function listEditableDicts() {
     values: [...(DICTS[key] as readonly string[])],
     hidden: [...(DICT_HIDDEN[key] ?? [])],
     defaults: DEFAULT_DICTS[key],
+    version: digest([DICTS[key], DICT_HIDDEN[key] ?? []]),
   }))
 }
 
-export async function saveDict(key: string, body: unknown) {
+function editDict(key: string, version: string | undefined, edit: (k: EditableDictKey, values: string[]) => DictConf[string] | null) {
   if (!(EDITABLE_DICTS as readonly string[]).includes(key)) throw badRequest('该选项不可修改')
   const k = key as EditableDictKey
-  const parsed = dictSchema.safeParse(body)
+  return changeDicts(all => {
+    const values = all[k]?.values?.length ? all[k].values : DEFAULT_DICTS[k]
+    const hidden = all[k]?.hidden?.filter(v => values.includes(v)) ?? []
+    if (version && version !== digest([values, hidden])) throw stale()
+    const next = edit(k, values)
+    if (next) all[k] = next
+    else delete all[k]
+  })
+}
+
+export async function saveDict(key: string, body: unknown) {
+  const parsed = dictSchema.extend({ version: z.string().optional() }).safeParse(body)
   if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? '参数错误')
   const values = [...new Set(parsed.data.values)]
   const hidden = [...new Set(parsed.data.hidden)].filter((v) => values.includes(v))
   if (hidden.length >= values.length) throw badRequest('至少保留一个可见选项')
-  // 已有选项不允许删除（历史数据仍在使用），只能隐藏
-  const removed = (DICTS[k] as readonly string[]).filter((v) => !values.includes(v))
-  if (removed.length) throw badRequest(`已有选项不能删除，只能隐藏：${removed.join('、')}`)
-  const all = (await readJson<Record<string, unknown>>('dicts')) ?? {}
-  all[k] = { values, hidden }
-  await writeJson('dicts', all)
-  applyDicts(all as never)
+  await editDict(key, parsed.data.version, (_, current) => {
+    const removed = current.filter(v => !values.includes(v))
+    if (removed.length) throw badRequest('已有选项不能删除，只能隐藏：' + removed.join('、'))
+    return { values, hidden }
+  })
 }
 
-export async function resetDict(key: string) {
-  if (!(EDITABLE_DICTS as readonly string[]).includes(key)) throw badRequest('该选项不可修改')
-  const all = (await readJson<Record<string, unknown>>('dicts')) ?? {}
-  delete all[key]
-  // 恢复默认时，保留曾新增过的选项为隐藏状态，避免历史数据变成非法值
-  const k = key as EditableDictKey
-  const extra = (DICTS[k] as readonly string[]).filter((v) => !DEFAULT_DICTS[k].includes(v))
-  if (extra.length) all[key] = { values: [...DEFAULT_DICTS[k], ...extra], hidden: extra }
-  await writeJson('dicts', all)
-  applyDicts(all as never)
+export async function resetDict(key: string, version?: string) {
+  await editDict(key, version, (k, current) => {
+    // 恢复默认时保留历史选项，设为隐藏。
+    const extra = current.filter(v => !DEFAULT_DICTS[k].includes(v))
+    return extra.length ? { values: [...DEFAULT_DICTS[k], ...extra], hidden: extra } : null
+  })
 }

@@ -4,6 +4,7 @@ import { DICTS } from '../../dict'
 import { badRequest, conflict } from '../../lib/errors'
 import { zId, zOptStr } from '../../lib/http'
 import type { Tx } from '../../lib/prisma'
+import { fmtZoned } from '../../lib/time'
 
 export const MAX = 2147483647
 export const money = z.number().int().min(0).max(MAX)
@@ -84,7 +85,8 @@ export async function prepare(tx: Tx, campusId: number, input: Input[],
 
 /** 课时包仍沿用订单原来的有效期（没有被单独改过），订单有效期变化时应一起变 */
 const inherits = (v: VipPackage, order: { expireAt: Date | null; oldExpireAt?: Date | null }) =>
-  order.oldExpireAt !== undefined && order.oldExpireAt?.getTime() !== order.expireAt?.getTime() && v.expireAt?.getTime() === order.oldExpireAt?.getTime()
+  order.oldExpireAt !== undefined && order.oldExpireAt?.getTime() !== order.expireAt?.getTime() &&
+  (v.expireAt && order.oldExpireAt ? fmtZoned(v.expireAt,'YYYY-MM-DD') === fmtZoned(order.oldExpireAt,'YYYY-MM-DD') : v.expireAt === order.oldExpireAt)
 
 /** 只改订单有效期、不改明细时，同步沿用订单有效期的课时包 */
 export async function syncExpiry(tx: Tx, order: { expireAt: Date | null; oldExpireAt: Date | null }, items: OrderItem[], packages: VipPackage[]) {

@@ -15,6 +15,10 @@ import { claim, cleanup, files, pattern, queueRemoval, stage } from './files'
 import { event, item, linkStages, load, lock, revoke, version } from './service'
 export const retentionDue = (closedAt: Date, tz: string, now: Date) => dayjs.utc(fmtZoned(closedAt, 'YYYY-MM-DD', tz)).add(RULES.intakeRetentionMonths, 'month').format('YYYY-MM-DD') <= fmtZoned(now, 'YYYY-MM-DD', tz)
 
+export function validLinkSite(url: string) {
+  return /^https?:\/\//i.test(url) && URL.canParse(url) && !/[?#]/.test(url) && !new URL(url).username
+}
+
 export function documents(app: FastifyInstance) {
   const guard = { preHandler: perm('intake.manage') }
   const base = '/applicants/:id'
@@ -23,8 +27,8 @@ export function documents(app: FastifyInstance) {
     const a = await load(req), me = staff(req)
     const { email, version: v } = parse(z.object({ email: z.boolean().default(false), version }), req.body)
     const smtp = await getSmtp()
-    if (!/^https?:\/\//i.test(smtp.siteUrl) || !URL.canParse(smtp.siteUrl) || /[?#]/.test(smtp.siteUrl) || new URL(smtp.siteUrl).username)
-      throw badRequest('请先配置邮件中的系统访问地址')
+    if (!validLinkSite(smtp.siteUrl))
+      throw badRequest('请先在「邮件（SMTP）设置」中填写系统访问地址')
     if (!linkStages.includes(a.status))
       throw badRequest('不允许此状态变更')
     if (email && (!smtp.enabled || !smtp.host || !smtp.fromAddress))
@@ -124,7 +128,9 @@ export function documents(app: FastifyInstance) {
         else if (b.action === 'DELETE_FILE') {
           if (!refs.some(f => f.url === b.url))
             throw notFound()
-          await tx.applicantDoc.update({ where, data: { files: JSON.stringify(refs.filter(f => f.url !== b.url)) } })
+          const remaining = refs.filter(f => f.url !== b.url)
+          const missing = !remaining.length && d.status === 'SUBMITTED' && linkStages.includes(a.status)
+          await tx.applicantDoc.update({ where, data: { files: JSON.stringify(remaining), ...(missing && { status: 'MISSING' }) } })
           await queueRemoval(tx, b.url)
         }
         else if (b.action === 'UPLOAD') {
@@ -134,6 +140,7 @@ export function documents(app: FastifyInstance) {
           await tx.applicantDoc.update({ where, data: { files: JSON.stringify(refs), status: 'SUBMITTED', confirmedAt: null, confirmedById: null } })
         }
         else {
+          if (b.action === 'NEEDS_FIX' && refs.length >= 5) throw badRequest('材料已满五份，请先删除要替换的文件，再要求补正')
           if (b.action === 'NEEDS_FIX' && !b.feedback)
             throw badRequest('请填写原因')
           const confirmed = b.action === 'CONFIRMED'

@@ -50,7 +50,7 @@ function add(e: ExamTypeDef) {
 }
 const visibleSubjects = (e: ExamTypeDef, r?: ExamEntry) => e.subjects.filter((s) => !s.hidden || (r && r.scores[s.key] != null))
 const autoTotal = (e: ExamTypeDef) => e.subjects.length > 0 && e.totalMode !== 'manual'
-const total = (e: ExamTypeDef, r: ExamEntry) => computeTotal(e.subjects, r.scores, e.totalMode, e.scoreStep)
+const total = (e: ExamTypeDef, r: ExamEntry) => Object.keys(r.scores).length ? computeTotal(e.subjects, r.scores, e.totalMode, e.scoreStep) : r.score
 
 /** 高亮科目的最高分（如 EJU 日语），显示在成绩区顶部 */
 const highlights = computed(() =>

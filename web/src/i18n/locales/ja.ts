@@ -75,7 +75,7 @@ export default {
     "sections": "開講・時間割",
     "termSetup": "学期・科目",
     "termGrades": "成績・学籍",
-    "homework": "宿題",
+    "homework": "課題",
     "interviews": "面談・面接",
     "quiz": "問題バンク・テスト",
     "wages": "給与",
@@ -94,6 +94,7 @@ export default {
     "weakPassword": "現在のパスワードは安全性が不十分です（8文字以上で英字と数字が必要）。アカウント保護のため、お早めに変更してください。",
     "changeNow": "今すぐ変更",
     "readOnlyBanner": "閲覧専用のデモアカウントです。すべての画面を表示できますが、変更は保存できません。",
+    readOnlyScheduleBanner: "閲覧専用のデモアカウントです。授業のスケジュール登録・変更・取消のみお試しいただけます。",
     "studentPortal": "学生ポータル",
     "signOut": "ログアウト"
   },
@@ -127,6 +128,8 @@ export default {
     "steps": { "welcome": "ようこそ", "database": "データベース", "site": "拠点・校舎", "admin": "管理者", "running": "インストール" },
     "welcomeTitle": "学航へようこそ", "tokenHelp": "セットアップコードはサーバーコンソールと server/.install-token で確認できます。",
     "token": "セットアップコード", "tokenRequired": "セットアップコードを入力してください", "environment": "動作環境の確認",
+    "nodeRequirement": "Node.js 22 系は 22.12 以降、または 24 以上を使用してください。",
+    "demoCampuses": "前の手順で入力した校舎は使用せず、あらかじめ用意されたデモ用の4校舎を使用します。",
     "environmentBlocked": "動作環境の問題を解消してから再度お試しください。", "nodeVersion": "Node.js バージョン",
     "serverWritable": "サーバーディレクトリへの書き込み", "prismaWritable": "Prisma ディレクトリへの書き込み", "platform": "実行環境",
     "passed": "正常", "failed": "要確認", "databaseTitle": "データベースの選択",
@@ -166,6 +169,9 @@ export default {
     "login": "ログイン",
     "studentLogin": "学生ログイン",
     "forbiddenTitle": "アクセス権限がありません",
+    "goBack": "前のページに戻る",
+    "staffHome": "情報センターに戻る",
+    "studentHome": "学生ホームに戻る",
     "forbiddenDesc": "このページへのアクセス権限がありません。管理者にお問い合わせください。",
     "notFoundDesc": "ページが見つかりません",
     "backHome": "ホームへ戻る"
@@ -192,7 +198,7 @@ export default {
     "heroPoints": [
       "教室と授業の予定を一元管理。重複をリアルタイムで通知",
       "VIP授業のコマ数を管理。確認待ちは48時間後に自動確定",
-      "顧客対応・入塾手続き・入金・出欠・面談をまとめて管理"
+      "顧客対応・入学手続き・入金・出欠・面談をまとめて管理"
     ],
     "footerText": "© 学航 · 教務管理プラットフォーム",
     "portalTitle": "学生ポータル",

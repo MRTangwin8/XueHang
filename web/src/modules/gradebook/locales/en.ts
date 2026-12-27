@@ -1,5 +1,9 @@
 export default {
   gradebook: {
+    incomplete: 'Incomplete', unsaved: 'Conflicting edit — not saved', latest: 'Current value: {value}', accept: 'Use current value', retry: 'Review and retry',
+    denied: "You don’t have permission to view this class’s gradebook.",
+    missingBook: "Class or gradebook not found.",
+    unpublished: "Unpublished quizzes excluded from the final grade: {names}",
     title: "Gradebook", portal: "Class grades", group: "Class", search: "Search classes, campuses or instructors", finished: "Finished",
     new: "Not set up", published: "Published", draft: "Unpublished", publish: "Publish to students", empty: "No class grades have been published yet",
     start: "Set categories, weights and grading rules. Save to start adding grade items.", setup: "Set up gradebook", settings: "Gradebook settings",

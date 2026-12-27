@@ -9,7 +9,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { dayjs } from '@/utils/time'
+import { fmtDateTime, toApi, tz } from '@/utils/time'
 import { homeworkApi, type Assignment, type FileRef, type SubmitType } from '../api'
 import HwUpload from './HwUpload.vue'
 
@@ -23,7 +23,7 @@ const form = reactive({
   title: '',
   body: '',
   attachments: [] as FileRef[],
-  dueAt: null as Date | null,
+  dueAt: null as string | null,
   scored: false,
   maxScore: 100,
   submitType: 'any' as SubmitType,
@@ -32,20 +32,23 @@ const form = reactive({
 })
 const groups = ref<{ id: number; name: string }[]>([])
 const saving = ref(false)
+let version: { updatedAt?: string; editDigest?: string } = {}
+const uploading = ref(false)
 const needGroup = computed(() => !props.sessionId && !props.classGroupId && !props.editing)
 
 /** 默认截止：一周后的 23:59 */
-const defaultDue = () => props.defaultDue ?? dayjs().add(7, 'day').hour(23).minute(59).second(0).millisecond(0).toDate()
+const defaultDue = () => props.defaultDue ? fmtDateTime(props.defaultDue) : tz().add(7, 'day').format('YYYY-MM-DD 23:59')
 
 watch(visible, async (v) => {
   if (!v) return
   const e = props.editing
+  version = { updatedAt: e?.updatedAt, editDigest: e?.editDigest }
   Object.assign(form, {
     classGroupId: null,
     title: e?.title ?? '',
     body: e?.body ?? '',
     attachments: e ? [...e.attachments] : [],
-    dueAt: e ? new Date(e.dueAt) : defaultDue(),
+    dueAt: e ? fmtDateTime(e.dueAt) : defaultDue(),
     scored: e ? e.maxScore != null : false,
     maxScore: e?.maxScore ?? 100,
     submitType: e?.submitType ?? 'any',
@@ -56,6 +59,7 @@ watch(visible, async (v) => {
 })
 
 async function save(publish: boolean) {
+  if (uploading.value || saving.value) return
   if (!form.title.trim()) return ElMessage.warning(t('homework.form.titleRequired'))
   if (!form.dueAt) return ElMessage.warning(t('homework.form.dueRequired'))
   if (needGroup.value && !form.classGroupId) return ElMessage.warning(t('homework.form.groupRequired'))
@@ -63,7 +67,7 @@ async function save(publish: boolean) {
     title: form.title.trim(),
     body: form.body.trim() || null,
     attachments: form.attachments.map((f) => f.url),
-    dueAt: form.dueAt.toISOString(),
+    dueAt: props.editing && form.dueAt === fmtDateTime(props.editing.dueAt) ? props.editing.dueAt : toApi(form.dueAt.slice(0, 10), form.dueAt.slice(11)),
     allowLate: form.allowLate,
     allowResubmit: form.allowResubmit,
     submitType: form.submitType,
@@ -73,7 +77,7 @@ async function save(publish: boolean) {
   try {
     let id: number
     if (props.editing) {
-      await homeworkApi.update(props.editing.id, body)
+      version = await homeworkApi.update(props.editing.id, { ...body, ...version })
       id = props.editing.id
     } else {
       id = (await homeworkApi.create({ ...body, publish, ...(props.sessionId ? { sessionId: props.sessionId } : { classGroupId: props.classGroupId ?? form.classGroupId! }) })).id
@@ -102,11 +106,11 @@ async function save(publish: boolean) {
         <el-input v-model="form.body" type="textarea" :rows="4" maxlength="5000" show-word-limit :placeholder="t('homework.form.bodyPh')" />
       </el-form-item>
       <el-form-item :label="t('homework.form.attachments')">
-        <HwUpload v-model="form.attachments" />
+        <HwUpload v-if="visible" v-model="form.attachments" :disabled="saving" @update:uploading="uploading = $event" />
       </el-form-item>
       <div class="row2">
         <el-form-item :label="t('homework.form.dueAt')" required>
-          <el-date-picker v-model="form.dueAt" type="datetime" format="YYYY-MM-DD HH:mm" style="width: 100%" />
+          <el-date-picker v-model="form.dueAt" type="datetime" value-format="YYYY-MM-DD HH:mm" format="YYYY-MM-DD HH:mm" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="t('homework.form.submitType')">
           <el-radio-group v-model="form.submitType">
@@ -130,11 +134,11 @@ async function save(publish: boolean) {
     <template #footer>
       <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
       <template v-if="editing">
-        <el-button type="primary" :loading="saving" @click="save(false)">{{ t('common.save') }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="uploading" @click="save(false)">{{ t('common.save') }}</el-button>
       </template>
       <template v-else>
-        <el-button :loading="saving" @click="save(false)">{{ t('homework.form.saveDraft') }}</el-button>
-        <el-button type="primary" :loading="saving" @click="save(true)">{{ t('homework.form.publish') }}</el-button>
+        <el-button :loading="saving" :disabled="uploading" @click="save(false)">{{ t('homework.form.saveDraft') }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="uploading" @click="save(true)">{{ t('homework.form.publish') }}</el-button>
       </template>
     </template>
   </el-dialog>

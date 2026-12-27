@@ -57,6 +57,7 @@ export interface Admission {
 }
 
 export interface StudentDetail {
+  updatedAt: string
   /** 自定义档案字段的值 */
   customFields?: Record<string, string | number | boolean>
   id: number
@@ -140,7 +141,8 @@ export function examSessionLabel(d: string | null | undefined): string {
   const month = Number(d.slice(5, 7))
   const formattedMonth = locale === 'zh-CN' || locale === 'ja'
     ? month
-    : new Intl.DateTimeFormat(locale === 'pt' ? 'pt-BR' : locale, { month: 'short', timeZone: 'Asia/Tokyo' })
+    // 输入是日历月份，必须与下面构造日期的 UTC 一致，否则西半球会退到上个月。
+    : new Intl.DateTimeFormat(locale === 'pt' ? 'pt-BR' : locale, { month: 'short', timeZone: 'UTC' })
       .format(new Date(Date.UTC(Number(d.slice(0, 4)), month - 1, 1)))
   return t('students.messages.examSessionDate', { p1: d.slice(0, 4), p2: formattedMonth })
 }
@@ -156,6 +158,7 @@ export interface ExamEntry {
 export const emptyExamEntry = (): ExamEntry => ({ examDate: null, level: null, score: null, scores: {}, note: null })
 
 export interface StudentFormModel {
+  updatedAt?: string
   name: string
   nameAlt: string
   gender: string | null
@@ -220,6 +223,7 @@ const s = (v: string | null | undefined) => v ?? ''
 export function studentFormFromDetail(x: StudentDetail): StudentFormModel {
   const f = emptyStudentForm()
   Object.assign(f, {
+    updatedAt: x.updatedAt,
     name: x.name, nameAlt: s(x.nameAlt), gender: x.gender, birthday: d(x.birthday), phone: s(x.phone), phoneCn: s(x.phoneCn), wechat: s(x.wechat),
     qq: s(x.qq), email: s(x.email), address: s(x.address), emergencyName: s(x.emergencyName), emergencyRelation: s(x.emergencyRelation),
     emergencyPhone: s(x.emergencyPhone), nationality: x.nationality, visaStatus: x.visaStatus, arrivedAt: d(x.arrivedAt), enrollTerm: s(x.enrollTerm),
@@ -251,7 +255,8 @@ export function studentPayload(f: StudentFormModel) {
     const multi = filled.length > 1 || list.length > 1
     filled.forEach((e, i) => {
       const scores = Object.fromEntries(Object.entries(e.scores).filter(([, v]) => v != null && (v as unknown) !== '')) as Record<string, number>
-      exams.push({ examType, attempt: multi ? i + 1 : null, examDate: iso(e.examDate), level: e.level || null, score: e.score, scores, note: e.note })
+      exams.push({ examType, attempt: multi ? i + 1 : null, examDate: iso(e.examDate), level: e.level || null, score: e.score,
+        scores: Object.keys(e.scores).length ? scores : null, note: e.note })
     })
   }
   return {
@@ -268,9 +273,9 @@ export function studentPayload(f: StudentFormModel) {
 export const studentsApi = {
   list: (params: Record<string, unknown>) => api.get<Paged<StudentRow> & { scope: string }>('/students', params),
   get: (id: number) => api.get<StudentDetail>(`/students/${id}`),
-  create: (body: unknown) => api.post<{ id: number; studentNo: string; initialPassword: string }>('/students', body),
-  update: (id: number, body: unknown) => api.put(`/students/${id}`, body),
-  setStatus: (id: number, status: string, leftAt?: string | null) => api.post(`/students/${id}/status`, { status, leftAt }),
+  create: (body: unknown) => api.post<{ id: number; studentNo: string; initialPassword: string; updatedAt: string }>('/students', body),
+  update: (id: number, body: unknown) => api.put<{ updatedAt: string }>(`/students/${id}`, body),
+  setStatus: (id: number, status: string, leftAt?: string | null, updatedAt?: string) => api.post<{ updatedAt: string }>(`/students/${id}/status`, { status, leftAt, updatedAt }),
   resetPassword: (id: number) => api.post<{ studentNo: string; password: string }>(`/students/${id}/reset-portal-password`),
   remove: (id: number) => api.delete(`/students/${id}`),
   restore: (id: number) => api.post(`/students/${id}/restore`),

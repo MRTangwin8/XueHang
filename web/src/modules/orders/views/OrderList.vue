@@ -8,7 +8,8 @@ import CampusSelect from '@/components/CampusSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
-import { money, useIsMobile } from '@/utils/format'
+import { financeMoney as money } from '../financeMoney'
+import { useIsMobile } from '@/utils/format'
 import { fmtDate } from '@/utils/time'
 import OrderDrawer from '../components/OrderDrawer.vue'
 import { itemNames, ordersApi, type OrderRow } from '../api'
@@ -24,17 +25,23 @@ const canAll = computed(() => auth.can('order.all'))
 const rows = ref<OrderRow[]>([])
 const total = ref(0)
 const sums = ref<Record<string, { payable: number; paid: number; refunded: number; outstanding: number }>>({})
-const loading = ref(false)
+const loading = ref(false), failed = ref(false)
+let revision = 0
 
 async function load(params: Record<string, unknown>) {
+  const id = ++revision
   loading.value = true
+  failed.value = false
   try {
     const r = await ordersApi.list({ scope: canAll.value ? (params.scope ?? 'all') : 'mine', ...params })
+    if (id !== revision) return
     rows.value = r.items
     total.value = r.total
     sums.value = r.sums
+  } catch {
+    if (id === revision) { failed.value = true; rows.value = []; sums.value = {}; total.value = 0 }
   } finally {
-    loading.value = false
+    if (id === revision) loading.value = false
   }
 }
 const uf = useUrlFilters(['q', 'status', 'from', 'to', 'scope'], ['campusId', 'salesId', 'studentId'], load)
@@ -46,43 +53,19 @@ function open(row: OrderRow) {
   currentId.value = row.id
   drawer.value = true
 }
-/** 前两项名称，多出的只写数量；套餐自带的 VIP 课时行（名称为「套餐名 VIP」）不重复列出 */
+const amount = (n:number) => n.toLocaleString('en-US')
 const sumList = computed(() => Object.entries(sums.value))
 </script>
 
 <template>
   <div class="page">
-    <div class="stat-grid">
-      <template v-if="sumList.length">
-        <template v-for="[cur, v] in sumList" :key="cur">
-          <div class="stat">
-            <div class="stat-label">
-              {{ t('orders.messages.totalDue', { p1: dict.label('currencies', cur) }) }}
-            </div>
-            <div class="stat-value">
-              {{ money(v.payable, cur) }}
-            </div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">
-              {{ t('orders.messages.totalPaid', { p1: dict.label('currencies', cur) }) }}
-            </div>
-            <div class="stat-value" style="color: var(--el-color-success)">
-              {{ money(v.paid, cur) }}
-            </div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">
-              {{ t('orders.messages.outstanding3', { p1: dict.label('currencies', cur) }) }}
-            </div>
-            <div class="stat-value" style="color: var(--el-color-danger)">
-              {{ money(v.outstanding, cur) }}
-            </div>
-          </div>
-        </template>
-      </template>
-      <div v-else class="stat"><div class="stat-label">{{ t('orders.messages.totalDue2') }}</div><div class="stat-value">{{ money(0) }}</div></div>
-      <div class="stat"><div class="stat-label">{{ t('orders.messages.orders') }}</div><div class="stat-value">{{ total }}</div></div>
+    <div v-if="!failed&&!loading&&total" class="summary page-card">
+      <div v-for="[cur,v] in sumList" :key="cur">
+        <b>{{ cur }}</b><span>{{ t('orders.messages.amountDue') }} {{ amount(v.payable) }}</span>
+        <span class="text-success">{{ t('orders.messages.paid') }} {{ amount(v.paid) }}</span>
+        <span class="text-danger">{{ t('orders.messages.outstanding') }} {{ amount(v.outstanding) }}</span>
+      </div>
+      <b>{{ t('orders.messages.orders') }} {{ total }}</b>
     </div>
     <div class="page-card">
       <div class="toolbar">
@@ -115,7 +98,8 @@ const sumList = computed(() => Object.entries(sums.value))
         <el-button type="primary" icon="Search" @click="uf.search">{{ t('common.search') }}</el-button>
         <el-button @click="uf.reset">{{ t('common.reset') }}</el-button>
       </div>
-      <div v-if="isMobile" v-loading="loading" class="cards">
+      <el-alert v-if="failed" type="error" :title="t('orders.ux.failed')" :closable="false" />
+      <div v-else-if="isMobile" v-loading="loading" class="cards">
         <el-empty v-if="!rows.length && !loading" :description="t('orders.messages.noOrders')" />
         <div v-for="o in rows" :key="o.id" class="o-card" @click="open(o)">
           <div class="o-top">
@@ -134,8 +118,8 @@ const sumList = computed(() => Object.entries(sums.value))
         </div>
       </div>
       <el-table v-else v-loading="loading" :data="rows" class="click-rows" @row-click="open">
-        <el-table-column prop="orderNo" :label="t('orders.messages.orderNumber')" width="140" />
-        <el-table-column :label="t('orders.messages.student')" min-width="130">
+        <el-table-column :label="t('orders.messages.orderNumber')" width="135"><template #default="{ row }: any"><el-button link type="primary" @click.stop="open(row)">{{ row.orderNo }}</el-button><div class="muted">{{ row.currency }}</div></template></el-table-column>
+        <el-table-column :label="t('orders.messages.student')" min-width="110">
           <template #default="{ row }: any">{{ row.student.name }}<div class="muted">{{ row.student.studentNo }}</div></template>
         </el-table-column>
         <el-table-column :label="t('orders.messages.orderItems')" min-width="170">
@@ -146,19 +130,19 @@ const sumList = computed(() => Object.entries(sums.value))
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.amountDue')" width="110" align="right">
+        <el-table-column :label="t('orders.messages.amountDue')" width="100" align="right">
           <template #default="{ row }: any">
-            {{ money(row.payableAmount, row.currency) }}
+            {{ amount(row.payableAmount) }}
           </template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.paid')" width="110" align="right">
+        <el-table-column :label="t('orders.messages.paid')" width="100" align="right">
           <template #default="{ row }: any">
-            {{ money(row.paidAmount, row.currency) }}
+            {{ amount(row.paidAmount) }}
           </template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.refunded')" width="100" align="right">
+        <el-table-column :label="t('orders.messages.refunded')" width="95" align="right">
           <template #default="{ row }: any">
-            {{ row.refundedAmount ? money(row.refundedAmount, row.currency) : '' }}
+            {{ row.refundedAmount ? amount(row.refundedAmount) : '—' }}
           </template>
         </el-table-column>
         <el-table-column :label="t('common.status')" width="90">
@@ -171,8 +155,7 @@ const sumList = computed(() => Object.entries(sums.value))
             {{ fmtDate(row.signedAt) }}
           </template>
         </el-table-column>
-        <el-table-column :label="t('orders.messages.sales')" width="90"><template #default="{ row }: any">{{ row.sales?.name }}</template></el-table-column>
-        <el-table-column :label="t('common.campus')" width="100"><template #default="{ row }: any">{{ row.campus?.name }}</template></el-table-column>
+        <el-table-column :label="t('orders.messages.sales')+' / '+t('common.campus')" min-width="110"><template #default="{ row }: any">{{ row.sales?.name }}<div class="muted">{{ row.campus?.name }}</div></template></el-table-column>
         <template #empty><el-empty :description="t('orders.messages.noOrders')" /></template>
       </el-table>
       <div class="pager">
@@ -182,7 +165,7 @@ const sumList = computed(() => Object.entries(sums.value))
           :total="total"
           :page-sizes="[20, 50, 100]"
           :layout="isMobile ? 'total, prev, pager, next' : 'total, sizes, prev, pager, next'"
-          background
+          :pager-count="5" background
           @current-change="uf.setPage"
           @size-change="uf.setSize"
         />
@@ -193,6 +176,13 @@ const sumList = computed(() => Object.entries(sums.value))
 </template>
 
 <style scoped>
+.summary { display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap;padding:12px 16px;font-variant-numeric:tabular-nums }
+.summary div {display:flex;gap:6px 14px;flex-wrap:wrap}
+.summary span {white-space:nowrap}
+.click-rows,.cards { font-variant-numeric:tabular-nums }
+.cards :is(.c-top,.o-top) { flex-wrap:wrap; overflow-wrap:anywhere }
+.cards :is(.amt,.text-danger) { white-space:nowrap }
+
 .click-rows :deep(.el-table__row) { cursor: pointer; }
 .cards { display: grid; gap: 10px; min-height: 100px; }
 .o-card { border: 1px solid var(--xh-border); border-radius: 10px; padding: 12px; display: grid; gap: 5px; }

@@ -159,11 +159,9 @@ async function ack(id: number) {
       <!-- 测验 -->
       <section class="box solo">
         <h4>{{ t('learning.profile.quizTrend') }}</h4>
-        <template v-if="p.quiz.points.length">
-          <TrendChart :points="trend" />
-          <div v-if="p.quiz.pendingGrade" class="muted small">{{ t('learning.profile.quizPending', { n: p.quiz.pendingGrade }) }}</div>
-        </template>
-        <div v-else class="muted">{{ t('learning.profile.noQuiz') }}</div>
+        <TrendChart v-if="p.quiz.points.length" :points="trend" />
+        <div v-if="p.quiz.pendingGrade" class="muted small">{{ t('learning.profile.quizPending', { n: p.quiz.pendingGrade }) }}</div>
+        <div v-else-if="!p.quiz.points.length" class="muted">{{ t('learning.profile.noQuiz') }}</div>
         <template v-if="p.quiz.tags.length">
           <div class="sub">{{ t('learning.profile.wrongTags') }} <span class="muted small">{{ t('learning.profile.wrongTagsHint') }}</span></div>
           <div class="tags">

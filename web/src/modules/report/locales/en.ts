@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "The figures or interview details changed. Draft saved. Review the preview before publishing.",
     menu: {
       list: "Progress reports",
       edit: "Edit progress report",

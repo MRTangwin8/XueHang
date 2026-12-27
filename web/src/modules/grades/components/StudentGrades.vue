@@ -17,7 +17,8 @@ const props = defineProps<{ studentId?: number; portal?: boolean }>()
 const dict = useDict()
 const isMobile = useIsMobile()
 const list = ref<HistoryRow[]>([])
-const loading = ref(false)
+const compact = computed(() => props.portal && isMobile.value)
+const failed = ref(false), loading = ref(true)
 /** 学生端按「业务规则 → 学生端」决定是否显示名次 / 平均分 / 最好得分率；后台始终显示 */
 const show = computed(() => ({
   rank: !props.portal || dict.rules?.portalGradeShowRank !== false,
@@ -30,7 +31,7 @@ onMounted(async () => {
   loading.value = true
   try {
     list.value = props.portal ? await gradesApi.mine() : await gradesApi.student(props.studentId!)
-  } finally {
+  } catch { failed.value = true } finally {
     loading.value = false
   }
 })
@@ -59,7 +60,7 @@ const low = (r: HistoryRow, key: string) => {
 <template>
   <div v-loading="loading" class="sg">
     <template v-if="list.length">
-      <div class="stat-grid">
+      <div v-if="!compact" class="stat-grid">
         <div class="stat"><div class="stat-label">{{ t('grades.student.count') }}</div><div class="stat-value">{{ list.length }}</div></div>
         <div class="stat">
           <div class="stat-label">{{ t('grades.student.latest') }}</div>
@@ -74,9 +75,10 @@ const low = (r: HistoryRow, key: string) => {
           <div class="stat-value">{{ best ? `${pct(best.total, best.fullMark)}%` : '—' }}</div>
         </div>
       </div>
-      <TrendChart v-if="list.length > 1" :points="points" class="chart" />
+      <TrendChart v-if="!compact && list.length > 1" :points="points" class="chart" />
       <div class="hist">
-        <div v-for="r in recent" :key="r.assessmentId" class="h-card">
+        <template v-for="(r, index) in recent" :key="r.assessmentId">
+        <div class="h-card" :class="{ compact }">
           <div class="h-top">
             <div>
               <b>{{ r.name }}</b>
@@ -97,13 +99,19 @@ const low = (r: HistoryRow, key: string) => {
             <div v-for="s in r.conf.subjects" :key="s.key" class="sub">
               <span class="muted">{{ s.name }}</span>
               <b :class="low(r, s.key) && 'low'">{{ r.scores[s.key] ?? '—' }}</b>
-              <span class="muted small">/ {{ s.max }}<template v-if="show.avg && !isMobile && r.subjectAvg[s.key] != null"> · {{ t('grades.stats.avg') }} {{ r.subjectAvg[s.key] }}</template></span>
+              <span class="muted small">/ {{ s.max }}<template v-if="show.avg && (compact || !isMobile) && r.subjectAvg[s.key] != null"> · {{ t('grades.stats.avg') }} {{ r.subjectAvg[s.key] }}</template></span>
             </div>
           </div>
           <div v-if="r.comment" class="comment"><el-icon><ChatLineRound /></el-icon>{{ r.comment }}</div>
         </div>
+        <template v-if="compact && index === 0">
+          <small>{{ t('grades.student.count') }}: {{ list.length }}<template v-if="show.best && best"> · {{ t('grades.student.best') }}: {{ pct(best.total, best.fullMark) }}%</template></small>
+          <TrendChart v-if="list.length > 1" :points="points" class="chart" />
+        </template>
+        </template>
       </div>
     </template>
+    <el-alert v-else-if="failed" type="error" :title="t('academic.loadFailed')" :closable="false" />
     <el-empty v-else-if="!loading" :description="t('grades.student.empty')" :image-size="70" />
   </div>
 </template>
@@ -121,4 +129,8 @@ const low = (r: HistoryRow, key: string) => {
 .sub { display: flex; align-items: baseline; gap: 4px; }
 .sub b.low { color: var(--el-color-danger); }
 .comment { margin-top: 8px; padding: 6px 10px; background: var(--xh-primary-soft); border-radius: 8px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.compact { display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere }
+.compact .subs { order:1 }
+.compact .sub, .compact .h-top { flex-wrap:wrap }
+.hist { grid-template-columns:minmax(0,1fr) }
 </style>

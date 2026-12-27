@@ -9,7 +9,7 @@ import { audit } from '../../lib/audit'
 import { notifyStudent } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { andCampus, assertCampus, perm, staff, scopeWhere } from '../../plugins/auth'
-import { dateFilter } from './util'
+import { dateFilter, filterDate } from './util'
 
 /** 打印费文字：日元 / 人民币用符号，其他货币用「金额 + 自定义文字」 */
 const feeText = (n: number) => {
@@ -23,13 +23,13 @@ export default async function (app: FastifyInstance) {
   app.get('/prints', guard, async (req) => {
     const me = staff(req)
     const q = parse(
-      pageQuery.extend({ status: z.string().optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional(), q: z.string().optional(), campusId: z.coerce.number().int().optional() }),
+      pageQuery.extend({ status: z.string().optional(), from: filterDate, to: filterDate, q: z.string().optional(), campusId: z.coerce.number().int().optional() }),
       req.query,
     )
     const studentWhere: Prisma.StudentWhereInput = { ...(scopeWhere(me) as Prisma.StudentWhereInput) }
     andCampus(studentWhere, q.campusId)
-    if (q.q) studentWhere.OR = [{ name: { contains: q.q } }, { studentNo: { contains: q.q } }]
     const where: Prisma.PrintRequestWhereInput = { deletedAt: null, student: studentWhere }
+    if (q.q) where.OR = [{ fileName: { contains: q.q } }, { student: { name: { contains: q.q } } }, { student: { studentNo: { contains: q.q } } }]
     if (q.status) where.status = { in: q.status.split(',') }
     const df = dateFilter(q.from, q.to)
     if (df) where.submittedAt = df

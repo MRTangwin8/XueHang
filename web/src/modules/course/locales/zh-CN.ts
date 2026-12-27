@@ -1,5 +1,7 @@
 export default {
   course: {
+    loadFailed: '加载失败，请刷新重试',
+    noMatch: '没有符合条件的班课',
     menu: { list: '课程内容', space: '课程内容', portal: '我的课程', portalDetail: '课程内容' },
     list: {
       active: '进行中', finished: '已结课', searchPh: '搜索班课名称',

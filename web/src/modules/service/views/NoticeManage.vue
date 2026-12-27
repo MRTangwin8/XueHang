@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
-import { fmtDateTime } from '@/utils/time'
+import { dayjs, fmtDateTime, tz, TZ } from '@/utils/time'
 import { useDialogWidth, useIsMobile } from '@/utils/format'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
@@ -88,7 +88,7 @@ const empty = () => ({
   pinned: false,
   campusId: null as number | null,
   classGroupId: null as number | null,
-  publishedAt: null as Date | string | null,
+  updatedAt: undefined as string | undefined, publishedAt: null as string | null, initialTime: '',
 })
 const form = reactive(empty())
 /** 预览用（直接写 form.content 会触发 vue-tsc 3 的类型推断问题） */
@@ -113,7 +113,9 @@ function openEdit(n: Notice) {
     pinned: n.pinned,
     campusId: n.campusId,
     classGroupId: n.classGroupId ?? null,
-    publishedAt: n.publishedAt ? new Date(n.publishedAt) : null,
+    updatedAt: n.updatedAt,
+    publishedAt: n.publishedAt ? tz(n.publishedAt).format('YYYY-MM-DD HH:mm:ss') : null,
+    initialTime: n.publishedAt ? tz(n.publishedAt).format('YYYY-MM-DD HH:mm:ss') : '',
   })
   preview.value = false
   show.value = true
@@ -129,10 +131,14 @@ async function save() {
       pinned: form.pinned,
       campusId: form.classGroupId ? null : (form.campusId || null),
       classGroupId: form.classGroupId || null,
-      ...(form.publishedAt ? { publishedAt: form.publishedAt } : {}),
+      updatedAt: form.updatedAt,
+      publishedAt: form.publishedAt === form.initialTime ? undefined : form.publishedAt ? dayjs.tz(form.publishedAt, TZ).toISOString() : null,
     }
-    if (form.id) await noticeApi.update(form.id, body)
-    else await noticeApi.create(body)
+    if (form.id) {
+      const saved = await noticeApi.update(form.id, body)
+      const row = items.value.find(n => n.id === saved.id)
+      if (row) Object.assign(row, saved)
+    } else await noticeApi.create(body)
     ElMessage.success(tr('service.text.published'))
     show.value = false
     load()
@@ -142,12 +148,13 @@ async function save() {
 }
 async function remove(n: Notice) {
   await ElMessageBox.confirm(tr('service.text.deleteNotice', { v0: n.title }), tr('service.text.confirmDeletion'), { type: 'warning' })
-  await noticeApi.remove(n.id)
+  await noticeApi.remove(n.id, n.updatedAt)
   ElMessage.success(tr('common.deleted'))
   load()
 }
 async function togglePin(n: Notice) {
-  await noticeApi.update(n.id, {
+  const saved = await noticeApi.update(n.id, {
+    updatedAt: n.updatedAt,
     title: n.title,
     content: n.content,
     audience: n.audience,
@@ -156,6 +163,7 @@ async function togglePin(n: Notice) {
     classGroupId: n.classGroupId ?? null,
     publishedAt: n.publishedAt,
   })
+  Object.assign(n, saved)
   load()
 }
 
@@ -256,7 +264,7 @@ onMounted(() => {
         <el-form-item v-if="!form.classGroupId" :label="tr('service.text.recipients')" prop="audience"><DictSelect v-model="form.audience" dict="audiences" radio /></el-form-item>
         <el-form-item v-if="!form.classGroupId" :label="tr('common.campus')"><CampusSelect v-model="form.campusId" :placeholder="tr('common.allCampuses')" /></el-form-item>
         <el-form-item :label="tr('service.text.scheduledPublish')">
-          <el-date-picker v-model="form.publishedAt" type="datetime" clearable :placeholder="tr('service.text.scheduledPublishPh')" style="width: 100%" />
+          <el-date-picker v-model="form.publishedAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" clearable :placeholder="tr('service.text.scheduledPublishPh')" style="width: 100%" />
           <div class="muted">{{ tr('service.text.scheduledHint') }}</div>
         </el-form-item>
         <el-form-item :label="tr('service.text.pinned')"><el-switch v-model="form.pinned" /></el-form-item>

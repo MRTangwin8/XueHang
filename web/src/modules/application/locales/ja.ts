@@ -1,5 +1,15 @@
 export default {
   "application": {
+    noCertificates: "発行済みの証明書はありません。申請一覧で進捗を確認できます。",
+    absenceHint: "授業を欠席する場合は、まず先生に連絡してください。学校が認める事由で欠席する場合は、公欠届を提出してください。",
+    certKinds: "在学・卒業・卒業見込証明書",
+    issue: "発行へ",
+    review: "申請を審査",
+    awaitIssue: "承認済みです。発行権限のある職員の対応をお待ちください。",
+    issued: "証明書を発行しました",
+    standalone: "申請なしで発行",
+    byRequest: "申請に基づき発行",
+    unavailable: "この申請は発行対象外です。申請に戻って確認してください。",
     "menu": {
       "manage": "各種申請",
       "types": "申請種別の設定",
@@ -33,7 +43,9 @@ export default {
       "DONE": "手続き完了",
       "CANCELLED": "取下げ済み"
     },
+    "reassignHint": "現在の担当教員に変更します。対応できる担当教員がいない場合は、あなたが一次審査を行います。",
     "actions": {
+      "REASSIGN": "担当変更",
       "SUBMIT": "申請する",
       "RESUBMIT": "再申請",
       "APPROVE": "承認",

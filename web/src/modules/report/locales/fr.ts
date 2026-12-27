@@ -1,5 +1,6 @@
 export default {
   report: {
+    reviewChanges: "Les statistiques ou les entretiens ont changé. Brouillon enregistré. Vérifiez l’aperçu avant de publier.",
     menu: {
       list: "Bilans de progression",
       edit: "Modifier le bilan de progression",

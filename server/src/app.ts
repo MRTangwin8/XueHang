@@ -160,6 +160,7 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
     }
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
       if (err.code === 'P2002') return reply.status(409).send({ code: 'DUPLICATE', message: message('数据重复（唯一字段已存在）') })
+      if (err.code === 'P2034') return reply.status(409).send({ code: 'CONFLICT', message: message('数据刚被其他人修改，请重试') })
       if (err.code === 'P2025') return reply.status(404).send({ code: 'NOT_FOUND', message: message('记录不存在') })
       if (err.code === 'P2003') return reply.status(409).send({ code: 'FK', message: message('存在关联数据，无法操作') })
     }

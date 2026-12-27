@@ -2,6 +2,7 @@
 import { useI18n } from 'vue-i18n'
 /** 新建 / 编辑客户对话框。电话 / 微信 / QQ 失焦时查重。 */
 import { computed, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
@@ -19,6 +20,7 @@ const { t } = useI18n()
 const props = defineProps<{ customer?: Customer | null; scope?: 'mine' | 'pool' | 'all' }>()
 const visible = defineModel<boolean>({ default: false })
 const emit = defineEmits<{ saved: [c: Customer] }>()
+const router = useRouter()
 
 const auth = useAuth()
 const width = useDialogWidth('720px')
@@ -53,21 +55,25 @@ const blank = () => ({
   ownerId: null as number | null,
 })
 const form = reactive(blank())
+let updatedAt: string | undefined
 
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('crm.messages.nameRequired'), trigger: 'blur' }],
   phone: [
     {
-      validator: (_r, _v, cb) => (form.phone || form.wechat || form.qq || form.email ? cb() : cb(new Error(t('crm.messages.contactRequired')))),
+      validator: (_r, _v, cb) => (form.phone || form.wechat || form.qq || form.email || (props.customer && !props.customer.phone && !props.customer.wechat && !props.customer.qq && !props.customer.email) ? cb() : cb(new Error(t('crm.messages.contactRequired')))),
       trigger: 'blur',
     },
   ],
 }))
 
+let lookup = 0
 watch(visible, (v) => {
+  ++lookup
   if (!v) return
   dups.value = []
   Object.assign(form, blank())
+  updatedAt = props.customer?.updatedAt
   if (props.customer) {
     const c = props.customer
     Object.assign(form, {
@@ -87,14 +93,16 @@ watch(visible, (v) => {
 watch(() => [form.wechat, form.qq, form.email], () => formRef.value?.clearValidate('phone'))
 
 async function checkDup() {
+  const seq = ++lookup
   if (!form.phone && !form.wechat && !form.qq) {
     dups.value = []
     return
   }
   try {
-    dups.value = await crmApi.checkDuplicate({ phone: form.phone, wechat: form.wechat, qq: form.qq, excludeId: props.customer?.id })
+    const matches = await crmApi.checkDuplicate({ phone: form.phone, wechat: form.wechat, qq: form.qq, excludeId: props.customer?.id })
+    if (seq === lookup) dups.value = matches
   } catch {
-    dups.value = []
+    if (seq === lookup) dups.value = []
   }
 }
 
@@ -104,7 +112,8 @@ const matchLabel = computed<Record<string, string>>(() => ({
   qq: 'QQ',
 }))
 
-async function submit() {
+async function submit(follow = false) {
+  if (saving.value) return
   if (!(await formRef.value?.validate().catch(() => false))) return
   saving.value = true
   try {
@@ -112,7 +121,8 @@ async function submit() {
     const body: Record<string, unknown> = { ...rest, nextFollowAt: fromPicker(rest.nextFollowAt) }
     let c: Customer
     if (props.customer) {
-      c = await crmApi.updateCustomer(props.customer.id, body)
+      c = await crmApi.updateCustomer(props.customer.id, { ...body, updatedAt })
+      updatedAt = c.updatedAt
       ElMessage.success(t('common.saved'))
     } else {
       if (toPool) body.toPool = true
@@ -122,6 +132,12 @@ async function submit() {
     }
     visible.value = false
     emit('saved', c)
+    if (follow && c.ownerId) {
+      const route = router.currentRoute.value
+      if (['crm-customers', 'crm-all', 'crm-pool'].includes(String(route.name))) {
+        router.replace({ query: { ...route.query, id: c.id } })
+      } else router.push({ path: auth.can('crm.customer.view') ? '/crm/customers' : '/crm/all', query: { id: c.id } })
+    }
   } finally {
     saving.value = false
   }
@@ -151,17 +167,10 @@ async function submit() {
 
       <div class="grid">
         <el-form-item :label="t('crm.messages.name')" prop="name"><el-input v-model="form.name" maxlength="50" /></el-form-item>
-        <el-form-item :label="t('crm.messages.gender')"><DictSelect v-model="form.gender" dict="genders" radio /></el-form-item>
         <el-form-item :label="t('crm.messages.phone')" prop="phone"><el-input v-model="form.phone" :placeholder="t('crm.messages.contactRequired')" @blur="checkDup" /></el-form-item>
         <el-form-item :label="t('crm.messages.wechat')"><el-input v-model="form.wechat" @blur="checkDup" /></el-form-item>
         <el-form-item label="QQ"><el-input v-model="form.qq" @blur="checkDup" /></el-form-item>
         <el-form-item :label="t('crm.messages.email')"><el-input v-model="form.email" /></el-form-item>
-        <el-form-item :label="t('crm.messages.province')"><el-input v-model="form.province" /></el-form-item>
-        <el-form-item :label="t('crm.messages.city')"><el-input v-model="form.city" /></el-form-item>
-        <el-form-item :label="t('crm.messages.highestEducation')"><DictSelect v-model="form.education" dict="educations" /></el-form-item>
-        <el-form-item :label="t('crm.messages.currentOrFormerSchool')"><el-input v-model="form.currentSchool" /></el-form-item>
-        <el-form-item :label="t('crm.messages.subjectArea')"><DictSelect v-model="form.subjectCategory" dict="subjectCategories" /></el-form-item>
-        <el-form-item :label="t('crm.messages.targetInstitution')"><el-input v-model="form.targetSchool" /></el-form-item>
         <el-form-item :label="t('crm.messages.interestLevel')"><DictSelect v-model="form.intentLevel" dict="intentLevels" :clearable="false" /></el-form-item>
         <el-form-item v-if="isEdit" :label="t('common.status')">
           <DictTag v-if="form.status === 'SIGNED'" dict="customerStatuses" value="SIGNED" />
@@ -169,9 +178,6 @@ async function submit() {
         </el-form-item>
         <el-form-item :label="t('crm.messages.inquiryMethod')"><DictSelect v-model="form.source" dict="customerSources" /></el-form-item>
         <el-form-item :label="t('crm.messages.channel')"><ChannelSelect v-model="form.channelId" /></el-form-item>
-        <el-form-item :label="t('crm.menu.partnerOrganizations')">
-          <OrgSelect v-model="form.organizationId" :initial="customer?.organization ?? null" />
-        </el-form-item>
         <el-form-item :label="t('common.campus')">
           <CampusSelect v-model="form.campusId" :placeholder="t('crm.messages.selectACampus')" :clearable="false" />
         </el-form-item>
@@ -195,23 +201,41 @@ async function submit() {
           <UserSelect v-model="form.ownerId" :placeholder="t('crm.messages.defaultsToMe')" />
         </el-form-item>
       </template>
+      <details :key="String(visible)" :open="isEdit">
+        <summary>{{ t('common.more') }}</summary>
+        <div class="grid">
+        <el-form-item :label="t('crm.messages.gender')"><DictSelect v-model="form.gender" dict="genders" radio /></el-form-item>
+        <el-form-item :label="t('crm.messages.province')"><el-input v-model="form.province" /></el-form-item>
+        <el-form-item :label="t('crm.messages.city')"><el-input v-model="form.city" /></el-form-item>
+        <el-form-item :label="t('crm.messages.highestEducation')"><DictSelect v-model="form.education" dict="educations" /></el-form-item>
+        <el-form-item :label="t('crm.messages.currentOrFormerSchool')"><el-input v-model="form.currentSchool" /></el-form-item>
+        <el-form-item :label="t('crm.messages.subjectArea')"><DictSelect v-model="form.subjectCategory" dict="subjectCategories" /></el-form-item>
+        <el-form-item :label="t('crm.messages.targetInstitution')"><el-input v-model="form.targetSchool" /></el-form-item>
+        <el-form-item :label="t('crm.menu.partnerOrganizations')">
+          <OrgSelect v-model="form.organizationId" :initial="customer?.organization ?? null" />
+        </el-form-item>
+        </div>
+      </details>
       <p v-if="isEdit && customer" class="muted">{{
           t('crm.messages.createdByOwner', { v1: fmtDateTime(customer.createdAt), v2: customer.owner?.name ?? t('crm.messages.unassignedPool') })
       }}</p>
     </el-form>
     <template #footer>
       <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">{{ t('common.save') }}</el-button>
+      <el-button v-if="!isEdit && !form.toPool && auth.can(['crm.customer.view','crm.customer.all'])" :disabled="saving" @click="submit(true)">{{ t('crm.messages.saveFollow') }}</el-button>
+      <el-button type="primary" :loading="saving" @click="submit()">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+summary { padding: 10px 0; cursor: pointer; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
 .grid :deep(.el-select), .grid :deep(.el-date-editor) { width: 100%; }
 .dup-alert { margin-bottom: 14px; }
 .dup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 @media (max-width: 767px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0,1fr); }
+  .el-button { min-height: 44px; height: auto; white-space: normal; margin: 3px; }
 }
 </style>

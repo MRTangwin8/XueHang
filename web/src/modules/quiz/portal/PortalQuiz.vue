@@ -12,13 +12,15 @@ const route = useRoute()
 const router = useRouter()
 type Tab = 'papers' | 'wrong' | 'practice'
 const tab = ref<Tab>((['papers', 'wrong', 'practice'] as Tab[]).includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'papers')
-watch(tab, (v) => {
-  router.replace({ query: v === 'papers' ? {} : { tab: v } })
-  load()
-})
 
 // ---- 测验 ----
 const list = ref<PortalPaper[]>([])
+const page = ref(Math.max(1, Math.trunc(Number(route.query.page)) || 1))
+const total = ref(0)
+watch([tab, page], ([v, p]) => {
+  router.replace({ query: { tab: v === 'papers' ? undefined : v, page: p > 1 ? p : undefined } })
+  load()
+})
 const loading = ref(false)
 const starting = ref<number | null>(null)
 async function start(p: PortalPaper) {
@@ -93,24 +95,47 @@ async function practice() {
   }
 }
 
+const failed = ref(false)
+let request = 0
 async function load() {
+  const seq = ++request
+  failed.value = false
   loading.value = true
   try {
-    if (tab.value === 'papers') list.value = await portalQuizApi.papers()
-    else if (tab.value === 'wrong') {
-      wrong.value = await portalQuizApi.wrong()
+    if (tab.value === 'papers') {
+      const result = await portalQuizApi.papers(page.value)
+      if (seq !== request || result.page !== page.value) return
+      if (!result.items.length && page.value > 1) {
+        page.value = Math.max(1, Math.ceil(result.total / result.pageSize))
+        return
+      }
+      list.value = result.items
+      total.value = result.total
+    } else if (tab.value === 'wrong') {
+      const result = await portalQuizApi.wrong()
+      if (seq !== request) return
+      wrong.value = result
       picked.value = []
     } else {
-      ;[meta.value, history.value] = await Promise.all([portalQuizApi.practiceMeta(), portalQuizApi.history()])
+      const [options, runs] = await Promise.all([portalQuizApi.practiceMeta(), portalQuizApi.history()])
+      if (seq !== request) return
+      meta.value = options
+      history.value = runs
     }
+  } catch {
+    if (seq === request) failed.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 onMounted(async () => {
   await load()
-  // 练习功能开关：关闭时不显示后两个页签（错题本仍可看）
-  if (tab.value === 'papers') meta.value = await portalQuizApi.practiceMeta().catch(() => meta.value)
+  // 错题本仍可查看，只有自由练习页签受开关控制。
+  if (tab.value !== 'practice') {
+    const initial = meta.value
+    const options = await portalQuizApi.practiceMeta().catch(() => null)
+    if (meta.value === initial && options) meta.value = options
+  }
 })
 </script>
 
@@ -123,7 +148,8 @@ onMounted(async () => {
         ...(meta.enabled ? [{ value: 'practice', label: t('quiz.portal.tabPractice') }] : []),
       ]" class="tabs" />
 
-      <div v-loading="loading">
+      <el-button v-if="failed" link type="primary" @click="load">{{ t('service.text.sectionRetry') }}</el-button>
+      <div v-else v-loading="loading">
         <!-- 测验 -->
         <template v-if="tab === 'papers'">
           <div class="card-grid">
@@ -144,21 +170,22 @@ onMounted(async () => {
                 <template v-if="p.closeAt"> · {{ t('quiz.portal.closeAt', { time: fmtDateTime(p.closeAt) }) }}</template>
               </div>
               <div v-if="p.attempts.length" class="meta">
-                {{ t('quiz.portal.best', { n: p.best }) }}
+                {{ p.best == null ? t('quiz.results.grading') : t('quiz.portal.best', { n: `${p.best} / ${p.bestMaxScore}` }) }}
                 <template v-if="p.attemptsLeft != null"> · {{ t('quiz.portal.left', { n: p.attemptsLeft }) }}</template>
               </div>
               <div class="actions">
                 <el-button v-if="p.inProgressId" type="primary" @click="router.push(`/portal/quiz/attempt/${p.inProgressId}`)">{{ t('quiz.portal.continue') }}</el-button>
-                <el-button v-else-if="p.canStart" type="primary" :loading="starting === p.id" @click="start(p)">
+                <el-button v-else-if="p.canStart" type="primary" plain :loading="starting === p.id" @click="start(p)">
                   {{ p.attempts.length ? t('quiz.portal.retry') : t('quiz.portal.start') }}
                 </el-button>
                 <el-button v-for="a in p.attempts.slice(-3)" :key="a.id" @click="router.push(`/portal/quiz/attempt/${a.id}`)">
-                  {{ t('quiz.portal.result', { s: a.score, m: a.maxScore }) }}
+                  {{ a.needsGrading ? t('quiz.results.grading') : t('quiz.portal.result', { s: a.score, m: a.maxScore }) }}
                 </el-button>
               </div>
             </article>
           </div>
           <el-empty v-if="!loading && !list.length" :description="t('quiz.portal.empty')" />
+          <el-pagination v-if="total > 20" v-model:current-page="page" class="pager" layout="prev, pager, next" :total="total" :page-size="20" />
         </template>
 
         <!-- 错题本 -->
@@ -235,6 +262,8 @@ onMounted(async () => {
 
 <style scoped>
 .tabs { margin-bottom: 14px; }
+.item { margin-bottom: 0; overflow-wrap: anywhere; }
+.actions .el-button { margin: 0; height: auto; white-space: normal; }
 .item .title { margin: 0; font-size: 17px; }
 .tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }

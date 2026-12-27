@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Prisma } from '../../generated/prisma/client'
 import { prisma, type Tx } from '../../lib/prisma'
 import { badRequest, conflict, forbidden } from '../../lib/errors'
-import { parse, zId, zIdParam } from '../../lib/http'
+import { pageArgs, pageQuery, paged, parse, zId, zIdParam } from '../../lib/http'
 import { campusLimit, hasPerm, inCampus, perm, staff, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
 import { atomic } from '../academic/shared'
 import { normalizeUni } from '../students/service'
@@ -84,6 +84,7 @@ export default async function (app: FastifyInstance) {
     const data = { ...fields, materials: JSON.stringify(materials) }
     return atomic(async tx => {
       if (!!id !== !!version) throw stale()
+      if (id && !(await tx.admissionGuide.updateMany({ where: { id, version }, data: { version: { increment: 0 } } })).count) throw stale()
       const key = { university: data.university, year: data.year, faculty: data.faculty, department: data.department, round: data.round }
       if (await tx.admissionGuide.count({ where: { ...key, id: { not: id } } })) throw conflict('数据重复（唯一字段已存在）')
       if (id) {
@@ -117,7 +118,9 @@ export default async function (app: FastifyInstance) {
     const me = staff(req), { id: studentId } = parse(zIdParam, req.params)
     const { guideId, guideVersion, version, completed, ...fields } = parse(targetBody, req.body)
     return atomic(async tx => {
+      const locked = await tx.admissionGuide.updateMany({ where: { id: guideId, version: guideVersion }, data: { version: { increment: 0 } } })
       if (!await tx.student.count({ where: { ...scope(me), id: studentId } })) throw forbidden()
+      if (!locked.count) throw stale()
       const guide = await tx.admissionGuide.findFirst({ where: { id: guideId, version: guideVersion } })
       if (!guide || (!version && guide.archived)) throw stale()
       const items: string[] = JSON.parse(guide.materials)
@@ -133,11 +136,51 @@ export default async function (app: FastifyInstance) {
       return { id }
     })
   })
+  const filters = pageQuery.extend({ academicYear: z.coerce.number().int().positive().optional(), status: z.string().trim().min(1).max(30).default('ENROLLED') })
+  const within = (me: StaffPrincipal, q: z.infer<typeof filters>) => ({ ...scope(me), academicYear: q.academicYear, status: q.status === 'ALL' ? undefined : q.status })
+  app.get('/choices', advisor, async req => {
+    const q = parse(filters.extend({ q: z.string().trim().max(100).optional() }), req.query)
+    const search = { contains: q.q ?? '' }
+    return prisma.student.findMany({ where: { ...within(staff(req), q), AND: [{ OR: [{ name: search }, { studentNo: search }] }] },
+      select: { ...person, _count: { select: { targets: true } } }, orderBy: { studentNo: 'asc' }, take: listLimit })
+  })
+  app.get('/report', advisor, async req => {
+    const q = parse(filters.extend({ year: z.coerce.number().int().optional(), teacher: zId.optional(), university: text.optional(), faculty: text.optional(),
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), day: date.optional(), order: z.enum(['asc', 'desc']).optional() }), req.query)
+    const rows = await prisma.admissionTarget.findMany({ where: { student: within(staff(req), q) }, orderBy: [{ student: { studentNo: 'asc' } }, { id: 'desc' }],
+      select: { status: true, student: { select: { ...person, mainTeacher: { select: { id: true, name: true } } } },
+        guide: { select: { year: true, university: true, faculty: true, department: true, round: true, opens: true, deadline: true, exam: true, interview: true, result: true } } } })
+    const teachers = new Map<number, string>(), years = new Set<number>(), universities = new Set<string>(), faculties = new Set<string>()
+    const people = new Set<number>(), counts: Record<string, number> = {}
+    type Row = typeof rows[number]
+    const details: { s: Row['student']; guide: Row['guide']; status: string; date?: string; key?: string }[] = []
+    for (const { student: s, guide, status } of rows) {
+      years.add(guide.year)
+      universities.add(guide.university)
+      if (!q.university || q.university === guide.university) faculties.add(guide.faculty)
+      if (s.mainTeacher) teachers.set(s.mainTeacher.id, s.mainTeacher.name)
+      if (q.teacher && s.mainTeacher?.id !== q.teacher || q.year && guide.year !== q.year || q.university && guide.university !== q.university || q.faculty && guide.faculty !== q.faculty) continue
+      if (!q.month) {
+        if (status === 'PASSED') { people.add(s.id); details.push({ s, guide, status }) }
+      } else if (status !== 'WITHDRAWN') {
+        for (const key of ['opens', 'deadline', 'exam', 'interview', 'result'] as const) {
+          const date = guide[key]
+          if (!date?.startsWith(q.month)) continue
+          counts[date] = (counts[date] ?? 0) + 1
+          if (!q.day || q.day === date) details.push({ s, guide, status, date, key })
+        }
+      }
+    }
+    if (q.month) details.sort((a, b) => a.date!.localeCompare(b.date!) * (q.order === 'desc' ? -1 : 1))
+    const { skip, take } = pageArgs(q)
+    return { ...paged(details.slice(skip, skip + take), details.length, q), people: people.size, counts,
+      years: [...years], universities: [...universities], faculties: [...faculties], teachers: [...teachers] }
+  })
   app.get('/overview', advisor, async req => {
     const me = staff(req), q = parse(z.object({ year: z.coerce.number().int().optional(), academicYear: z.coerce.number().int().positive().optional(),
       status: z.string().trim().min(1).max(30).default('ENROLLED') }), req.query)
-    const students = await prisma.student.findMany({ take: listLimit, where: { ...scope(me), academicYear: q.academicYear, status: q.status === 'ALL' ? undefined : q.status }, select: { ...person, mainTeacher: { select: { id: true, name: true } },
-      targets: { take: 100, orderBy: [{ guide: { year: 'desc' } }, { id: 'desc' }], where: { guide: { year: q.year } }, select: { status: true, tier: true, guide: { select: { year: true, university: true, faculty: true, department: true,
+    const students = await prisma.student.findMany({ where: { ...scope(me), academicYear: q.academicYear, status: q.status === 'ALL' ? undefined : q.status }, select: { ...person, mainTeacher: { select: { id: true, name: true } },
+      targets: { orderBy: [{ guide: { year: 'desc' } }, { id: 'desc' }], where: { guide: { year: q.year } }, select: { status: true, tier: true, guide: { select: { year: true, university: true, faculty: true, department: true,
         round: true, opens: true, deadline: true, exam: true, interview: true, result: true } } } },
     }, orderBy: { studentNo: 'asc' } })
     return students

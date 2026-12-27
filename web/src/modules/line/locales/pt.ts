@@ -25,10 +25,10 @@ export default {
     copied: "URL copiada",
     copyManual: "Copie manualmente a URL acima",
     hook: "Cole o endereço em Webhook URL e ative Use webhook. Ative as notificações e clique em Verify.",
-    noSite: "Primeiro informe a URL do sistema em Configurações do sistema → E-mail.",
+    noSite: "Primeiro informe a URL do sistema em Configurações de e-mail (SMTP).",
     third: "3. Escolher e ativar notificações",
     enabled: "Ativar notificações do LINE",
-    privacy: "Lembretes de aula e avisos exibem título e texto. As demais notificações mostram apenas a categoria e o link de acesso.",
+    privacy: "Os lembretes de aula mostram o título e o texto. Os avisos da turma mostram apenas o título. As demais notificações mostram apenas a categoria e o link de acesso.",
     kinds: {
       schedule: "Alterações de aula e lembretes",
       notice: "Avisos",

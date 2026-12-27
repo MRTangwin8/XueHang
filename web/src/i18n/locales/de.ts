@@ -67,7 +67,7 @@ export default {
     "crmStats": "Akquise-Statistik",
     "channels": "Kanäle & Partner",
     "intake": "Aufnahmeverfahren",
-    "students": "Aktive Lernende",
+    "students": "Aktive Schüler",
     "residence": "Aufenthalt",
     "billing": "Aufträge & Zahlungen",
     "products": "Gebührenposten",
@@ -94,6 +94,7 @@ export default {
     "weakPassword": "Ihr Passwort ist zu einfach (mindestens 8 Zeichen mit Buchstaben und Zahlen). Ändern Sie es bitte bald, um Ihr Konto zu schützen.",
     "changeNow": "Jetzt ändern",
     "readOnlyBanner": "Schreibgeschütztes Demokonto: Alle Seiten können angesehen werden, Änderungen lassen sich jedoch nicht speichern.",
+    readOnlyScheduleBanner: "Schreibgeschütztes Demokonto: Sie können die Unterrichtsplanung ausprobieren. Andere Änderungen werden nicht gespeichert.",
     "studentPortal": "Schülerportal",
     "signOut": "Abmelden"
   },
@@ -129,6 +130,8 @@ export default {
     "steps": { "welcome": "Willkommen", "database": "Datenbank", "site": "Standort und Campus", "admin": "Administrator", "running": "Installation" },
     "welcomeTitle": "Willkommen bei Xuehang", "tokenHelp": "Der Code steht in der Serverkonsole und in server/.install-token.", "token": "Einrichtungscode",
     "tokenRequired": "Geben Sie den Code ein", "environment": "Umgebungsprüfung", "environmentBlocked": "Beheben Sie die Probleme und versuchen Sie es erneut.",
+    "nodeRequirement": "Verwenden Sie Node.js 22.x ab 22.12 oder Version 24 oder höher.",
+    "demoCampuses": "Anstelle des zuvor eingegebenen Standorts werden die vier voreingestellten Demostandorte verwendet.",
     "nodeVersion": "Node.js-Version", "serverWritable": "Serververzeichnis beschreibbar", "prismaWritable": "Prisma-Verzeichnis beschreibbar",
     "platform": "Plattform", "passed": "Bestanden", "failed": "Fehlgeschlagen", "databaseTitle": "Datenbank auswählen",
     "sqliteHelp": "Ohne Konfiguration, für Tests und kleine Installationen.",
@@ -168,8 +171,11 @@ export default {
     "forgotPassword": "Passwort wiederherstellen",
     "resetPassword": "Passwort zurücksetzen",
     "login": "Anmelden",
-    "studentLogin": "Anmeldung für Lernende",
+    "studentLogin": "Anmeldung für Schüler",
     "forbiddenTitle": "Zugriff verweigert",
+    "goBack": "Zurück zur vorherigen Seite",
+    "staffHome": "Zurück zur Übersicht",
+    "studentHome": "Zurück zur Schülerstartseite",
     "forbiddenDesc": "Ihr Konto hat keinen Zugriff auf diese Seite. Wenden Sie sich an die Administration.",
     "notFoundDesc": "Seite nicht gefunden",
     "backHome": "Zur Startseite"
@@ -183,7 +189,7 @@ export default {
     "teacher": "Lehrkraft auswählen",
     "staff": "Mitarbeiter auswählen",
     "student": "Nach Name oder Schülernummer suchen",
-    "room": "Unterrichtsraum auswählen",
+    "room": "Raum auswählen",
     "campus": "Alle Standorte"
   },
   "site": {

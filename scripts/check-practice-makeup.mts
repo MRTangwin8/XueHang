@@ -374,6 +374,12 @@ try {
     note: 'Please watch the recording and finish homework.',
     links: [{ title: 'Class Video', url: 'https://video.example.com/lesson1' }],
   })
+  const packPath = `makeup/sessions/${sessionMain.id}`
+  const originalPack = (await request(subTeacher.token, 'GET', packPath)).pack
+  await request(mainTeacher.token, 'PUT', packPath, { updatedAt: null, note: 'stale' }, 409)
+  const savedPack = await request(mainTeacher.token, 'PUT', packPath, originalPack)
+  await request(subTeacher.token, 'PUT', packPath, { ...originalPack, links: [] }, 409)
+  assert.equal((await request(subTeacher.token, 'GET', packPath)).pack.updatedAt, savedPack.updatedAt)
   const pubUnit = await db.courseUnit.create({
     data: { classGroupId: group1.id, sessionId: sessionMain.id, title: 'Unit 1 Published', hidden: false, publishedAt: new Date(now - 3600_000) },
   })
@@ -410,6 +416,10 @@ try {
   assert.ok(!('links' in listA[0]))
 
   // 缺席学员能看完整内容和录像链接；草稿单元不在其中
+  const modules = RULES.portalModules
+  RULES.portalModules = modules.filter(m => m !== 'homework')
+  assert.deepEqual((await request(stuA.token, 'GET', `makeup/portal/${sessionMain.id}`)).assignments, [])
+  RULES.portalModules = modules
   const detailA = await request(stuA.token, 'GET', `makeup/portal/${sessionMain.id}`)
   assert.equal(detailA.note, 'Please watch the recording and finish homework.')
   assert.equal(detailA.links.length, 1)
@@ -480,7 +490,12 @@ try {
     links: [],
   })
   assert.equal(await scanMakeupNotifications(), 0) // 还没点名缺席，不通知
+  await db.attendance.create({ data: { sessionId: sessionSecond.id, studentId: stuC.id, status: 'ABSENT' } })
+  assert.deepEqual((await request(mainTeacher.token, 'GET', `makeup/sessions/${sessionSecond.id}`)).students, [])
   await db.attendance.create({ data: { sessionId: sessionSecond.id, studentId: stuB.id, status: 'ABSENT' } })
+  await db.$executeRawUnsafe("CREATE TRIGGER fail_makeup BEFORE INSERT ON Notification BEGIN SELECT RAISE(ABORT, 'test'); END")
+  try { await assert.rejects(scanMakeupNotifications()) } finally { await db.$executeRawUnsafe('DROP TRIGGER fail_makeup') }
+  assert.equal(await db.makeupProgress.count({ where: { sessionId: sessionSecond.id, notifiedAt: { not: null } } }), 0)
   assert.equal(await scanMakeupNotifications(), 1)
   assert.equal(await scanMakeupNotifications(), 0)
   assert.equal(await db.notification.count({ where: { studentId: stuB.id, link: `/portal/makeup/${sessionSecond.id}` } }), 1)
@@ -522,6 +537,12 @@ try {
   })
   assert.equal(await scanMakeupNotifications(), 0)
   assert.deepEqual(await request(stuA.token, 'GET', 'makeup/portal/list'), [])
+  await db.session.createMany({ data: Array.from({ length: 301 }, (_, i) => ({ campusId: east.id, kind: 'CLASS', classGroupId: group1.id,
+    title: 'Empty ' + i, startAt: new Date(now - 3600000), endAt: new Date(now - 1000) })) })
+  const empty = await db.session.findMany({ where: { title: { startsWith: 'Empty ' } } })
+  await db.attendance.createMany({ data: empty.map(s => ({ studentId: stuA.id, sessionId: s.id, status: 'ABSENT' })) })
+  await db.makeupPack.create({ data: { sessionId: empty.at(-1)!.id, note: 'Last page' } })
+  assert.equal(await scanMakeupNotifications(), 1)
   const histWithOld = await request(stuA.token, 'GET', 'makeup/portal/list?all=1')
   assert.ok(histWithOld.some((x: { sessionId: number }) => x.sessionId === sessionOld.id))
 

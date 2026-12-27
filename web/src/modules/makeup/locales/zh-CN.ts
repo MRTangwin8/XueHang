@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "加载失败，请刷新重试",
+    go: "去补课",
+    backTodo: "返回待补课",
     menu: {
       portal: '缺席补课',
       portalDetail: '补课详情',

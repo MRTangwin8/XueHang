@@ -1,4 +1,4 @@
-import { hiddenNotices, noticeText } from './notices'
+import { visibleNotifications, noticeText } from './notices'
 import { settings as lineSettings } from '../line/service'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -120,22 +120,21 @@ export default async function (app: FastifyInstance) {
   // ---------------- 站内通知 ----------------
   app.get('/notifications', { preHandler: anyUser }, async (req) => {
     const p = req.user
-    const where: Prisma.NotificationWhereInput = p.type === 'staff' ? { userId: p.id } : { studentId: p.id }
-    const hidden = hiddenNotices(p.type)
-    if (hidden.length) where.title = { notIn: hidden }
+    const { before } = parse(z.object({ before: z.coerce.number().int().positive().optional() }), req.query)
+    const where = visibleNotifications(p)
     const [items, unread] = await Promise.all([
-      prisma.notification.findMany({ where, orderBy: { id: 'desc' }, take: 50 }),
+      prisma.notification.findMany({ where: { ...where, ...(before && { id: { lt: before } }) }, orderBy: { id: 'desc' }, take: 51 }),
       prisma.notification.count({ where: { ...where, readAt: null } }),
     ])
     const lang = pickLang(req.headers['accept-language'])
-    return { items: items.map(n => noticeText(n, lang)), unread }
+    return { items: items.slice(0, 50).map(n => noticeText(n, lang)), unread, hasMore: items.length > 50 }
   })
 
   app.post('/notifications/:id/read', { preHandler: anyUser }, async (req) => {
     const { id } = parse(zIdParam, req.params)
     const p = req.user
     await prisma.notification.updateMany({
-      where: { id, ...(p.type === 'staff' ? { userId: p.id } : { studentId: p.id }) },
+      where: { id, ...visibleNotifications(p) },
       data: { readAt: new Date() },
     })
     return { ok: true }
@@ -144,7 +143,7 @@ export default async function (app: FastifyInstance) {
   app.post('/notifications/read-all', { preHandler: anyUser }, async (req) => {
     const p = req.user
     await prisma.notification.updateMany({
-      where: { readAt: null, ...(p.type === 'staff' ? { userId: p.id } : { studentId: p.id }) },
+      where: { readAt: null, ...visibleNotifications(p) },
       data: { readAt: new Date() },
     })
     return { ok: true }

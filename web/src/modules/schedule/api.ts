@@ -7,6 +7,7 @@ export type EditScope = 'one' | 'following' | 'all'
 export interface Ref { id: number; name: string }
 
 export interface SessionItem {
+  updatedAt?: string
   id: number
   campusId: number
   kind: SessionKind
@@ -73,7 +74,7 @@ export interface ConflictInfo {
 export interface Room {
   id: number
   campusId: number
-  campus?: Ref
+  campus?: Ref & { timezone?: string }
   name: string
   building: string | null
   capacity: number
@@ -104,6 +105,7 @@ export interface ClassGroup {
   studentCount: number
   sessionCount: number
 }
+export type ClassPresetSource = Pick<ClassGroup, 'id' | 'campusId' | 'teacherId' | 'defaultRoomId' | 'startDate' | 'endDate'>
 export interface ClassStudent { id: number; name: string; studentNo: string; status: string; phone: string | null; joinedAt: string }
 export interface ClassDetail extends Omit<ClassGroup, 'studentCount' | 'sessionCount'> {
   students: ClassStudent[]
@@ -113,8 +115,9 @@ export interface ClassDetail extends Omit<ClassGroup, 'studentCount' | 'sessionC
 
 export interface VipPackage {
   id: number
+  updatedAt?: string
   studentId: number
-  student: Ref & { studentNo: string; campusId: number; campus: Ref }
+  student: Ref & { studentNo: string; deletedAt?: string | null; campusId: number; campus: Ref }
   orderId: number | null
   order: { id: number; orderNo: string } | null
   name: string
@@ -138,6 +141,8 @@ export interface VipDetail extends VipPackage { sessions: SessionItem[] }
 /** 新建课次对话框的预填值 */
 export interface SessionPreset {
   repeat?: boolean
+  classEnd?: string
+  useClassRoom?: boolean
   note?: string
   hours?: number
   kind?: SessionKind
@@ -194,14 +199,18 @@ export interface PlanItem {
   date: string; weekday: number; status: 'OK' | 'HOLIDAY' | 'CONFLICT'; included: boolean; conflicts: ConflictInfo[]
 }
 export interface Plan {
+  expiryWarning?: { until: string; dates: string[] }
   items: PlanItem[]; count: number; hours: number; remaining?: number; endDate: string | null; short?: number
   rooms: { id: number; busy: number }[]
+  retained?: { date: string; reason: string }[]
   changes?: { moved: number; created: number; cancelled: number; kept: number }
   timezone: string
   day: { date: string; busy: { hidden?: boolean; startAt: string; endAt: string; title: string; reasons: ConflictReason[]; mine: boolean }[] }
 }
 export interface CalendarFeed { path: string | null; lastUsedAt: string | null }
 export interface UpdatePayload {
+  updatedAt?: string
+  clearCheckin?: boolean
   /** false = 不通知学员和老师 */
   notify?: boolean
   repeat?: Repeat
@@ -229,17 +238,17 @@ export const scheduleApi = {
   session: (id: number) => api.get<SessionDetail>(`/schedule/sessions/${id}`),
   plan: (body: PlanInput) => api.post<Plan>('/schedule/sessions/plan', body, silent),
   create: (body: PlanInput) => api.post('/schedule/sessions', body, silent),
-  update: (id: number, body: UpdatePayload) => api.put<{ updated: number; skipped: number; hoursDelta: number }>(`/schedule/sessions/${id}`, body, silent),
+  update: (id: number, body: UpdatePayload) => api.put<{ updatedAt: string; updated: number; skipped: number; hoursDelta: number }>(`/schedule/sessions/${id}`, body, silent),
   /** 本人的日历订阅链接 */
   calendar: () => api.get<CalendarFeed>('/schedule/calendar'),
   renewCalendar: () => api.post<CalendarFeed>('/schedule/calendar', {}),
   stopCalendar: () => api.delete<CalendarFeed>('/schedule/calendar'),
-  cancel: (id: number, body: { scope: EditScope; reason?: string; notify?: boolean }) => api.post<{ cancelled: number; skipped: number; releasedHours: number }>(`/schedule/sessions/${id}/cancel`, body),
-  confirm: (id: number) => api.post(`/schedule/sessions/${id}/confirm`, {}),
+  cancel: (id: number, body: { scope: EditScope; updatedAt?: string; expectedStatus?: SessionStatus; reason?: string; notify?: boolean }) => api.post<{ cancelled: number; skipped: number; releasedHours: number }>(`/schedule/sessions/${id}/cancel`, body),
+  confirm: (id: number, updatedAt?: string) => api.post(`/schedule/sessions/${id}/confirm`, { updatedAt }),
   checkIn: (id: number) => api.post<{ checkInAt: string }>(`/schedule/sessions/${id}/check-in`, {}),
   checkOut: (id: number) => api.post<{ checkOutAt: string }>(`/schedule/sessions/${id}/check-out`, {}),
-  setCheck: (id: number, b: { checkInAt: string | null; checkOutAt: string | null }) => api.put(`/schedule/sessions/${id}/check`, b),
-  saveRecord: (id: number, body: { content: string; homework?: string | null; performance?: string | null; studentVisible?: boolean }) => api.put<LessonRecord>(`/schedule/sessions/${id}/record`, body),
+  setCheck: (id: number, b: { updatedAt?: string; checkInAt: string | null; checkOutAt: string | null }) => api.put<{ updatedAt: string }>(`/schedule/sessions/${id}/check`, b),
+  saveRecord: (id: number, body: { updatedAt?: string | null; content: string; homework?: string | null; performance?: string | null; studentVisible?: boolean }) => api.put<LessonRecord>(`/schedule/sessions/${id}/record`, body),
 
   // 教室
   rooms: (campusId?: number | null, includeInactive = false) => api.get<Room[]>('/schedule/rooms', clean({ campusId, includeInactive: includeInactive || undefined })),
@@ -250,7 +259,7 @@ export const scheduleApi = {
   // 班课
   classes: (q: Record<string, unknown>) => api.get<Paged<ClassGroup>>('/schedule/classes', clean(q)),
   classDetail: (id: number) => api.get<ClassDetail>(`/schedule/classes/${id}`),
-  saveClass: (body: Record<string, unknown>, id?: number) => (id ? api.put(`/schedule/classes/${id}`, body) : api.post('/schedule/classes', body)),
+  saveClass: (body: Record<string, unknown>, id?: number) => (id ? api.put<ClassPresetSource>(`/schedule/classes/${id}`, body) : api.post<ClassPresetSource>('/schedule/classes', body)),
   deleteClass: (id: number) => api.delete(`/schedule/classes/${id}`),
   addClassStudents: (id: number, studentIds: number[]) => api.post<{ added: number }>(`/schedule/classes/${id}/students`, { studentIds }),
   removeClassStudent: (id: number, studentId: number) => api.delete(`/schedule/classes/${id}/students/${studentId}`),
@@ -269,6 +278,7 @@ export const scheduleApi = {
 
 // ---------------- 学生端 ----------------
 export interface PortalSession {
+  updatedAt?: string
   id: number
   title: string
   startAt: string
@@ -299,6 +309,7 @@ export interface PortalPackage {
 }
 /** 学生端「我的课表」中的一节课 */
 export interface TimetableItem {
+  updatedAt?: string
   id: number
   kind: 'CLASS' | 'VIP'
   title: string
@@ -317,5 +328,5 @@ export interface TimetableItem {
 export const portalApi = {
   timetable: (from: string, to: string) => api.get<TimetableItem[]>('/schedule/portal/timetable', { from, to }),
   vip: () => api.get<{ autoConfirmEnabled: boolean; autoConfirmHours: number; studentCanConfirm: boolean; packages: PortalPackage[] }>('/schedule/portal/vip'),
-  confirm: (id: number) => api.post(`/schedule/portal/sessions/${id}/confirm`, {}),
+  confirm: (id: number, updatedAt?: string) => api.post(`/schedule/portal/sessions/${id}/confirm`, { updatedAt }),
 }

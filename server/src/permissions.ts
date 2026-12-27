@@ -52,7 +52,7 @@ export const PERMISSIONS: PermGroup[] = [
       { code: 'student.edit', name: '编辑学员档案' },
       { code: 'order.view', name: '订单记录 / 缴费明细（本人）' },
       { code: 'order.all', name: '订单记录 / 缴费明细（全部）' },
-      { code: 'order.pay', name: '登记缴费' },
+      { code: 'order.pay', name: '登记到账' },
       { code: 'order.refund', name: '退费' },
       { code: 'order.billing', name: '请求书 / 领收书设置（开具方、收款账户、编号）' },
       { code: 'product.manage', name: '单期课程 / 套餐课程管理' },

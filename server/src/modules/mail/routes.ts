@@ -15,6 +15,7 @@ export default async function (app: FastifyInstance) {
     if (staff(req).readOnly) {
       return {
         ...cfg,
+        versions: undefined,
         host: cfg.host ? 'smtp.example.com' : '',
         user: cfg.user ? 'user@example.com' : '',
         fromName: cfg.fromName ? 'Example' : '',

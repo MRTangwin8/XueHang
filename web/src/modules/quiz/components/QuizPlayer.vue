@@ -11,16 +11,17 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useIsMobile } from '@/utils/format'
 import AudioBox from './AudioBox.vue'
-import { richText, type AttemptItem, type AttemptView, type CheckResult, type SaveAnswer } from '../api'
+import { richText, type AttemptItem, type AttemptView, type CheckResult, type SaveAnswer, type SaveResult } from '../api'
+import { restoreAnswer, type Cache, type LocalAnswers } from '../pending'
 
 const props = defineProps<{
   load: () => Promise<AttemptView>
-  save: (answers: SaveAnswer[]) => Promise<unknown>
+  save: (answers: SaveAnswer[]) => Promise<SaveResult>
   submit: (answers: SaveAnswer[]) => Promise<AttemptView>
   /** 本地暂存的键（每次作答唯一） */
   storageKey: string
   /** 即时反馈：逐题核对 */
-  check?: (itemId: number, answer: string[] | null) => Promise<CheckResult>
+  check?: (itemId: number, answer: string[] | null, base: string[] | null) => Promise<CheckResult>
   /** 测验限制音频播放次数时，每次播放前向服务器登记 */
   play?: (itemId: number, kind: 'audio' | 'gaudio') => Promise<{ used: number }>
 }>()
@@ -32,13 +33,19 @@ const view = ref<AttemptView | null>(null)
 const loading = ref(true)
 const answers = reactive<Record<number, string[] | null>>({})
 const dirty = new Set<number>()
+const bases: LocalAnswers = {}
+const conflicts = reactive(new Set<number>())
+const disputed = computed(() => items.value.filter(it => conflicts.has(it.id)))
 const flagged = reactive(new Set<number>())
 const current = ref(0)
 const saveState = ref<'idle' | 'saving' | 'saved' | 'offline'>('idle')
 const submitting = ref(false)
-const checking = ref(false)
+const checking = ref<number | null>(null)
 const showMaterial = ref(true)
 const cardOpen = ref(false)
+let autoAttempts = 0
+let nextRetry = 0
+let disposed = false
 let clockOffset = 0
 const remaining = ref<number | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
@@ -56,23 +63,28 @@ const itemById = (id: number) => items.value.find((x) => x.id === id)
 const isChecked = (it: AttemptItem) => !!it.checkedAt
 const answeredCount = computed(() => items.value.filter((i) => answered(i.id)).length)
 const answered = (id: number) => !!answers[id]?.length && !!answers[id]![0]?.toString().trim()
-const canCheckItem = (it: AttemptItem) => instantMode.value && inProgress.value && it.type !== 'essay' && !isChecked(it) && answered(it.id)
+const canCheckItem = (it: AttemptItem) => instantMode.value && inProgress.value && it.type !== 'essay' && !isChecked(it) && !conflicts.has(it.id) && answered(it.id)
 
-function readLocal(): Record<number, string[] | null> {
+function readLocal(): Cache {
   try {
-    return JSON.parse(localStorage.getItem(props.storageKey) || '{}')
+    return JSON.parse(localStorage.getItem(props.storageKey) || '{}') ?? {}
   } catch {
     return {}
   }
 }
+const pendingAnswers = () => Object.fromEntries([...dirty].map(id => [id, answers[id] ?? null]))
 function writeLocal() {
+  if (disposed) return
   try {
-    localStorage.setItem(props.storageKey, JSON.stringify(answers))
+    // 只恢复尚未同步的修改，避免旧缓存覆盖其他设备已保存的答案。
+    const pending = pendingAnswers()
+    localStorage.setItem(props.storageKey, JSON.stringify({ pending, bases: Object.fromEntries([...dirty].map(id => [id, bases[id]])) }))
   } catch {
     /* 存储不可用时只依赖服务器 */
   }
 }
 function clearLocal() {
+  if (disposed) return
   try {
     localStorage.removeItem(props.storageKey)
   } catch {
@@ -80,21 +92,35 @@ function clearLocal() {
   }
 }
 
-async function init() {
+const missed = ref<number[]>([])
+function reconcile(v: AttemptView, pending = readLocal().pending) {
+  missed.value = v.items.filter(it => pending && Object.hasOwn(pending, it.id) && JSON.stringify(pending[it.id]) !== JSON.stringify(it.answer)).map(it => it.sort)
+  if (!missed.value.length) clearLocal()
+}
+
+async function init(local?: Cache) {
   loading.value = true
   try {
     const v = await props.load()
+    if (disposed) return
     apply(v)
     if (v.status === 'IN_PROGRESS') {
-      // 服务器上没有、本地有的答案（上次断网没存上）补回来（已核对的题不覆盖）
-      const local = readLocal()
-      for (const it of v.items)
-        if (!it.checkedAt && !it.answer?.length && local[it.id]?.length) {
-          answers[it.id] = local[it.id]
-          dirty.add(it.id)
-        }
-      if (dirty.size) scheduleSave(200)
-    }
+      local ??= readLocal()
+      dirty.clear()
+      conflicts.clear()
+      for (const it of v.items) {
+        const cached = restoreAnswer(local, it.id, it.answer)
+        if (!cached) continue
+        answers[it.id] = cached.answer
+        dirty.add(it.id)
+        if (cached.base === undefined) delete bases[it.id]
+        else bases[it.id] = cached.base
+        if (cached.conflict || it.checkedAt) conflicts.add(it.id)
+      }
+      writeLocal()
+      if (changes().length) scheduleSave(200)
+    } else reconcile(v)
+    tick()
   } finally {
     loading.value = false
   }
@@ -104,14 +130,13 @@ function apply(v: AttemptView) {
   clockOffset = new Date(v.serverNow).getTime() - Date.now()
   for (const it of v.items) answers[it.id] = it.answer
   Object.assign(audioUsed, v.audio?.used ?? {})
-  tick()
 }
 
 function tick() {
   const v = view.value
   if (!v?.deadlineAt || v.status !== 'IN_PROGRESS') return void (remaining.value = null)
   remaining.value = Math.max(0, Math.floor((new Date(v.deadlineAt).getTime() - (Date.now() + clockOffset)) / 1000))
-  if (remaining.value === 0 && !submitting.value) doSubmit(true)
+  if (remaining.value === 0 && !submitting.value && autoAttempts < 4 && Date.now() >= nextRetry) doSubmit(true)
 }
 const clock = computed(() => {
   const s = remaining.value
@@ -121,29 +146,68 @@ const clock = computed(() => {
 })
 
 function setAnswer(id: number, value: string[] | null) {
-  if (!inProgress.value || itemById(id)?.checkedAt) return
+  if (!inProgress.value || conflicts.has(id) || submitting.value || checking.value === id || remaining.value === 0 || itemById(id)?.checkedAt) return
+  if (!dirty.has(id)) bases[id] = itemById(id)?.answer ?? null
   answers[id] = value && value.length ? value : null
   dirty.add(id)
   writeLocal()
   scheduleSave()
 }
+function choose(it: AttemptItem, local: boolean) {
+  if (submitting.value) return
+  conflicts.delete(it.id)
+  bases[it.id] = it.answer
+  if (local) scheduleSave(0)
+  else {
+    answers[it.id] = it.answer
+    dirty.delete(it.id)
+  }
+  writeLocal()
+}
+const changes = () => [...dirty].filter(id => !conflicts.has(id) && !itemById(id)?.checkedAt)
+  .map(itemId => ({ itemId, answer: answers[itemId] ?? null, base: bases[itemId] }))
 function scheduleSave(ms = 1500) {
+  if (disposed) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(flush, ms)
 }
-async function flush() {
-  if (!dirty.size || !inProgress.value) return
-  const allDirty = [...dirty]
-  const ids = allDirty.filter((id) => !itemById(id)?.checkedAt)
-  allDirty.filter((id) => itemById(id)?.checkedAt).forEach((id) => dirty.delete(id))
-  if (!ids.length) return
+let saving: Promise<void> | undefined
+function flush() {
+  return saving ??= saveChanges().finally(() => { saving = undefined })
+}
+async function saveChanges() {
+  if (!inProgress.value || submitting.value || checking.value) return
+  const sent = changes()
+  if (!sent.length) return
   saveState.value = 'saving'
   try {
-    await props.save(ids.map((id) => ({ itemId: id, answer: answers[id] ?? null })))
-    ids.forEach((id) => dirty.delete(id))
-    saveState.value = dirty.size ? 'saving' : 'saved'
-    if (dirty.size) scheduleSave(300)
+    const { saved, accepted } = await props.save(sent)
+    if (disposed || !inProgress.value) return
+    for (const { itemId, answer } of sent) {
+      if (!Object.hasOwn(accepted, itemId)) continue
+      itemById(itemId)!.answer = bases[itemId] = accepted[itemId]
+      if (answers[itemId] === answer) dirty.delete(itemId)
+    }
+    writeLocal()
+    if (saved !== sent.length) {
+      const latest = await props.load()
+      if (disposed || !inProgress.value) return
+      if (latest.status !== 'IN_PROGRESS') {
+        reconcile(latest)
+        apply(latest)
+        return
+      }
+      for (const row of latest.items) if (dirty.has(row.id) && sent.some(x => x.itemId === row.id) && !Object.hasOwn(accepted, row.id)) {
+        Object.assign(itemById(row.id)!, row)
+        if (JSON.stringify(answers[row.id]) === JSON.stringify(row.answer)) dirty.delete(row.id)
+        else conflicts.add(row.id)
+      }
+    }
+    writeLocal()
+    saveState.value = dirty.size ? 'idle' : 'saved'
+    if (changes().length) scheduleSave(300)
   } catch {
+    if (!inProgress.value) return
     saveState.value = 'offline'
     scheduleSave(10_000) // 断网：10 秒后重试
   }
@@ -155,9 +219,12 @@ async function doCheck(it: AttemptItem) {
     ElMessage.warning(t('quiz.player.checkOffline'))
     return
   }
-  checking.value = true
+  checking.value = it.id
   try {
-    const res = await props.check!(it.id, answers[it.id] ?? null)
+    await saving
+    if (!canCheckItem(it)) return
+    const res = await props.check!(it.id, answers[it.id] ?? null, it.answer)
+    if (!inProgress.value) return
     it.checkedAt = new Date().toISOString()
     it.correct = res.correct
     it.score = res.score
@@ -171,10 +238,16 @@ async function doCheck(it: AttemptItem) {
       ElMessage.error(t('quiz.player.checkOffline'))
     } else {
       ElMessage.error(err.response?.data?.message || t('quiz.player.checkFailed'))
-      if (err.response.status === 409 || err.response.status === 400) await init().catch(() => undefined)
+      if (err.response.status === 409 && !dirty.has(it.id)) {
+        dirty.add(it.id)
+        bases[it.id] = it.answer
+        writeLocal()
+      }
+      if (err.response.status === 409 || err.response.status === 400) await init({ pending: pendingAnswers(), bases }).catch(() => undefined)
     }
   } finally {
-    checking.value = false
+    checking.value = null
+    if (changes().length) scheduleSave()
   }
 }
 
@@ -210,7 +283,7 @@ function toggleFlag(id: number) {
 }
 
 async function doSubmit(auto = false) {
-  if (!view.value || submitting.value || !inProgress.value) return
+  if (!view.value || submitting.value || checking.value || !inProgress.value || (!auto && conflicts.size)) return
   if (!auto) {
     const left = items.value.length - answeredCount.value
     try {
@@ -221,17 +294,30 @@ async function doSubmit(auto = false) {
       return
     }
   }
+  if (submitting.value || !inProgress.value) return
+  if (auto) autoAttempts++
   submitting.value = true
   clearTimeout(saveTimer)
   try {
-    const all = items.value.map((i) => ({ itemId: i.id, answer: answers[i.id] ?? null }))
-    const v = await props.submit(all)
-    clearLocal()
+    // 只提交还没同步的答案，其余以服务器为准，免得盖掉另一台设备上保存的
+    await saving
+    if (!inProgress.value || (!auto && conflicts.size)) return
+    const pending = changes()
+    const v = await props.submit(pending)
+    if (v.answersAccepted === false || conflicts.size) reconcile(v, pendingAnswers())
+    else clearLocal()
     dirty.clear()
     apply(v)
-    if (auto) ElMessage.info(t('quiz.player.autoSubmitted'))
+    if (auto && !missed.value.length) ElMessage.info(t('quiz.player.autoSubmitted'))
     window.scrollTo({ top: 0, behavior: 'smooth' })
     emit('submitted', v)
+  } catch (err: any) {
+    writeLocal()
+    if (err?.response?.status === 409 && await init({ pending: pendingAnswers(), bases }).then(() => true, () => false)) return
+    saveState.value = 'offline'
+    if (auto) nextRetry = Date.now() + 2000
+    if (!auto || autoAttempts >= 4) ElMessage.error(t('quiz.player.submitFailed'))
+    if (dirty.size && remaining.value !== 0) scheduleSave()
   } finally {
     submitting.value = false
   }
@@ -249,6 +335,7 @@ onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
 })
 onBeforeUnmount(() => {
+  disposed = true
   clearInterval(timer)
   clearTimeout(saveTimer)
   flush()
@@ -302,10 +389,21 @@ defineExpose({ flush })
         <div v-if="inProgress && clock" class="clock" :class="{ urgent: (remaining ?? 999) < 60 }"><el-icon><Timer /></el-icon>{{ clock }}</div>
       </div>
 
+      <template v-if="inProgress">
+        <div v-for="it in disputed" :key="it.id" class="page-card dispute">
+          <strong>{{ t('quiz.player.questionNo', { n: it.sort }) }} · {{ t('quiz.player.conflict') }}</strong>
+          <p>{{ t('quiz.player.local') }}: {{ answerText(it, answers[it.id]) }}</p>
+          <p>{{ t('quiz.player.remote') }}: {{ answerText(it, it.answer) }}</p>
+          <el-button v-if="!it.checkedAt" :disabled="submitting" @click="choose(it, true)">{{ t('quiz.player.local') }}</el-button>
+          <el-button :disabled="submitting" @click="choose(it, false)">{{ t('quiz.player.remote') }}</el-button>
+        </div>
+      </template>
+
       <!-- 结果 -->
       <div v-if="view.result" class="page-card result">
-        <div class="score"><b>{{ view.result.score }}</b><span> / {{ view.result.maxScore }}</span></div>
-        <div class="muted">{{ t('quiz.player.correctOf', { n: view.result.correctCount, total: view.result.total }) }}</div>
+        <el-alert v-if="missed.length" type="warning" :closable="false" :title="t('quiz.player.missed', { items: missed.join(', ') })" />
+        <div v-if="!view.result.needsGrading" class="score"><b>{{ view.result.score }}</b><span> / {{ view.result.maxScore }}</span></div>
+        <div v-if="!view.result.needsGrading" class="muted">{{ t('quiz.player.correctOf', { n: view.result.correctCount, total: view.result.total }) }}</div>
         <el-tag v-if="view.result.passed === true" type="success" size="large" disable-transitions>{{ t('quiz.player.passed') }}</el-tag>
         <el-tag v-else-if="view.result.passed === false" type="danger" size="large" disable-transitions>{{ t('quiz.player.notPassed') }}</el-tag>
         <p v-if="view.result.needsGrading" class="note pending">{{ t('quiz.player.pendingGrading') }}</p>
@@ -342,7 +440,7 @@ defineExpose({ flush })
             </div>
           </div>
 
-          <div class="page-card q">
+          <div class="page-card q" :inert="conflicts.has(item.id)">
             <div class="q-top">
               <span class="q-no">{{ t('quiz.player.questionNo', { n: current + 1 }) }}</span>
               <el-tag size="small" effect="plain" disable-transitions>{{ t(`quiz.types.${item.type}`) }}</el-tag>
@@ -407,7 +505,7 @@ defineExpose({ flush })
 
             <!-- 即时反馈：核对按钮 / 核对结果 -->
             <div v-if="canCheckItem(item)" class="check-row">
-              <el-button type="primary" :loading="checking" @click="doCheck(item)">{{ t('quiz.player.checkBtn') }}</el-button>
+              <el-button type="primary" :loading="checking === item.id" :disabled="!!checking" @click="doCheck(item)">{{ t('quiz.player.checkBtn') }}</el-button>
             </div>
             <div v-if="isChecked(item)" class="instant-fb" :class="item.correct ? 'ok' : 'ng'">
               <div class="fb-head">
@@ -433,7 +531,7 @@ defineExpose({ flush })
             <el-button v-if="current < items.length - 1" type="primary" plain @click="go(current + 1)">
               {{ t('quiz.player.next') }}<el-icon class="el-icon--right"><ArrowRight /></el-icon>
             </el-button>
-            <el-button v-else type="primary" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
+            <el-button v-else type="primary" :disabled="!!conflicts.size || !!checking" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
           </div>
         </div>
 
@@ -456,7 +554,7 @@ defineExpose({ flush })
             </template>
             <i class="lg done" />{{ t('quiz.player.answered') }} <i class="lg flag" />{{ t('quiz.player.flagged') }}
           </div>
-          <el-button type="primary" style="width: 100%" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
+          <el-button type="primary" style="width: 100%" :disabled="!!conflicts.size || !!checking" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
         </aside>
         <el-drawer v-else v-model="cardOpen" direction="btt" size="auto" :title="t('quiz.player.card')">
           <div class="grid">
@@ -473,7 +571,7 @@ defineExpose({ flush })
             <i class="lg ok" />{{ t('quiz.player.right') }} <i class="lg ng" />{{ t('quiz.player.wrong') }}
             <i class="lg done" />{{ t('quiz.player.answered') }} <i class="lg flag" />{{ t('quiz.player.flagged') }}
           </div>
-          <el-button type="primary" style="width: 100%; margin-top: 12px" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
+          <el-button type="primary" style="width: 100%; margin-top: 12px" :disabled="!!conflicts.size || !!checking" :loading="submitting" @click="doSubmit()">{{ t('quiz.player.submit') }}</el-button>
         </el-drawer>
       </div>
 
@@ -489,7 +587,7 @@ defineExpose({ flush })
             <span class="q-no">{{ t('quiz.player.questionNo', { n: i + 1 }) }}</span>
             <el-tag v-if="it.type === 'essay' && !it.graded" type="warning" size="small" disable-transitions>{{ t('quiz.player.waitGrading') }}</el-tag>
             <el-tag v-else :type="it.correct ? 'success' : 'danger'" size="small" disable-transitions>{{ it.correct ? t('quiz.player.right') : t('quiz.player.wrong') }}</el-tag>
-            <span class="muted">{{ it.score }} / {{ it.points }}</span>
+            <span class="muted">{{ it.type === 'essay' && !it.graded ? '—' : it.score }} / {{ it.points }}</span>
           </div>
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div class="stem" v-html="richText(it.stem)" />
@@ -510,6 +608,8 @@ defineExpose({ flush })
 
 <style scoped>
 .player { max-width: 1040px; margin: 0 auto; }
+.dispute { overflow-wrap: anywhere; white-space: pre-wrap; }
+.dispute .el-button { margin: 4px 8px 0 0; max-width: 100%; height: auto; white-space: normal; }
 .head { display: flex; align-items: center; gap: 12px; }
 .head h2 { margin: 0 0 4px; font-size: 20px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mode-tag { font-weight: 500; }

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { audit } from '../../lib/audit'
+import { stale } from '../../lib/version-guard'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
 import { parse, zId, zIdParam } from '../../lib/http'
 import { prisma } from '../../lib/prisma'
@@ -9,7 +10,7 @@ import { classScope, grid, groupFields, lockBook, managed, portalGrid, settingsS
 import { classParam, guard, registerItems } from './items'
 import { exportBook } from './export'
 
-const adjustment = z.object({ studentId: zId, score: z.number().min(0).max(100).nullish(),
+const adjustment = z.object({ studentId: zId, updatedAt: z.string().optional(), score: z.number().min(0).max(100).nullish(),
   letter: z.string().trim().min(1).max(4).nullish(), reason: z.string().trim().min(1, '请填写调整理由').max(1000),
 }).refine(o => o.score != null || o.letter, '请填写调整后的总分或等级')
 
@@ -62,13 +63,15 @@ export default async function (app: FastifyInstance) {
   })
   app.post(path + '/overrides', guard, async req => {
     const me = staff(req), g = await managed(me, parse(classParam, req.params).classGroupId)
-    const data = parse(adjustment, req.body)
+    const { updatedAt, ...data } = parse(adjustment, req.body)
     const entry = await prisma.$transaction(async tx => {
       const book = await lockBook(tx, g.id, me.id)
       const [row] = (await grid(tx, g, data.studentId)).rows
       if (!row) throw badRequest('学员不在本班')
-      await tx.gradebookOverride.updateMany({ where: { gradebookId: book.id, studentId: data.studentId, revokedAt: null },
+      if (updatedAt && updatedAt !== row.updatedAt) throw stale()
+      const revoked = await tx.gradebookOverride.updateMany({ where: { gradebookId: book.id, studentId: data.studentId, revokedAt: null },
         data: { revokedAt: new Date(), revokedById: me.id } })
+      if (updatedAt && row.adjusted && !revoked.count) throw stale()
       return tx.gradebookOverride.create({ data: { ...data, gradebookId: book.id, computed: row.computed, createdById: me.id } })
     })
     await audit(req, 'create', 'GradebookOverride', entry.id)

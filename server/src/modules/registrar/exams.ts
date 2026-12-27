@@ -1,4 +1,5 @@
 ﻿import type { FastifyInstance } from 'fastify'
+import { zVersion, stale } from '../../lib/version-guard'
 import { z } from 'zod'
 import { DICTS, RULES } from '../../dict'
 import { audit } from '../../lib/audit'
@@ -7,9 +8,10 @@ import { parse, zId, zIdParam } from '../../lib/http'
 import { prisma, type Tx } from '../../lib/prisma'
 import { zonedDateTime } from '../../lib/time'
 import { staff, staffOnly, student, studentOnly, type StaffPrincipal } from '../../plugins/auth'
+import { saveSetting, setting } from '../academic/shared'
 import { transaction } from '../academic/registration'
-import { change, grading, mark, reason, review, sections } from '../academic-grades/service'
-import { date, day, invalid, person, plus, stale, studentScope } from './status'
+import { change, grading, ineligible, mark, reason, review, sections } from '../academic-grades/service'
+import { date, day, invalid, person, plus, studentScope } from './status'
 
 /** 只统计入班后的实际课次；无点名时不推定为缺席。 */
 export async function attendance(tx: Tx, studentId: number, tz: string, until: string, sectionId?: number, from?: Date) {
@@ -31,27 +33,57 @@ export async function attendance(tx: Tx, studentId: number, tz: string, until: s
   if (RULES.examLateRule) attended -= Math.floor(late/RULES.examLateRule)
   return { total,attended,late,missing,excused,rate:total ? Math.round(attended*10000/total)/100 : null }
 }
+const lockKey = (id: number) => 'academic.examLock.' + id
+const qualifies = (rate: number | null, threshold: number) => threshold === 0 || (rate != null && rate >= threshold)
+
+async function lockedRules(tx: Tx, id: number, fallback: { until: string; threshold: number }) {
+  const rules = await setting<typeof fallback | null>(tx, lockKey(id), null)
+  if (rules) return rules
+  // 旧版只在学生快照里保留锁定时的截止日和门槛。
+  const row = await tx.examEligibility.findFirst({ where: { sectionId: id, snapshot: { not: null } }, select: { snapshot: true } })
+  const snapshot = row?.snapshot && JSON.parse(row.snapshot)
+  return { until: snapshot?.until ?? fallback.until, threshold: snapshot?.threshold ?? fallback.threshold }
+}
+
+export async function addLockedEligibility(tx: Tx, sectionId: number, studentId: number, lockedAt: Date, examRate: number | null, campusId: number) {
+  const key = { sectionId, studentId }
+  const prior = await tx.examEligibility.findUnique({ where: { sectionId_studentId: key } })
+  if (prior?.eligible != null) return
+  const { timezone } = await tx.campus.findUniqueOrThrow({ where: { id: campusId }, select: { timezone: true } })
+  const { until, threshold } = await lockedRules(tx, sectionId, {
+    until: day(lockedAt, timezone), threshold: examRate ?? RULES.examEligibilityRate,
+  })
+  const stats = await attendance(tx, studentId, timezone, until, sectionId)
+  const eligible = prior?.override ?? qualifies(stats.rate, threshold)
+  const snapshot = JSON.stringify({ ...stats, eligible, override: prior?.override, reason: prior?.reason, until, threshold })
+  await tx.examEligibility.upsert({ where: { sectionId_studentId: key }, create: { ...key, eligible, snapshot }, update: { eligible, snapshot } })
+}
+
 async function exam(tx:Tx,me:StaffPrincipal,id:number,asOf?:string) {
   if (!(await sections(tx,me,id)).length) throw forbidden()
   const s=await tx.academicSection.findUniqueOrThrow({where:{id},include:{term:{include:{campus:true}},eligibility:true}})
-  const tz=s.term.campus.timezone, until=asOf ?? day(new Date(),tz), threshold=s.examRate ?? RULES.examEligibilityRate
+  const tz = s.term.campus.timezone
+  const defaults = { until: asOf ?? day(new Date(), tz), threshold: s.examRate ?? RULES.examEligibilityRate }
+  const { until, threshold } = s.examLockedAt ? await lockedRules(tx, id, { ...defaults, until: day(s.examLockedAt, tz) }) : defaults
   const regs=await tx.courseRegistration.findMany({where:{sectionId:id,status:'CONFIRMED',student:{deletedAt:null,campusId:s.term.campusId}},select:{student:{select:{id:true,name:true,studentNo:true}}}})
   const rows=[]
   for (const {student} of regs) {
     const e=s.eligibility.find(r => r.studentId===student.id)
     const a = s.examLockedAt ? (e?.snapshot ? JSON.parse(e.snapshot) : null) : await attendance(tx,student.id,tz,until,id)
-    rows.push({student,...a,override:e?.override,reason:e?.reason,eligible:s.examLockedAt ? e?.eligible ?? null : e?.override ?? (threshold===0 || (a.rate!=null && a.rate>=threshold))})
+    rows.push({student,...a,override:e?.override,reason:e?.reason,eligible:s.examLockedAt ? e?.eligible ?? null : e?.override ?? qualifies(a.rate, threshold)})
   }
-  return {rows,threshold:rows[0]?.threshold ?? threshold,examRate:s.examRate,allowResit:s.allowResit,lockedAt:s.examLockedAt,until:rows[0]?.until ?? until}
+  return {rows,updatedAt:s.updatedAt,threshold:rows[0]?.threshold ?? threshold,examRate:s.examRate,allowResit:s.allowResit,lockedAt:s.examLockedAt,until:rows[0]?.until ?? until}
 }
-const settings=z.object({action:z.enum(['save','lock','unlock','override']),asOf:date.optional(),examRate:z.number().min(0).max(100).nullish(),allowResit:z.boolean().optional(),studentId:zId.optional(),override:z.boolean().nullish(),reason:reason.optional()})
+const settings=z.object({updatedAt:zVersion,action:z.enum(['save','lock','unlock','override']),asOf:date.optional(),examRate:z.number().min(0).max(100).nullish(),allowResit:z.boolean().optional(),studentId:zId.optional(),override:z.boolean().nullish(),reason:reason.optional()})
 const excuse=z.object({id:zId.optional(),studentId:zId,sectionId:zId.nullish(),startOn:date,endOn:date,reason,confirm:z.boolean().default(false)})
-const attempt=z.object({type:z.enum(['MAKEUP','RESIT']),score:z.number().min(0).max(100),applicationId:zId.nullish(),note:z.string().max(1000).optional()})
+const attempt=z.object({updatedAt:zVersion,type:z.enum(['MAKEUP','RESIT']),score:z.number().min(0).max(100),applicationId:zId.nullish(),note:z.string().max(1000).optional()})
 export function exams(app:FastifyInstance) {
   app.get('/exams/:id',{preHandler:staffOnly},req => exam(prisma,staff(req),parse(zIdParam,req.params).id,parse(z.object({asOf:date.optional()}),req.query).asOf))
   app.post('/exams/:id',review,async req => {
     const {id}=parse(zIdParam,req.params), b=parse(settings,req.body), me=staff(req)
     await transaction(async tx => {
+      const rules=b.action==='lock'?{examRate:b.examRate,allowResit:b.allowResit}:{}
+      if (!(await tx.academicSection.updateMany({where:{id,updatedAt:b.updatedAt},data:{...rules,updatedAt:new Date()}})).count) throw stale()
       const r=await exam(tx,me,id,b.asOf)
       if (r.lockedAt && b.action==='save') {
         if (b.allowResit===undefined || b.examRate!==undefined) throw stale()
@@ -69,6 +101,8 @@ export function exams(app:FastifyInstance) {
       }
       if (b.action==='lock') {
         await tx.academicSection.update({where:{id,examLockedAt:null},data:{examLockedAt:new Date(),examLockedById:me.id}})
+        // 空班也要记住当次规则，否则首位补录学生没有可参考的快照。
+        await saveSetting(tx, lockKey(id), { until: r.until, threshold: r.threshold })
         for (const {student,...stats} of r.rows) {
           const key={sectionId:id,studentId:student.id}, data={eligible:stats.eligible,snapshot:JSON.stringify({...stats,until:r.until,threshold:r.threshold})}
           await tx.examEligibility.upsert({where:{sectionId_studentId:key},create:{...key,...data},update:data})
@@ -76,6 +110,7 @@ export function exams(app:FastifyInstance) {
       }
       if (b.action==='unlock') {
         await tx.academicSection.update({where:{id},data:{examLockedAt:null,examLockedById:null}})
+        await tx.setting.deleteMany({ where: { key: lockKey(id) } })
         await tx.examEligibility.updateMany({where:{sectionId:id},data:{snapshot:null,eligible:null}})
       }
     })
@@ -96,11 +131,12 @@ export function exams(app:FastifyInstance) {
     return row
   })
   app.post('/attempts/:id',review,async req => {
-    const {id}=parse(zIdParam,req.params), b=parse(attempt,req.body),me=staff(req)
+    const {id}=parse(zIdParam,req.params), {updatedAt,...b}=parse(attempt,req.body),me=staff(req)
     const result=await transaction(async tx => {
+      if (!(await tx.courseGrade.updateMany({where:{id,updatedAt},data:{updatedAt:new Date()}})).count) throw stale()
       const g=await tx.courseGrade.findFirst({where:{id,kind:'GRADE',student:studentScope(me)},include:{section:true}})
       if (!g?.section || !await tx.courseRegistration.count({where:{studentId:g.studentId,sectionId:g.section.id,status:'CONFIRMED'}}) || !(await sections(tx,me,g.section.id)).length) throw forbidden()
-      if (g.section.examLockedAt && await tx.examEligibility.count({where:{studentId:g.studentId,sectionId:g.section.id,eligible:false}})) throw invalid()
+      if (await ineligible(tx, g.section.id, g.studentId)) throw invalid()
       if (g.status!=='CONFIRMED' || g.mark==='NE' || g.mark==='W' || (b.type==='RESIT' && (g.passed || g.mark || !g.section.allowResit))) throw invalid()
       if (b.applicationId && !await tx.application.count({where:{id:b.applicationId,studentId:g.studentId,status:{in:['APPROVED','DONE']}}})) throw forbidden()
       const {scale}=await grading(tx), lowest=scale.filter(s => s.pass).at(-1)!

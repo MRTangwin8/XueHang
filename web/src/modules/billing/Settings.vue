@@ -5,15 +5,19 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { today } from '@/utils/time'
+import { clone } from '@/utils/format'
 import FileUpload from '@/components/FileUpload.vue'
 import { languages,honorifics } from './printText'
 import Sheet from './Sheet.vue'
 const {t}=useI18n(),auth=useAuth(),data=ref<any>(),campus=ref(0),receipt=ref(false),busy=ref(false)
-onMounted(async()=>{
+let original:any
+async function load(){
   data.value=await api.get('/billing/settings')
   for(const c of data.value.options) data.value.campuses[c.id]??={}
-  if(!data.value.canEditBase) campus.value=data.value.options[0]?.id ?? 0
-})
+  original=clone(data.value)
+  if(!data.value.campuses[campus.value]) campus.value=data.value.canEditBase?0:data.value.options[0]?.id ?? 0
+}
+onMounted(load)
 const form=computed(()=>campus.value?data.value.campuses[campus.value]:data.value.base)
 const cfg=computed(()=>({...data.value.base,...form.value}))
 function toggle(k:string,on:unknown){if(on) form.value[k]=data.value.base[k];else delete form.value[k]}
@@ -26,7 +30,24 @@ const preview=computed(()=>{
 async function save(){
   busy.value=true
   try {
-    await api.put('/billing/settings',{base:data.value.canEditBase?data.value.base:undefined,campuses:data.value.campuses})
+    const patch:any={campuses:{},unset:{},original:{campuses:{}}}
+    function diff(current:any,before:any,id?:number){
+      for(const k of Object.keys(data.value.base)){
+        if(current[k]===before[k])continue
+        if(id){
+          if(k in current)(patch.campuses[id]??={})[k]=current[k]
+          else (patch.unset[id]??=[]).push(k)
+          ;(patch.original.campuses[id]??={})[k]=before[k]
+        }else{
+          ;(patch.base??={})[k]=current[k]
+          ;(patch.original.base??={})[k]=before[k]
+        }
+      }
+    }
+    if(data.value.canEditBase)diff(data.value.base,original.base)
+    for(const {id} of data.value.options)diff(data.value.campuses[id],original.campuses[id],id)
+    await api.put('/billing/settings',patch)
+    await load()
     ElMessage.success(t('common.saved'))
   } finally {busy.value=false}
 }
@@ -34,7 +55,7 @@ async function save(){
 <template><div class="page" v-if="data"><div class="page-head"><h2>{{t('billing.settings')}}</h2><span class="spacer"/>
   <el-button type="primary" v-if="!auth.me?.readOnly && (campus||data.canEditBase)" :loading="busy" @click="save">{{t('common.save')}}</el-button></div>
   <div class="columns"><div class="page-card"><el-select v-model="campus"><el-option v-if="data.canEditBase" :value="0" :label="t('billing.base')"/><el-option v-for="c in data.options" :key="c.id" :label="c.name" :value="c.id"/></el-select>
-    <el-form label-position="top" :disabled="auth.me?.readOnly || (!campus&&!data.canEditBase)">
+    <el-form label-position="top" :disabled="busy || auth.me?.readOnly || (!campus&&!data.canEditBase)">
       <el-form-item v-for="key in Object.keys(data.base)" :key="key"><template #label>{{t('billing.'+key)}}
         <el-checkbox v-if="campus" :model-value="key in form" @change="v=>toggle(key,v)">{{t('billing.override')}}</el-checkbox></template>
         <span v-if="!(key in form)" class="muted">{{cfg[key]||'—'}}</span>

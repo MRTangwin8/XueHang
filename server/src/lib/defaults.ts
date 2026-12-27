@@ -24,6 +24,7 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
       'schedule.view', 'schedule.edit', 'room.manage', 'class.manage', 'vip.manage', 'vip.delete_confirmed', 'attendance.manage',
       'interview.manage', 'document.manage', 'document.review', 'print.manage', 'notice.manage', 'file.manage',
       'grade.view', 'grade.manage', 'gradebook.manage', 'quiz.manage', 'quiz.view', 'homework.manage', 'course.manage', 'survey.manage',
+      'academic.manage', 'academic.register', 'academic.grade', 'application.review', 'intake.view', 'intake.manage',
     ],
   },
   {
@@ -48,6 +49,7 @@ export const DEFAULT_ROLES: { key: string; name: string; dataScope: string; desc
     codes: [
       'daily.write', 'student.all', 'order.all', 'order.pay', 'order.refund', 'product.manage',
       'print.manage', 'notice.manage', 'file.manage', 'wage.review', 'schedule.view', 'grade.view',
+      'application.review', 'intake.view', 'intake.manage', 'residence.view', 'residence.manage',
     ],
   },
   {

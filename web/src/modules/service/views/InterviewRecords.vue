@@ -18,27 +18,45 @@ const router = useRouter()
 const mobile = useIsMobile()
 const width = useDialogWidth()
 const q = reactive<any>({
+  id: route.query.id || undefined,
   studentId: route.query.studentId ? Number(route.query.studentId) : null,
   teacherId: route.query.teacherId ? Number(route.query.teacherId) : null,
   kind: (route.query.kind as string) || '',
   from: (route.query.from as string) || '',
   to: (route.query.to as string) || '',
-  page: Number(route.query.page) || 1,
+  page: route.query.id ? 1 : Number(route.query.page) || 1,
   pageSize: 20
 })
 const items = ref<InterviewRecord[]>([])
 const total = ref(0)
 const loading = ref(false)
 const target = ref<any>(null)
+let locate = !!q.id
+let request = 0
+const failed = ref(false)
 async function load() {
+  const id = ++request
+  failed.value = false
   loading.value = true
   try {
-    const r = await interviewApi.records(q)
+    const r = await interviewApi.records({ ...q, kind: q.kind || undefined, from: q.from || undefined, to: q.to || undefined })
+    if (id !== request) return
     items.value = r.items
     total.value = r.total
+    if (locate && q.id && r.items[0]) {
+      locate = false
+      open(r.items[0])
+    }
+  } catch {
+    if (id === request) failed.value = true
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
+}
+function search() {
+  q.id = undefined
+  q.page = 1
+  sync()
 }
 function sync() {
   router.replace({
@@ -63,7 +81,7 @@ function open(r?: InterviewRecord) {
 }
 async function remove(r: InterviewRecord) {
   await ElMessageBox.confirm(tr('service.text.deleteThisRecord'), tr('service.text.confirmDeletion'), { type: 'warning' })
-  await interviewApi.removeRecord(r.id)
+  await interviewApi.removeRecord(r.id, r.updatedAt)
   ElMessage.success(tr('common.deleted'))
   load()
 }
@@ -84,9 +102,16 @@ onMounted(load)
         <DictSelect v-model="q.kind" dict="interviewKinds" />
         <el-date-picker v-model="q.from" type="date" value-format="YYYY-MM-DD" />
         <el-date-picker v-model="q.to" type="date" value-format="YYYY-MM-DD" />
-        <el-button type="primary" @click="q.page=1;sync()">{{ tr('service.text.filter') }}</el-button>
+        <el-button type="primary" @click="search">{{ tr('service.text.filter') }}</el-button>
       </div>
-      <el-table v-loading="loading" :data="items">
+      <el-tag v-if="q.id" closable @close="search">{{ tr('service.text.viewRecord') }} #{{ q.id }}</el-tag>
+      <el-alert v-if="failed" :title="tr('service.text.couldNotLoadTheListPleaseTryAgain')" type="error" :closable="false">
+        <el-button link @click="load">{{ tr('service.text.retry') }}</el-button>
+      </el-alert>
+      <el-empty v-else-if="!loading && !items.length" :description="tr('service.text.noRecordsAvailable')">
+        <el-button v-if="q.id" @click="search">{{ tr('common.all') }}</el-button>
+      </el-empty>
+      <el-table v-else v-loading="loading" :data="items">
         <el-table-column :label="tr('service.text.student')">
           <template #default="{ row }: any">{{row.student?.name}}</template>
         </el-table-column>

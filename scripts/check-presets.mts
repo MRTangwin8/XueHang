@@ -83,6 +83,16 @@ try {
   const campus = await db.campus.create({ data: { name: 'c', code: 'c' } })
   const pupil = await db.student.create({ data: { name: 's', studentNo: 's1', campusId: campus.id } })
   await db.studentExam.createMany({ data: ['JLPT', 'JLPT', 'sat'].map((examType, i) => ({ studentId: pupil.id, examType, attempt: i + 1, scores: '{"vocab":50}' })) })
+  const headers = { authorization: 'Bearer ' + teacher }
+  const config = async (payload?: object) => app.inject({ method: payload ? 'PUT' : 'GET', url: '/api/grades/config', headers, payload })
+  const { updatedAt } = (await config()).json()
+  for (const change of [{ subjects: [] }, { maxAttempts: 1 }]) {
+    const examTypes = EDU.examTypes.map(e => e.code === 'JLPT' ? { ...e, ...change } : e)
+    assert.equal((await config({ examTypes, updatedAt })).statusCode, 400)
+  }
+  assert.equal((await config({ updatedAt, preset: 'custom' })).statusCode, 200)
+  assert.equal((await config({ updatedAt, preset: 'stale' })).statusCode, 409)
+  assert.equal((await config({ updatedAt, customFields: [] })).json().preset, 'custom')
   for (const id of ['jp-juku', 'study-abroad', 'vocational', 'general']) {
     await apply(teacher, id, {})
     const has = (code: string) => PRESETS.find(p => p.id === id)!.edu.examTypes.some(e => e.code.toUpperCase() === code)

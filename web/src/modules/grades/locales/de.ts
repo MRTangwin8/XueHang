@@ -1,5 +1,8 @@
 export default {
   grades: {
+    resume: "Eingabe fortsetzen",
+    viewScores: "Noten ansehen",
+    examSettings: "Prüfungseinstellungen",
     menu: {
       grades: 'Noten',
       detail: 'Prüfungsdetails',
@@ -38,13 +41,13 @@ export default {
     },
     dialog: {
       createTitle: 'Neue Prüfung',
-      editTitle: 'Prüfung bearbeiten',
+      editTitle: "Prüfungseinstellungen",
       template: 'Fächervorlage',
       name: 'Name',
       kind: 'Art',
       date: 'Datum',
       classGroup: 'Kurs',
-      classGroupPh: 'Optional – übernimmt die Kursteilnehmer automatisch',
+      classGroupPh: 'Optional – übernimmt die Schüler automatisch',
       extraStudents: 'Weitere Schüler',
       subjects: 'Fächer',
       fullMark: 'Höchstpunktzahl {p1}',
@@ -76,6 +79,7 @@ export default {
       hidden: 'Ausgeblendet',
     },
     detail: {
+      pasteDuplicate: "Zeile {n}: {name} ist mehrdeutig oder doppelt erfasst. Bitte die Schülernummer und nur eine Zeile pro Person verwenden.",
       entry: 'Noten erfassen',
       scores: 'Notenliste',
       analysis: 'Auswertung',
@@ -91,6 +95,8 @@ export default {
       unsaved: '{p1} nicht gespeichert',
       nothingToSave: 'Keine Änderungen zu speichern',
       savedN: 'Noten von {p1} Schülern gespeichert',
+      saveFirst: 'Noten vor dem Fortfahren speichern?',
+      reload: 'Neu laden',
       leaveConfirm: 'Es gibt ungespeicherte Noten. Trotzdem verlassen?',
       addedN: '{p1} Schüler hinzugefügt',
       removeConfirm: '„{p1}“ aus dieser Prüfung entfernen? Die eingetragenen Noten werden gelöscht.',

@@ -53,6 +53,7 @@ export default {
     pending: "Not submitted",
     mineHint: "Only closed evaluations shared with you and meeting the class response threshold appear here.",
     portal: {
+      renewed: "The verification question expired and has been replaced. Your answers are still here. Answer the new question and submit again.",
       homeTitle: "Pending surveys",
       empty: "No surveys due",
       fill: "Respond",

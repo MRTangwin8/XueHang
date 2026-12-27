@@ -2,10 +2,10 @@ import { runChanges } from '../registrar/status'
 import type { FastifyInstance } from 'fastify'
 import { RULES } from '../../dict'
 import { prisma } from '../../lib/prisma'
-import { createClassNotice } from '../../lib/classnotice'
+import { mailIfEnabled } from '../../lib/notify'
 import { fmtZoned } from '../../lib/time'
 import { atomic } from './shared'
-import { noticeState } from './state'
+import { legacyState, noticeState } from './state'
 
 const interval = 10 * 60_000
 
@@ -21,6 +21,12 @@ export async function notifyLectures(now = new Date()) {
   const groups = new Map<string, typeof rows>()
   for (const row of rows) {
     if (row.noticeState === noticeState(row)) continue
+    // 旧状态没有下课时间；只建立基线，不补发历史通知。
+    if (row.noticeState === legacyState(row)) {
+      await prisma.session.updateMany({ where: { id: row.id, updatedAt: row.updatedAt, noticeState: row.noticeState },
+        data: { noticeState: noticeState(row), updatedAt: row.updatedAt } })
+      continue
+    }
     const key = row.classGroupId + ':' + fmtZoned(row.startAt, 'YYYY-MM-DD', row.campus.timezone)
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(row)
@@ -28,36 +34,34 @@ export async function notifyLectures(now = new Date()) {
   let count = 0
   for (const batch of groups.values()) {
     if (!RULES.academicEnabled) break
-    // 条件认领：借用十分钟静默期阻止并发发送。若进程中断，下一轮仍能重试。
-    const claimed = await atomic(async tx => {
-      const result: typeof rows = []
+    const sent = await atomic(async tx => {
+      const claimed: typeof rows = []
       for (const s of batch) {
         const changed = await tx.session.updateMany({ where: { id: s.id, updatedAt: s.updatedAt, noticeState: s.noticeState },
-          data: { updatedAt: now } })
-        if (changed.count) result.push(s)
-      }
-      return result
-    })
-    if (!claimed.length) continue
-    const first = claimed[0]
-    const tz = first.campus.timezone
-    const date = fmtZoned(first.startAt, 'YYYY-MM-DD', tz)
-    const content = claimed.map(s => {
-      const action = s.status === 'CANCELLED' ? '休讲' : !s.termSlot && !s.noticeState ? '补讲' : s.noticeState === 'CANCELLED' ? '恢复上课' : '变更'
-      return `${action}：${fmtZoned(s.startAt, 'HH:mm', tz)}–${fmtZoned(s.endAt, 'HH:mm', tz)} · ${s.room?.name ?? '教室待定'}`
-    }).join('\n')
-    if (!RULES.academicEnabled) break
-    const notice = await createClassNotice({ classGroupId: first.classGroupId!, title: `讲义通知：${first.classGroup!.name} · ${date}`,
-      content, notify: true, link: '/portal/academic/timetable?termId=' + first.classGroup!.section!.termId })
-    if (!notice) continue
-    await atomic(async tx => {
-      for (const s of claimed) {
-        // 记录实际发出的版本。发送期间另有改课时，保留新修改的时间戳和下一轮通知资格。
-        const done = await tx.session.updateMany({ where: { id: s.id, noticeState: s.noticeState, updatedAt: now },
           data: { noticeState: noticeState(s), updatedAt: s.updatedAt } })
-        if (!done.count) await tx.session.updateMany({ where: { id: s.id, noticeState: s.noticeState }, data: { noticeState: noticeState(s) } })
+        if (changed.count) claimed.push(s)
       }
+      if (!claimed.length) return
+      const first = claimed[0]
+      const tz = first.campus.timezone
+      const date = fmtZoned(first.startAt, 'YYYY-MM-DD', tz)
+      const content = claimed.map(s => {
+        const action = s.status === 'CANCELLED' ? '休讲' : !s.termSlot && !s.noticeState ? '补讲' : s.noticeState === 'CANCELLED' ? '恢复上课' : '变更'
+        return `${action}：${fmtZoned(s.startAt, 'HH:mm', tz)}–${fmtZoned(s.endAt, 'HH:mm', tz)} · ${s.room?.name ?? '教室待定'}`
+      }).join('\n')
+      const group = await tx.classGroup.findFirst({ where: { id: first.classGroupId!, deletedAt: null },
+        select: { campusId: true, students: { where: { student: { deletedAt: null } }, select: { studentId: true, student: { select: { email: true } } } } } })
+      if (!group) return
+      const title = `讲义通知：${first.classGroup!.name} · ${date}`
+      const at = new Date()
+      const notice = await tx.notice.create({ data: { campusId: group.campusId, classGroupId: first.classGroupId, audience: 'STUDENT', title, content,
+        createdAt: at, publishedAt: at, dispatchedAt: at } })
+      const link = `/portal/academic/timetable?termId=${first.classGroup!.section!.termId}&noticeId=${notice.id}`
+      if (group.students.length) await tx.notification.createMany({ data: group.students.map(({ studentId }) => ({ studentId, title, link })) })
+      return { title, link, students: group.students }
     })
+    if (!sent) continue
+    for (const { student } of sent.students) void mailIfEnabled(student.email, sent.title, { link: sent.link })
     count++
   }
   return count

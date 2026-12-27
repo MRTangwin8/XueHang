@@ -4,9 +4,14 @@ import { z } from 'zod'
 import { prisma } from '../../lib/prisma'
 import { pageArgs, pageQuery, paged, parse } from '../../lib/http'
 import { maskIp } from '../../lib/ipmatch'
-import { perm, staff } from '../../plugins/auth'
+import { campusLimit, perm, staff, type StaffPrincipal } from '../../plugins/auth'
 
 const P = perm('system.log')
+
+function logScope(me: StaffPrincipal): Prisma.OperationLogWhereInput {
+  const limit = campusLimit(me)
+  return limit ? { user: { campusId: { in: limit } } } : {}
+}
 
 export default async function logRoutes(app: FastifyInstance) {
   /** 操作日志：?userId&entity&action&from&to&q（q 匹配对象 ID / 详情） */
@@ -23,7 +28,7 @@ export default async function logRoutes(app: FastifyInstance) {
       }),
       req.query,
     )
-    const where: Prisma.OperationLogWhereInput = {}
+    const where = logScope(staff(req))
     if (q.userId) where.userId = q.userId
     if (q.entity) where.entity = q.entity
     if (q.action) where.action = q.action
@@ -43,12 +48,22 @@ export default async function logRoutes(app: FastifyInstance) {
     return paged(hideIp ? items.map((l) => ({ ...l, ip: maskIp(l.ip), detail: l.detail?.replace(/("studentCheckInIps":")[^"]+/, '$1**') ?? null })) : items, total, q)
   })
 
-  /** 筛选下拉用：已出现过的对象类型与动作 */
-  app.get('/logs/facets', { preHandler: P }, async () => {
-    const [entities, actions] = await Promise.all([
-      prisma.operationLog.groupBy({ by: ['entity'], orderBy: { entity: 'asc' } }),
-      prisma.operationLog.groupBy({ by: ['action'], orderBy: { action: 'asc' } }),
+  /** 筛选下拉用：可见日志中的操作人、对象类型与动作 */
+  app.get('/logs/facets', { preHandler: P }, async (req) => {
+    const where = logScope(staff(req))
+    const [entities, actions, operators] = await Promise.all([
+      prisma.operationLog.groupBy({ where, by: ['entity'], orderBy: { entity: 'asc' } }),
+      prisma.operationLog.groupBy({ where, by: ['action'], orderBy: { action: 'asc' } }),
+      prisma.user.findMany({
+        where: { operationLogs: { some: where } },
+        select: { id: true, name: true, staffNo: true },
+        orderBy: { id: 'asc' },
+      }),
     ])
-    return { entities: entities.map((e) => e.entity), actions: actions.map((a) => a.action) }
+    return {
+      entities: entities.map(e => e.entity),
+      actions: actions.map(a => a.action),
+      operators,
+    }
   })
 }

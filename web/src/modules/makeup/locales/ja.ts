@@ -1,5 +1,8 @@
 export default {
   makeup: {
+    loadFailed: "読み込めませんでした。更新して再試行してください。",
+    go: "補講に進む",
+    backTodo: "未完了の補講に戻る",
     menu: {
       portal: "欠席時の補講",
       portalDetail: "補講の詳細"
@@ -43,7 +46,7 @@ export default {
       goCourse: "授業内容へ",
       recordTitle: "授業記録",
       lessonContent: "授業内容",
-      lessonHomework: "宿題の説明",
+      lessonHomework: "課題の説明",
       assignmentsTitle: "今回の課題",
       dueAt: "締切",
       goHomework: "課題を確認",

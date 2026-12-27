@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs'
 import { prisma } from '../../lib/prisma'
 import { parse, pageQuery, pageArgs, paged, zId } from '../../lib/http'
 import { badRequest, forbidden, notFound } from '../../lib/errors'
+import { stale } from '../../lib/version-guard'
 import { audit } from '../../lib/audit'
 import { fmtZoned } from '../../lib/time'
 import { andCampus, assertCampus, perm, staff, hasPerm, scopeWhere, type StaffPrincipal } from '../../plugins/auth'
@@ -23,6 +24,8 @@ const attLabel = (v: string) => DICTS.attendanceStatuses.find((o) => o.value ===
 
 /** 教师只有 attendance.manage 而无 schedule.edit：只看自己的课次 */
 const onlyOwn = (me: StaffPrincipal) => !hasPerm(me, 'schedule.edit')
+
+const canBackfill = (me: StaffPrincipal) => me.dataScope === 'ALL' || hasPerm(me, '*') || !onlyOwn(me) || me.identity === 'STAFF'
 
 export function sessionScope(me: StaffPrincipal): Prisma.SessionWhereInput {
   if (onlyOwn(me)) return { teacherId: me.id }
@@ -83,7 +86,11 @@ async function computeStats(me: StaffPrincipal, q: StatsQuery) {
   if (q.classGroupId) cgWhere.id = q.classGroupId
   if (q.productId) cgWhere.productId = q.productId
   if (q.campusId) cgWhere.campusId = q.campusId
-  if (q.studentId) cgWhere.students = { some: { studentId: q.studentId } }
+  const active = { kind: 'CLASS', status: { not: 'CANCELLED' }, startAt: { lte: new Date(), ...dateFilter(q.from, q.to) } }
+  if (q.studentId) cgWhere.AND = [{ OR: [
+    { students: { some: { studentId: q.studentId } } },
+    { sessions: { some: { ...active, attendances: { some: { studentId: q.studentId } } } } },
+  ] }]
   if (onlyOwn(me)) cgWhere.OR = [{ teacherId: me.id }, { sessions: { some: { teacherId: me.id } } }]
   else Object.assign(cgWhere, scopeWhere(me))
 
@@ -95,9 +102,7 @@ async function computeStats(me: StaffPrincipal, q: StatsQuery) {
   const groupIds = groups.map((g) => g.id)
   const sessionWhere: Prisma.SessionWhereInput = {
     classGroupId: { in: groupIds },
-    kind: 'CLASS',
-    status: { not: 'CANCELLED' },
-    startAt: { lte: new Date(), ...(dateFilter(q.from, q.to) ?? {}) },
+    ...active,
   }
   const sessions = await prisma.session.findMany({
     where: sessionWhere,
@@ -194,6 +199,7 @@ export default async function (app: FastifyInstance) {
       pageQuery.extend({
         classGroupId: z.coerce.number().int().optional(),
         teacherId: z.coerce.number().int().optional(),
+        progress: z.enum(['pending', 'future', 'all']).optional(),
         campusId: z.coerce.number().int().optional(),
         from: z.coerce.date().optional(),
         to: z.coerce.date().optional(),
@@ -205,31 +211,54 @@ export default async function (app: FastifyInstance) {
     if (q.teacherId && !onlyOwn(me)) where.teacherId = q.teacherId
     andCampus(where, q.campusId)
     const df = dateFilter(q.from, q.to)
-    if (df) where.startAt = df
-    const [rows, total] = await Promise.all([
-      prisma.session.findMany({
-        where,
-        ...pageArgs(q),
-        orderBy: { startAt: 'desc' },
-        include: {
-          classGroup: { select: { id: true, name: true, _count: { select: { students: true } } } },
-          room: { select: { id: true, name: true } },
-          teacher: { select: { id: true, name: true } },
-          attendances: { select: { status: true } },
-        },
-      }),
-      prisma.session.count({ where }),
-    ])
-    const items = rows.map(({ attendances, classGroup, ...s }) => ({
+    const pending = q.progress === 'pending'
+    const now = new Date()
+    if (pending) where.startAt = { ...df, lte: now }
+    else if (q.progress === 'future') where.startAt = { ...df, gt: now }
+    else if (df) where.startAt = df
+    const fetchRows = (skip: number, take: number) => prisma.session.findMany({
+      where, skip, take,
+      orderBy: [{ startAt: q.progress === 'future' ? 'asc' : 'desc' }, { id: 'desc' }],
+      include: {
+        classGroup: { select: { id: true, name: true, students: { where: { student: { deletedAt: null } }, select: { studentId: true, joinedAt: true } } } },
+        room: { select: { id: true, name: true } },
+        teacher: { select: { id: true, name: true } },
+        attendances: { select: { studentId: true, status: true } },
+      },
+    })
+    type Row = Awaited<ReturnType<typeof fetchRows>>[number]
+    const summarize = ({ attendances, classGroup, ...s }: Row) => ({
       ...s,
       classGroup: classGroup ? { id: classGroup.id, name: classGroup.name } : null,
-      expected: s.kind === 'VIP' ? 1 : classGroup?._count.students ?? 0,
+      expected: s.kind === 'VIP' ? 1 : new Set([...attendances.map(a => a.studentId),
+        ...(classGroup?.students ?? []).filter(m => isExpected(false, m, s.endAt)).map(m => m.studentId)]).size,
       recorded: attendances.length,
       attended: attendances.filter((a) => ATTENDED.has(a.status)).length,
       absent: attendances.filter((a) => a.status === 'ABSENT').length,
       leave: attendances.filter((a) => a.status === 'LEAVE').length,
-    }))
-    return paged(items, total, q)
+    })
+    const { skip, take } = pageArgs(q)
+    if (!pending) {
+      const [rows, total] = await Promise.all([fetchRows(skip, take), prisma.session.count({ where })])
+      return paged(rows.map(summarize), total, q)
+    }
+    // 按同一套入班时间和历史点名口径筛选，再分页。分批读，避免清空日期时载入全部花名册。
+    const ongoing: ReturnType<typeof summarize>[] = []
+    const ended: ReturnType<typeof summarize>[] = []
+    let total = 0
+    const batch = 250
+    for (let offset = 0; ; offset += batch) {
+      const rows = await fetchRows(offset, batch)
+      for (const row of rows) {
+        const item = summarize(row)
+        if (item.recorded >= item.expected) continue
+        const group = item.endAt > now ? ongoing : ended
+        if (group.length < skip + take) group.push(item)
+        total++
+      }
+      if (rows.length < batch) break
+    }
+    return paged(ongoing.concat(ended).slice(skip, skip + take), total, q)
   })
 
   /** 点名表：该班全部学生 + 当前出勤状态 */
@@ -247,11 +276,16 @@ export default async function (app: FastifyInstance) {
       },
     })
     if (!s) throw notFound('课次不存在或无权查看')
+    const { beforeJoin } = parse(z.object({ beforeJoin: z.literal('1').optional() }), req.query)
+    const backfill = s.kind === 'CLASS' && canBackfill(me)
     const att = new Map(s.attendances.map((a) => [a.studentId, a]))
+    // 有「当时还没入班」的学员才显示补录开关
+    const hasEarlier = (s.classGroup?.students ?? []).some((l) => !l.student.deletedAt && !isExpected(att.has(l.studentId), l, s.endAt))
     const deviceCount = new Map<string, number>()
     for (const a of s.attendances) if (a.checkinDevice) deviceCount.set(a.checkinDevice, (deviceCount.get(a.checkinDevice) ?? 0) + 1)
     const roster = new Map<number, { id: number; name: string; studentNo: string; nameAlt: string | null }>()
-    for (const l of s.classGroup?.students ?? []) if (!l.student.deletedAt) roster.set(l.student.id, l.student)
+    for (const l of s.classGroup?.students ?? []) if (!l.student.deletedAt &&
+      ((backfill && beforeJoin) || isExpected(att.has(l.studentId), l, s.endAt))) roster.set(l.student.id, l.student)
     if (s.kind === 'VIP' && s.vipPackage) roster.set(s.vipPackage.student.id, s.vipPackage.student)
     else for (const a of s.attendances) if (!roster.has(a.studentId)) roster.set(a.studentId, a.student)
     const students = [...roster.values()]
@@ -268,7 +302,7 @@ export default async function (app: FastifyInstance) {
     const changes = await prisma.attendanceChange.count({ where: { sessionId } })
     const { attendances: _a, vipPackage: _vip, classGroup, ...rest } = s
     void _a
-    return { session: { ...rest, classGroup: classGroup ? { id: classGroup.id, name: classGroup.name } : null }, students, changes }
+    return { backfill: backfill && (hasEarlier || !!beforeJoin), session: { ...rest, classGroup: classGroup ? { id: classGroup.id, name: classGroup.name } : null }, students, changes }
   })
 
   /** 保存点名（upsert） */
@@ -277,53 +311,79 @@ export default async function (app: FastifyInstance) {
     const { sessionId } = parse(z.object({ sessionId: zId }), req.params)
     const body = parse(
       z.object({
+        beforeJoin: z.boolean().optional(),
         records: z
-          .array(z.object({ studentId: zId, status: z.enum(ATT_STATUSES), note: z.string().trim().max(500).optional().nullable() }))
+          .array(z.object({ studentId: zId, status: z.enum(ATT_STATUSES), note: z.string().trim().max(500).nullish(), originalStatus: z.string().nullish(), originalNote: z.string().nullish() }))
           .min(1, '没有要保存的记录'),
       }),
       req.body,
     )
-    const s = await prisma.session.findFirst({
-      where: { id: sessionId, ...rollCallScope(me) },
-      include: { vipPackage: { select: { studentId: true } }, classGroup: { select: { students: { select: { studentId: true } } } }, attendances: { select: { studentId: true, status: true, note: true, source: true } } },
-    })
-    if (!s) throw notFound('课次不存在或无权操作')
-    if (s.status === 'CANCELLED') throw badRequest('该课次已取消，不能点名')
-    const allowed = new Set(s.kind === 'VIP' ? [s.vipPackage!.studentId] : [...(s.classGroup?.students.map((x) => x.studentId) ?? []), ...s.attendances.map((a) => a.studentId)])
-    const bad = body.records.filter((r) => !allowed.has(r.studentId))
-    if (bad.length) throw badRequest('存在不属于该班级的学生，请先把学生加入班级名单')
-    const now = new Date()
-    // 只写有变化的记录：没改动的（包括学生自助签到的）保持原样；改了状态的逐条留修改记录
-    const prev = new Map(s.attendances.map((a) => [a.studentId, a]))
-    const ops: Prisma.PrismaPromise<unknown>[] = []
-    const touched: number[] = []
-    let changedStatus = 0
-    for (const r of body.records) {
-      const note = r.note || null
-      const old = prev.get(r.studentId)
-      if (!old) {
-        ops.push(prisma.attendance.create({ data: { sessionId, studentId: r.studentId, status: r.status, note, recordedById: me.id, recordedAt: now } }))
-        touched.push(r.studentId)
-        continue
-      }
-      const statusChanged = old.status !== r.status
-      if (!statusChanged && (old.note ?? null) === note) continue
-      ops.push(prisma.attendance.update({
-        where: { sessionId_studentId: { sessionId, studentId: r.studentId } },
-        data: { status: r.status, note, recordedById: me.id, recordedAt: now, ...(statusChanged ? { source: 'STAFF' } : {}) },
-      }))
-      if (statusChanged) {
-        changedStatus++
-        ops.push(prisma.attendanceChange.create({ data: { sessionId, studentId: r.studentId, fromStatus: old.status, toStatus: r.status, fromSource: old.source, byId: me.id, at: now } }))
-      }
-      touched.push(r.studentId)
+    const save = async () => {
+      // 占锁时写回原来的 updatedAt：点名没有改排课，不能让打开着的排课表单误报冲突
+      const head = await prisma.session.findUnique({ where: { id: sessionId }, select: { updatedAt: true } })
+      if (!head) throw notFound('课次不存在或无权操作')
+      return prisma.$transaction(async tx => {
+        if (!(await tx.session.updateMany({ where: { id: sessionId, updatedAt: head.updatedAt }, data: { updatedAt: head.updatedAt } })).count) throw stale()
+        const s = await tx.session.findFirst({
+          where: { id: sessionId, ...rollCallScope(me) },
+          include: {
+            vipPackage: { select: { studentId: true } },
+            classGroup: { select: { students: { where: { student: { deletedAt: null } }, select: { studentId: true, joinedAt: true } } } },
+            attendances: { select: { studentId: true, status: true, note: true, source: true } },
+          },
+        })
+        if (!s) throw notFound('课次不存在或无权操作')
+        if (s.status === 'CANCELLED') throw badRequest('该课次已取消，不能点名')
+        const prev = new Map(s.attendances.map(a => [a.studentId, a]))
+        const allowed = new Set(s.kind === 'VIP' ? [s.vipPackage!.studentId] : prev.keys())
+        const backfill = body.beforeJoin && canBackfill(me)
+        for (const m of s.classGroup?.students ?? []) if (s.kind === 'CLASS' && (backfill || isExpected(false, m, s.endAt))) allowed.add(m.studentId)
+        const touched: number[] = [], conflicts: number[] = []
+        const now = new Date()
+        let changedStatus = 0
+        for (const r of body.records) {
+          const { studentId } = r
+          if (!allowed.delete(studentId)) throw badRequest('存在不属于该班级的学生，请先把学生加入班级名单')
+          const old = prev.get(studentId)
+          const changeStatus = r.status !== r.originalStatus
+          const changeNote = r.note !== undefined && (r.originalNote === undefined || (r.note || null) !== (r.originalNote || null))
+          const note = changeNote ? r.note || null : old?.note ?? null
+          if ((changeStatus && r.originalStatus !== undefined && r.originalStatus !== (old?.status ?? null) && r.status !== old?.status) ||
+              (changeNote && r.originalNote !== undefined && (r.originalNote || null) !== (old?.note || null) && note !== (old?.note || null))) {
+            conflicts.push(studentId)
+            continue
+          }
+          if (!old) {
+            await tx.attendance.create({ data: { sessionId, studentId, status: r.status, note, recordedById: me.id, recordedAt: now } })
+            changedStatus++
+          } else {
+            const statusChanged = changeStatus && old.status !== r.status
+            if (!statusChanged && old.note === note) continue
+            await tx.attendance.update({
+              where: { sessionId_studentId: { sessionId, studentId } },
+              // 保留首次点名时间，工资补差要区分审核前已有的考勤和审核后补录。
+              data: { note, recordedById: me.id, ...(statusChanged ? { status: r.status, source: 'STAFF' } : {}) },
+            })
+            if (statusChanged) {
+              changedStatus++
+              await tx.attendanceChange.create({ data: { sessionId, studentId, fromStatus: old.status, toStatus: r.status, fromSource: old.source, byId: me.id, at: now } })
+            }
+          }
+          touched.push(studentId)
+        }
+        return { touched, changedStatus, conflicts, confirmed: s.status === 'CONFIRMED' }
+      }, { timeout: 30000 })
     }
-    if (ops.length) await prisma.$transaction(ops)
+    // 自助签到可能先插入同一行，或课次刚被改过：回滚后按最新记录重新合并。
+    const { touched, changedStatus, conflicts, confirmed } = await save().catch(err => {
+      if (err.code === 'P2002' || err.code === 'CONFLICT') return save()
+      throw err
+    })
     await audit(req, 'update', 'Attendance', sessionId, { saved: touched.length, changed: changedStatus })
     if (touched.length) recomputeLater(touched)
     // 按实际出勤人数计薪时，点名会影响自动生成的工资
-    if (s.status === 'CONFIRMED' && touched.length) syncWageLater([sessionId], app.log)
-    return { ok: true, saved: touched.length }
+    if (confirmed && changedStatus) syncWageLater([sessionId], app.log)
+    return { ok: !conflicts.length, saved: touched.length, conflicts }
   })
 
   /** 点名修改记录 */
@@ -348,12 +408,13 @@ export default async function (app: FastifyInstance) {
     const me = staff(req)
     const { classGroupId } = parse(z.object({ classGroupId: zId }), req.params)
     const cg = await assertClassAccess(me, classGroupId)
+    const manager = !onlyOwn(me) || hasPerm(me, 'class.manage')
     const links = await prisma.classGroupStudent.findMany({
       where: { classGroupId, student: { deletedAt: null } },
-      include: { student: { select: { id: true, name: true, studentNo: true, nameAlt: true, status: true, phone: true } } },
+      include: { student: { select: { id: true, name: true, studentNo: true, nameAlt: true, status: true, phone: manager } } },
       orderBy: { joinedAt: 'asc' },
     })
-    return { classGroup: { id: cg.id, name: cg.name, rosterLocked: !!cg.section }, items: links.map((l) => ({ ...l.student, joinedAt: l.joinedAt })) }
+    return { classGroup: { id: cg.id, name: cg.name, rosterLocked: !!cg.section }, items: links.map((l) => ({ ...l.student, phone: manager ? l.student.phone : null, joinedAt: l.joinedAt })) }
   })
 
   /** 添加学生：studentIds 选择，或 importText 粘贴学号/姓名（一行一个） */
@@ -364,6 +425,7 @@ export default async function (app: FastifyInstance) {
     await assertClassAccess(me, classGroupId)
     await assertNotTermSection(classGroupId)
 
+    const visible = { ...scopeWhere(me), deletedAt: null }
     const ids = new Set(body.studentIds ?? [])
     const matched: { line: string; studentId: number; name: string; studentNo: string }[] = []
     const unmatched: { line: string; reason: string }[] = []
@@ -372,20 +434,20 @@ export default async function (app: FastifyInstance) {
       .map((l) => l.split(/[\t,，]/)[0].trim())
       .filter(Boolean)
     for (const line of lines) {
-      const byNo = await prisma.student.findFirst({ where: { studentNo: line, deletedAt: null }, select: { id: true, name: true, studentNo: true } })
+      const byNo = await prisma.student.findFirst({ where: { ...visible, studentNo: line }, select: { id: true, name: true, studentNo: true } })
       if (byNo) {
         matched.push({ line, studentId: byNo.id, name: byNo.name, studentNo: byNo.studentNo })
         ids.add(byNo.id)
         continue
       }
-      const byName = await prisma.student.findMany({ where: { OR: [{ name: line }, { nameAlt: line }], deletedAt: null }, select: { id: true, name: true, studentNo: true }, take: 3 })
+      const byName = await prisma.student.findMany({ where: { ...visible, OR: [{ name: line }, { nameAlt: line }] }, select: { id: true, name: true, studentNo: true }, take: 3 })
       if (byName.length === 1) {
         matched.push({ line, studentId: byName[0].id, name: byName[0].name, studentNo: byName[0].studentNo })
         ids.add(byName[0].id)
       } else unmatched.push({ line, reason: byName.length ? '同名学员多于 1 人，请改用学号' : '未找到该学号 / 姓名' })
     }
     if (!ids.size) return { added: 0, existed: 0, matched, unmatched }
-    const valid = await prisma.student.findMany({ where: { id: { in: [...ids] }, deletedAt: null }, select: { id: true } })
+    const valid = await prisma.student.findMany({ where: { ...visible, id: { in: [...ids] } }, select: { id: true } })
     const existing = await prisma.classGroupStudent.findMany({ where: { classGroupId, studentId: { in: valid.map((v) => v.id) } }, select: { studentId: true } })
     const existSet = new Set(existing.map((e) => e.studentId))
     const toAdd = valid.map((v) => v.id).filter((id) => !existSet.has(id))

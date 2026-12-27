@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { homeSections } from '@/utils/portal'
+import { homeSections, portalOn, ruleOn } from '@/utils/portal'
 import { useDict } from '@/stores/dict'
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuth } from '@/stores/auth'
 import { fmtDateTime, fmtTime, tz } from '@/utils/time'
-import { money, printMoney } from '@/utils/format'
+import { printMoney } from '@/utils/format'
 import DictTag from '@/components/DictTag.vue'
 import { portalApi } from '../api'
 import PortalSurface from './components/PortalSurface.vue'
 import HomeToday from './components/HomeToday.vue'
+import HomeTasks from './components/HomeTasks.vue'
 import HomeGrade from './components/HomeGrade.vue'
 import HomeVip from './components/HomeVip.vue'
 import HomeDue from '@/modules/homework/portal/HomeDue.vue'
@@ -32,43 +33,59 @@ async function load() {
     loading.value = false
   }
 }
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval>
+function tick() { if (!document.hidden) now.value = Date.now() }
 onMounted(() => {
+  timer = setInterval(tick, 20_000)
+  document.addEventListener('visibilitychange', tick)
   useDict().load().catch(() => undefined)
   load()
+})
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', tick)
 })
 
 /** 欢迎语：后台可改，空 = 默认文案；{name} 替换为学生姓名 */
 const dict = useDict()
 const fill = (tpl: string) => tpl.replace(/\{name\}/g, auth.me?.name ?? '')
 const welcomeTitle = computed(() => (dict.rules?.portalWelcomeTitle ? fill(dict.rules.portalWelcomeTitle) : tr('service.text.hello2', { name: auth.me?.name })))
-const welcomeText = computed(() => (dict.rules?.portalWelcomeText ? fill(dict.rules.portalWelcomeText) : tr('service.text.bookConsultationsAndTrackYourRequestsHereSoYou')))
+const welcomeText = computed(() => fill(dict.rules?.portalWelcomeText ?? ''))
 const showFiles = computed(() => dict.rules?.portalHomeShowFiles !== false)
-const sections = computed(() => homeSections())
+const sections = computed(() => {
+  const keys = homeSections()
+  if (dict.rules && (portalOn('applications') || ruleOn('billingPortal'))) {
+    const after = keys.includes('homework') ? 'homework' : 'today'
+    keys.splice(keys.indexOf(after) + 1, 0, 'tasks')
+  }
+  return keys
+})
 </script>
 
 <template>
   <div class="page">
     <PortalSurface>
-      <div class="page-card welcome">
-        <div class="meta">{{ tz().format(tr('service.text.mmmDDddd')) }}</div>
-        <h2>{{ welcomeTitle }}</h2>
-        <p class="preserve">{{ welcomeText }}</p>
-        <router-link v-if="showFiles" to="/portal/files">
-          <el-button type="primary" size="large" icon="Download">{{ tr('service.text.resources') }}</el-button>
-        </router-link>
+      <div class="welcome">
+        <div class="row">
+          <div><span class="meta">{{ tz(now).format(tr('service.text.mmmDDddd')) }}</span> · <b>{{ welcomeTitle }}</b></div>
+          <router-link v-if="showFiles" to="/portal/files">{{ tr('service.text.resources') }}</router-link>
+        </div>
+        <p v-if="welcomeText" class="preserve">{{ welcomeText }}</p>
       </div>
       <el-alert v-if="failed" :title="tr('service.text.couldNotLoadTheHomePagePleaseTryAgain')" type="error" :closable="false">
         <el-button link @click="load">{{ tr('service.text.retry') }}</el-button>
       </el-alert>
-      <div v-loading="loading" class="home-grid">
+      <div class="home-grid">
         <template v-for="key in sections" :key="key">
-          <HomeToday v-if="key === 'today'" class="wide" />
-          <HomeDue v-else-if="key === 'homework'" class="half" />
+          <HomeToday v-if="key === 'today'" :now="now" class="wide" />
+          <HomeDue v-else-if="key === 'homework'" class="wide" />
+          <HomeTasks v-else-if="key === 'tasks'" class="wide" />
           <HomeMakeup v-else-if="key === 'makeup'" class="half" />
           <SurveyList v-else-if="key === 'surveys'" class="half" home />
           <HomeGrade v-else-if="key === 'grade'" class="half" />
           <HomeVip v-else-if="key === 'vip'" class="half" />
-        <section v-else-if="key === 'notices'" class="page-card wide">
+        <section v-else-if="key === 'notices'" v-loading="loading" class="page-card wide">
           <div class="section-head">
             <h3 class="page-title">{{ tr('service.text.latestNotices') }}</h3>
             <router-link to="/portal/notices">{{ tr('service.text.more') }}</router-link>
@@ -81,10 +98,10 @@ const sections = computed(() => homeSections())
           </router-link>
           <el-empty v-if="data && !data.notices.length" :description="tr('service.text.noNotices')" :image-size="60" />
         </section>
-        <section v-else-if="key === 'interviews'" class="page-card wide">
+        <section v-else-if="key === 'interviews'" v-loading="loading" class="page-card wide">
           <div class="section-head">
             <h3 class="page-title">{{ tr('service.text.myConsultationsInterviews') }}</h3>
-            <router-link to="/portal/interviews">{{ tr('service.text.viewBookings') }}</router-link>
+            <router-link to="/portal/interviews">{{ tr(data && !data.bookings.length ? 'service.svc.bookConsult' : 'service.text.viewBookings') }}</router-link>
           </div>
           <div class="card-grid">
             <article v-for="b in data?.bookings" :key="b.id" class="item-card">
@@ -101,9 +118,9 @@ const sections = computed(() => homeSections())
               </div>
             </article>
           </div>
-          <el-empty v-if="data && !data.bookings.length" :description="tr('service.text.noUpcomingBookings')" :image-size="60" />
+          <p v-if="data && !data.bookings.length" class="meta">{{ tr('service.text.noUpcomingBookings') }}</p>
         </section>
-        <section v-else-if="key === 'documents'" class="page-card half">
+        <section v-else-if="key === 'documents'" v-loading="loading" class="page-card half">
           <div class="section-head">
             <h3 class="page-title">{{ tr('service.text.documentProgress') }}</h3>
             <router-link to="/portal/documents">{{ tr('service.text.more') }}</router-link>
@@ -119,7 +136,7 @@ const sections = computed(() => homeSections())
           </div>
           <el-empty v-if="data && !data.documents.length" :description="tr('service.text.noDocumentRequests')" :image-size="60" />
         </section>
-        <section v-else-if="key === 'prints'" class="page-card half">
+        <section v-else-if="key === 'prints'" v-loading="loading" class="page-card half">
           <div class="section-head">
             <h3 class="page-title">{{ tr('service.text.printProgress') }}</h3>
             <router-link to="/portal/prints">{{ tr('service.text.more') }}</router-link>
@@ -140,20 +157,12 @@ const sections = computed(() => homeSections())
 </template>
 
 <style scoped>
-.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; grid-auto-flow: dense; }
-.home-grid > .wide { grid-column: 1 / -1; }
-.home-grid > .page-card { margin: 0; }
-@media (max-width: 767px) { .home-grid { grid-template-columns: minmax(0, 1fr); } .home-grid > .half { grid-column: 1 / -1; } }
-.welcome {
-  background: linear-gradient(120deg, var(--xh-primary-soft), var(--xh-card));
-  border-top: 3px solid var(--xh-primary);
-}
-.welcome h2 {
-  margin: 10px 0;
-  font-size: 24px;
-}
-.welcome p {
-  color: var(--xh-text-2);
-  line-height: 1.8;
-}
+.home-grid { display: flex; flex-wrap: wrap; gap: 14px; overflow-wrap: anywhere; }
+.home-grid > .page-card { margin: 0; min-width: 0; flex: 1 1 100%; }
+@media (min-width: 768px) { .home-grid > .half { flex-basis: calc(50% - 7px); } }
+.home-grid :deep(.list-link:last-child) { border-bottom: 0; padding-bottom: 4px; min-height: 44px; }
+.welcome { margin-bottom: 8px; overflow-wrap: anywhere; }
+.welcome .row { min-height: 44px; gap: 4px 12px; }
+.welcome a, .home-grid :deep(.section-head a) { display: inline-flex; align-items: center; min-height: 44px; }
+.welcome p { margin: 0 0 12px; max-height: 4.8em; overflow: auto; color: var(--xh-text-2); line-height: 1.6; }
 </style>

@@ -5,16 +5,20 @@ import { ElMessage } from 'element-plus'
 import DictSelect from '@/components/DictSelect.vue'
 import FileUpload from '@/components/FileUpload.vue'
 import { useDict } from '@/stores/dict'
+import { useAuth } from '@/stores/auth'
 import { today, toApi, fmtDate } from '@/utils/time'
 import { useIsMobile } from '@/utils/format'
 import type { OrderInput, OrderDetail, Quote, Line } from '../api'
+import { paymentDefault } from '../charges'
 import LineEditor from './LineEditor.vue'
 import PricePanel from './PricePanel.vue'
 import Installments from './Installments.vue'
 
 const { t } = useI18n()
-const props = defineProps<{ campusId?: number | null; initial?: Quote | OrderDetail; quoting?: boolean; editing?: boolean }>()
-useDict().load()
+const props = defineProps<{ campusId?: number | null; initial?: Quote | OrderDetail; quoting?: boolean; editing?: boolean; disabled?: boolean }>()
+const dict = useDict()
+const auth = useAuth()
+dict.load()
 const mobile = useIsMobile()
 const src = props.initial
 const order = src && 'access' in src ? src : undefined
@@ -24,7 +28,8 @@ const form = reactive({
   currency: src?.currency ?? 'JPY', discountAmount: src?.discountAmount ?? 0, discountReason: src?.discountReason ?? null as string | null,
   signedAt: today() as string | null, expireAt: fmtDate(order?.expireAt) || null as string | null, note: src?.note ?? '',
   withPayment: false,
-  payment: { amount: null as number | null, method: '\u94f6\u884c\u8f6c\u8d26', kind: '\u62a5\u540d\u7f34\u8d39', paidAt: today() as string | null,
+  payment: { amount: null as number | null, method: paymentDefault(dict.options('paymentMethods'), '\u94f6\u884c\u8f6c\u8d26'),
+    kind: paymentDefault(dict.options('paymentKinds'), '\u62a5\u540d\u7f34\u8d39'), paidAt: today() as string | null,
     note: '', receiptUrl: null as string | null },
 })
 
@@ -32,16 +37,17 @@ const form = reactive({
 const sum = computed(()=>form.items.reduce((s,i)=>s+(i.amount||0),0))
 const list = computed(()=>Math.max(sum.value,form.items.reduce((s,i)=>s+(i.listPrice==null ? (i.amount||0) : Math.round(i.listPrice*(i.hours??i.quantity))),0)))
 const payable = computed(()=>sum.value-(form.discountAmount||0))
-const paid = computed(()=>order ? order.paidAmount-order.refundedAmount : form.withPayment ? form.payment.amount||0 : 0)
+const withPayment = computed(()=>auth.can('order.pay') && form.withPayment)
+const paid = computed(()=>order ? order.paidAmount-order.refundedAmount : withPayment.value ? form.payment.amount||0 : 0)
 const packageName = computed(()=>form.items.map(i=>i.name).join(' / '))
 function warning(key:string) { ElMessage.warning(t(key)); return false }
-async function validate() {
+function validate() {
   const rows = form.installments
   if (!form.items.length || form.items.some(i=>!i.name.trim() || !Number.isInteger(i.price) || !Number.isInteger(i.amount) || !i.quantity || (i.kind==='VIP' && (!i.hours)))) return warning('orders.f.invalid')
   if (list.value>2147483647 || form.items.some(i=>i.amount>2147483647)) return warning('orders.f.range')
   if (payable.value<0) return warning('orders.messages.theDiscountCannotExceedTheAmountDue')
   if (form.discountAmount && !form.discountReason) return warning('orders.messages.selectADiscountReason')
-  if (form.withPayment && !form.payment.amount) return warning('orders.messages.enterTheInitialPaymentAmount')
+  if (withPayment.value && !form.payment.amount) return warning('orders.messages.enterTheInitialPaymentAmount')
   // 已多收的订单仍可改备注等内容，只是不能再把应收改低
   if (paid.value>payable.value && (!order || payable.value<order.payableAmount)) return warning(order?'orders.f.floor':'orders.f.excess')
   if (rows.length && (rows.some(r=>!r.dueDate||!r.amount) || new Set(rows.map(r=>r.dueDate)).size!==rows.length || rows.reduce((s,r)=>s+r.amount,0)!==payable.value)) return warning('orders.f.badPlan')
@@ -54,13 +60,13 @@ function charges() {
     note:form.note||null, expireAt:form.expireAt?toApi(form.expireAt):null }
 }
 function payload(studentId:number): OrderInput {
-  return { ...charges(), studentId, quoteId:src && 'title' in src ? src.id : undefined, signedAt:form.signedAt?toApi(form.signedAt):null,
-    firstPayment:form.withPayment?{ ...form.payment, paidAt:form.payment.paidAt?toApi(form.payment.paidAt,'12:00'):null }:null }
+  return { ...charges(), studentId, ...(src && 'title' in src && {quoteId:src.id,quoteVersion:src.version}), signedAt:form.signedAt?toApi(form.signedAt):null,
+    firstPayment:withPayment.value?{ ...form.payment, paidAt:form.payment.paidAt?toApi(form.payment.paidAt,'12:00'):null }:null }
 }
-defineExpose({validate,payload,packageName,charges})
+defineExpose({validate,payload,packageName,charges,withPayment})
 </script>
 <template>
-  <el-form label-position="top" class="order-form" :class="{mobile}">
+  <el-form :disabled="disabled" :inert="disabled" label-position="top" class="order-form" :class="{mobile}">
     <div class="main">
       <el-row :gutter="12">
         <el-col v-if="!editing" :xs="24" :sm="8"><el-form-item :label="t('orders.messages.currency')"><DictSelect v-model="form.currency" dict="currencies" radio /></el-form-item></el-col>
@@ -70,11 +76,11 @@ defineExpose({validate,payload,packageName,charges})
       <LineEditor v-model="form.items" :campus-id="campusId" :currency="form.currency" />
       <Installments v-model="form.installments" :due="payable" :currency="form.currency" />
       <el-form-item :label="t('common.remark')"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item>
-    <section v-if="!editing && !quoting" class="of-section">
+    <section v-if="!editing && !quoting && auth.can('order.pay')" class="of-section">
       <h4 class="of-title">
         <el-icon><Wallet /></el-icon>
         {{ t('orders.messages.initialPayment') }}
-        <el-switch v-model="form.withPayment" size="small" style="margin-left: 8px" />
+        <el-switch v-model="form.withPayment" :aria-label="t('orders.messages.initialPayment')" style="margin-left: 8px" />
         <span class="muted" style="font-weight: 400">{{ form.withPayment ? '' : t('orders.messages.canBeRecordedLaterInTheOrder') }}</span>
       </h4>
       <el-row v-if="form.withPayment" :gutter="16">

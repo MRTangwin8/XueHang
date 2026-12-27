@@ -8,7 +8,7 @@ import { downloadFile, useIsMobile } from '@/utils/format'
 import UserSelect from '@/components/UserSelect.vue'
 import OrgSelect from '@/modules/crm/components/OrgSelect.vue'
 import Create from './Create.vue'
-import { phases, phaseColor, phaseOf } from './model'
+import { acceptsUploads, phases, phaseColor, phaseOf } from './model'
 
 const props = defineProps<{ stats?: boolean }>()
 const route = useRoute(), router = useRouter(), auth = useAuth(), mobile = useIsMobile()
@@ -31,19 +31,25 @@ const statuses = computed(() => phases[q.phase]?.filter(s => counts.value[s]) ??
 const metrics = ['group', 'applied', 'accepted', 'submitted', 'issued', 'denied', 'takenBack', 'pending',
   'denialRate', 'refused', 'withdrawn', 'arrived', 'enrolled', 'fillRate']
 const core = ['applied', 'accepted', 'issued', 'denialRate', 'arrived', 'enrolled']
+const columns = computed(() => q.group === 'all' ? metrics.filter(k => !core.includes(k)) : metrics)
 const overview = ref<any>({})
-const metric = (r: any, k: string) => r[k] == null ? '—' : r[k] + (k.endsWith('Rate') ? '%' : '')
+const metric = (r: any, k: string) => r[k] == null ? tr('noResult') : r[k] + (k.endsWith('Rate') ? '%' : '')
+const failed = ref(false)
 let seq = 0, timer: ReturnType<typeof setTimeout>
+function filters() {
+  return props.stats ? { termId: q.termId, group: q.group } : {
+    ...q, group: undefined, q: q.q.trim() || undefined, nationality: q.nationality.trim() || undefined,
+    status: q.status || undefined, todo: q.todo ? 'true' : undefined,
+  }
+}
 async function load(reset = true) {
   clearTimeout(timer)
   if (!q.termId) return
   const n = ++seq
   if (reset) q.page = 1
-  const params = props.stats ? { termId: q.termId, group: q.group } : {
-    ...q, group: undefined, q: q.q.trim() || undefined, nationality: q.nationality.trim() || undefined,
-    status: q.status || undefined, todo: q.todo ? 'true' : undefined,
-  }
+  const params = filters()
   loading.value = true
+  failed.value = false
   try {
     await router.replace({ query: params })
     if (n !== seq) return
@@ -64,9 +70,11 @@ async function load(reset = true) {
       totals.value = result.phaseCounts
       total.value = result.total
     }
-  } finally { if (n === seq) loading.value = false }
+  } catch { if (n === seq) failed.value = true }
+  finally { if (n === seq) loading.value = false }
 }
 function search() {
+  ++seq
   clearTimeout(timer)
   timer = setTimeout(load, 300)
 }
@@ -77,21 +85,30 @@ function select(phase: string, status = '') {
 }
 watch(() => props.stats, () => { rows.value = []; open.value = false; void load() })
 onBeforeUnmount(() => { ++seq; clearTimeout(timer) })
-onMounted(async () => {
-  terms.value = await api.get('/intake/terms')
+async function init() {
+  failed.value = false
+  try { terms.value = await api.get('/intake/terms') }
+  catch { failed.value = true; return }
   if (!terms.value.some(r => r.id === q.termId)) q.termId = available.value[0]?.id ?? terms.value[0]?.id
   ready.value = true
   await load(false)
-})
-function download() {
+}
+onMounted(init)
+function download(filtered = false) {
   const kind = props.stats ? 'stats' : 'list'
-  return downloadFile(`/api/intake/export?termId=${q.termId}&group=${encodeURIComponent(q.group)}&kind=${kind}`, `intake-${kind}.xlsx`)
+  const params = new URLSearchParams({ termId: String(q.termId), group: q.group, kind })
+  if (filtered) {
+    params.set('filtered', '1')
+    for (const [key, value] of Object.entries(filters())) if (value != null && key !== 'page') params.set(key, String(value))
+  }
+  return downloadFile(`/api/intake/export?${params}`, `intake-${kind}.xlsx`)
 }
 const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
 </script>
 <template>
   <div class="page">
-    <el-empty v-if="ready && !terms.length" class="page-card" :description="tr('emptyTerm')">
+    <el-button v-if="!ready && failed" @click="init">{{ t('service.text.couldNotLoadTheListPleaseTryAgain') }}</el-button>
+    <el-empty v-else-if="ready && !terms.length" class="page-card" :description="tr('emptyTerm')">
       <el-button v-if="admin" type="primary" @click="router.push('/intake/terms?new=1')">{{ tr('createTerm') }}</el-button>
     </el-empty>
     <template v-else-if="ready">
@@ -104,20 +121,28 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
           <el-option v-for="g in ['all','nationality','organization']" :key="g" :value="g" :label="tr(g)" />
         </el-select>
         <div v-if="admin" class="actions">
-          <el-button @click="download">{{ t('common.export') }}</el-button>
+          <el-button v-if="!stats" @click="download(true)">{{ tr('exportFiltered') }}</el-button>
+          <el-button @click="download()">{{ stats ? t('common.export') : tr('exportTerm') }}</el-button>
           <el-button v-if="!stats" type="primary" :disabled="!canCreate" @click="open = true">＋ {{ tr('addApplicant') }}</el-button>
         </div>
       </div>
-      <template v-if="stats">
+      <el-button v-if="failed" @click="load(false)">{{ t('service.text.couldNotLoadTheListPleaseTryAgain') }}</el-button>
+      <template v-else-if="stats">
         <div class="stat-grid">
           <div v-for="key in core" :key="key" class="stat">
-            <div class="stat-label">{{ tr('core.' + key) }}</div>
+            <div class="stat-label">{{ tr(key === 'applied' ? 'applicantCount' : 'core.' + key) }}</div>
             <div class="stat-value">{{ metric(overview, key) }}</div>
           </div>
         </div>
         <div class="page-card">
-          <el-table v-loading="loading" :data="rows">
-            <el-table-column v-for="k in metrics" :key="k" :fixed="k === 'group'" :label="tr(k)" min-width="118">
+          <div v-if="mobile" v-loading="loading">
+            <article v-for="r in rows" :key="r.group" class="summary">
+              <strong>{{ q.group === 'all' ? tr('all') : r.group }}</strong>
+              <div v-for="k in columns.slice(1)" :key="k">{{ tr(k === 'applied' ? 'applicantCount' : k) }} · {{ metric(r,k) }}</div>
+            </article>
+          </div>
+          <el-table v-else v-loading="loading" :data="rows">
+            <el-table-column v-for="k in columns" :key="k" :fixed="k === 'group'" :label="tr(k === 'applied' ? 'applicantCount' : k)" min-width="118">
               <template #default="{ row }: any">{{ k === 'group' && q.group === 'all' ? tr('all') : metric(row, k) }}</template>
             </el-table-column>
           </el-table>
@@ -139,7 +164,7 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
               {{ tr(s) }} {{ counts[s] }}
             </el-check-tag>
             <el-tag v-if="q.status && !statuses.includes(q.status)" closable @close="select(q.phase)">{{ tr(q.status) }}</el-tag>
-            <el-tooltip :content="tr('todoHint')">
+            <el-tooltip :content="tr('workHint')">
               <el-switch v-model="q.todo" :active-text="tr('todo')" @change="load()" />
             </el-tooltip>
           </div>
@@ -152,7 +177,7 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
           <div v-loading="loading">
             <div v-if="!mobile" class="line labels">
               <span v-for="k in ['name','nationality','phase','progress','next','due','ownerId']" :key="k">{{ tr(k) }}</span>
-              <span v-if="admin">{{ t('common.operation') }}</span>
+
             </div>
             <article v-for="r in rows" :key="r.id" class="line">
               <div class="person">
@@ -162,21 +187,29 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
               <span>{{ r.nationality || '—' }}</span>
               <div><el-tag :type="phaseColor(r.status)">{{ tr(r.status) }}</el-tag></div>
               <div class="progress">
-                <el-progress :percentage="r.docTotal ? Math.round(100 * r.confirmed / r.docTotal) : 0" :show-text="false" />
-                <small>{{ t('intake.confirmed', { n: r.confirmed, total: r.docTotal }) }}
-                  <b v-if="r.missingRequired">{{ t('intake.missing', { n: r.missingRequired }) }}</b>
+                <el-progress :percentage="r.requiredTotal ? Math.round(100 * (r.requiredTotal - r.missingRequired) / r.requiredTotal) : 100" :show-text="false" />
+                <small>{{ tr('required') }} {{ t('intake.confirmed', { n: r.requiredTotal - r.missingRequired, total: r.requiredTotal }) }}
+                  <span v-if="r.docTotal > r.requiredTotal">{{ tr('optional') }} {{ r.confirmed - r.requiredTotal + r.missingRequired }}/{{ r.docTotal - r.requiredTotal }}</span>
+                  <router-link v-if="r.missingRequired" :to="{ ...detail(r.id), hash: '#docs' }" class="doc-status">
+                    <template v-if="acceptsUploads(r.status)">
+                      <span v-if="r.pendingReview">{{ tr('reviewDocs') }} {{ r.pendingReview }}</span>
+                      <b v-if="r.notSubmitted">{{ tr('MISSING') }} {{ r.notSubmitted }}</b>
+                      <span v-if="r.needsFix" class="late">{{ tr('NEEDS_FIX') }} {{ r.needsFix }}</span>
+                    </template>
+                    <span v-else>{{ tr('checkDocs') }} ({{ r.missingRequired }})</span>
+                  </router-link>
                 </small>
               </div>
-              <span>{{ r.status === 'COE_SUBMITTED' ? tr('wait') : r.nextStatus ? tr('actions.' + r.nextStatus) : '—' }}</span>
+              <router-link :to="detail(r.id)">{{ r.status === 'COE_SUBMITTED' ? tr('wait') : r.nextStatus ? tr('actions.' + r.nextStatus) : t('common.detail') }}</router-link>
               <div :class="{ late: r.overdueDays > 0, soon: r.due && r.overdueDays <= 0 && r.overdueDays >= -7 }">
                 <template v-if="r.due">
                   <small>{{ tr('deadline.' + r.dueKind) }}</small>{{ r.due.slice(0, 10) }}
+                  <div v-if="r.coeDue" class="late">{{ tr('lateEntry') }} ({{ r.coeDue.slice(0, 10) }})</div>
                   <div>{{ r.overdueDays === 0 ? tr('today') : t(r.overdueDays > 0 ? 'intake.late' : 'intake.remaining', { n: Math.abs(r.overdueDays) }) }}</div>
                 </template>
                 <template v-else>{{ r.waitingDays != null ? t('intake.waiting', { n: r.waitingDays }) : '—' }}</template>
               </div>
               <span>{{ mobile ? tr('ownerId') + '：' : '' }}{{ r.owner.name }}</span>
-              <router-link v-if="admin" :to="detail(r.id)">{{ tr('process') }}</router-link>
             </article>
             <el-empty v-if="!rows.length && !loading" :description="tr('empty')">
               <el-button v-if="canCreate && !totals.all && !q.q && !q.nationality && !q.ownerId && !q.organizationId && !q.todo"
@@ -195,6 +228,14 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
   </div>
 </template>
 <style scoped>
+.stat-grid { grid-template-columns:repeat(6,minmax(0,1fr)) }
+.stat-value { overflow-wrap:anywhere }
+.summary { display:grid; grid-template-columns:1fr 1fr; gap:10px; overflow-wrap:anywhere; margin:12px 0; padding-bottom:12px; border-bottom:1px solid var(--xh-border) }
+.summary strong { grid-column:1/-1 }
+.doc-status { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center }
+.line .doc-status { text-decoration:none }
+.line .doc-status:hover { text-decoration:underline }
+@media(max-width:1450px) { .stat-grid { grid-template-columns:repeat(3,minmax(0,1fr)) } }
 .head,.phases { margin-bottom:16px }
 .head,.choices,.actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
 .head .el-select { width:min(100%,265px) }
@@ -207,7 +248,7 @@ const detail = (id: number) => ({ path: '/intake/' + id, query: route.query })
 .phases button:hover,.phases button[aria-pressed=true] { color:var(--xh-primary); border-color:currentColor; background:var(--el-color-primary-light-9) }
 .filters { grid-template-columns:1.5fr .8fr 1fr 1fr; margin:16px 0 }
 .filters label { display:grid; min-width:0; gap:6px; color:var(--xh-text-2); font-size:13px }
-.line { display:grid; grid-template-columns:1.2fr .6fr .95fr 1.65fr 1fr 1.1fr .7fr 44px; gap:10px;
+.line { display:grid; grid-template-columns:1.2fr .6fr .95fr 1.65fr 1fr 1.1fr .7fr; gap:10px;
   align-items:center; padding:14px 8px; border-bottom:1px solid var(--xh-border); overflow-wrap:anywhere; font-size:13px }
 .line > * { min-width:0 }
 .labels { background:var(--el-fill-color-light); padding-block:10px }
@@ -221,6 +262,8 @@ a { color:var(--xh-primary); font-weight:600 }
   .phases button { padding:12px; flex-wrap:wrap }
 }
 @media(max-width:767px) {
+  .stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .doc-status,.line > a,.person a { display:flex; align-items:center; min-height:44px }
   .head .el-select { width:100% }
   .line { grid-template-columns:1fr 1fr; border:1px solid var(--xh-border); border-radius:10px; padding:14px; margin-top:12px }
   .person,.progress { grid-column:1/-1 }

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * 学生端首页 · 今日课程：今天的课次（班课 + 一对一）和下一节课。
- * 开启了学生自助签到时：老师开启签到的课显示「去签到」，已签到的显示时间；上课前后每 20 秒刷新一次。
+ * 开启了学生自助签到时：老师开启签到的课显示「立即签到」，已签到的显示时间；上课前后每 20 秒刷新一次。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { dayjs, fmtTime, today, toApi } from '@/utils/time'
+import { dayjs, fmtTime, tz, toApi } from '@/utils/time'
 import { useDict } from '@/stores/dict'
 import { portalApi, type TimetableItem } from '@/modules/schedule/api'
 import { addDays, dateOf, kindStyle, timeRange, weekdayLabel } from '@/modules/schedule/utils'
@@ -14,52 +14,68 @@ import { learningApi, type PortalCheckinSession } from '@/modules/learning/api'
 const { t } = useI18n()
 const dict = useDict()
 const items = ref<TimetableItem[]>([])
-const loaded = ref(false)
+const props = defineProps<{ now: number }>()
+const day = computed(() => tz(props.now).format('YYYY-MM-DD'))
+const loading = ref(false)
+const failed = ref(false)
+let revision = 0
+async function load() {
+  const rev = ++revision
+  loading.value = true
+  failed.value = false
+  items.value = []
+  try {
+    const rows = await portalApi.timetable(toApi(day.value), toApi(addDays(day.value, 8)))
+    if (rev === revision) items.value = rows
+  } catch {
+    if (rev === revision) failed.value = true
+  } finally {
+    if (rev === revision) loading.value = false
+  }
+}
+watch(day, load, { immediate: true })
 
 // ---------------- 课堂签到 ----------------
 const checkOn = computed(() => !!dict.rules?.studentCheckIn)
 const checkins = ref(new Map<number, PortalCheckinSession>())
+const checkFailed = ref(false)
+let checkRevision = 0
 async function loadCheckins() {
   if (!checkOn.value) return
+  const rev = ++checkRevision
   try {
     const r = await learningApi.portalSessions()
+    if (rev !== checkRevision) return
+    checkFailed.value = false
     checkins.value = new Map(r.sessions.map((x) => [x.id, x]))
   } catch {
-    /* 忽略 */
+    if (rev !== checkRevision) return
+    checkins.value.clear()
+    checkFailed.value = true
   }
 }
-/** 签到时间窗口内（课前 30 分钟到课后 15 分钟）且还没签到的班课 */
-const watching = () =>
-  [...checkins.value.values()].some((x) => !x.mine && Date.now() >= new Date(x.startAt).getTime() - 30 * 60_000 && Date.now() <= new Date(x.endAt).getTime() + 15 * 60_000)
-let timer: ReturnType<typeof setInterval> | null = null
-const onVisible = () => !document.hidden && loadCheckins()
-
-onMounted(async () => {
-  try {
-    items.value = await portalApi.timetable(toApi(today()), toApi(addDays(today(), 8)))
-  } catch {
-    items.value = []
-  } finally {
-    loaded.value = true
-  }
-  await loadCheckins()
-  timer = setInterval(() => !document.hidden && watching() && loadCheckins(), 20_000)
-  document.addEventListener('visibilitychange', onVisible)
+const inWindow = (s: TimetableItem) => props.now >= Date.parse(s.startAt) - 30 * 60_000 && props.now <= Date.parse(s.endAt) + 15 * 60_000
+watch([day, checkOn], () => {
+  ++checkRevision
+  checkins.value.clear()
+  checkFailed.value = false
+  loadCheckins()
+}, { immediate: true })
+const ended = (s: TimetableItem) => Date.parse(s.endAt) <= props.now
+const live = computed(() => items.value.filter(s => s.status !== 'CANCELLED').sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt)))
+const todayList = computed(() => live.value.filter(s => dateOf(s.startAt) === day.value).sort((a, b) => Number(ended(a)) - Number(ended(b))))
+const next = computed(() => live.value.find(s => Date.parse(s.startAt) > props.now))
+const unmatched = computed(() => [...checkins.value.values()].filter(s => s.open && !s.mine && !todayList.value.some(row => row.id === s.id)))
+watch(() => props.now, (now, old) => {
+  if (!checkOn.value || tz(old).format('YYYY-MM-DD') !== day.value) return
+  const watching = todayList.value.some(s => s.kind === 'CLASS' && !checkins.value.get(s.id)?.mine && (inWindow(s) || checkins.value.get(s.id)?.open))
+  if (now - old > 25_000 || watching || unmatched.value.length) loadCheckins()
 })
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-  document.removeEventListener('visibilitychange', onVisible)
-})
-const hasClassToday = computed(() => checkins.value.size > 0)
-
-const live = computed(() => items.value.filter((s) => s.status !== 'CANCELLED'))
-const todayList = computed(() => live.value.filter((s) => dateOf(s.startAt) === today()))
-const next = computed(() => live.value.find((s) => new Date(s.endAt).getTime() > Date.now()) ?? null)
 const where = (s: TimetableItem) => [s.room?.building, s.room?.name].filter(Boolean).join(' · ')
 const nextLabel = (s: TimetableItem) => {
   const d = dateOf(s.startAt)
-  const day = d === today() ? t('common.today') : d === addDays(today(), 1) ? t('schedule.tomorrow') : `${d.slice(5)} ${weekdayLabel(dayjs(d).isoWeekday())}`
-  return `${day} ${fmtTime(s.startAt)}`
+  const label = d === addDays(day.value, 1) ? t('schedule.tomorrow') : `${d.slice(5)} ${weekdayLabel(dayjs(d).isoWeekday())}`
+  return `${label} ${timeRange(s)}`
 }
 </script>
 
@@ -67,13 +83,14 @@ const nextLabel = (s: TimetableItem) => {
   <section class="page-card">
     <div class="section-head">
       <h3 class="page-title">{{ t('service.text.homeToday') }}</h3>
-      <span class="links">
-        <router-link v-if="checkOn && hasClassToday" to="/portal/checkin">{{ t('learning.menu.checkin') }}</router-link>
-        <router-link to="/portal/timetable">{{ t('service.text.more') }}</router-link>
-      </span>
+      <router-link to="/portal/timetable">{{ t('service.text.viewTimetable') }}</router-link>
     </div>
-    <div v-if="todayList.length" class="today-list">
-      <div v-for="s in todayList" :key="s.id" class="lesson" :style="kindStyle(s.kind)">
+    <p v-if="loading" class="meta">{{ t('common.loading') }}</p>
+    <el-button v-else-if="failed" link type="primary" @click="load">{{ t('service.text.sectionRetry') }}</el-button>
+    <div v-else-if="todayList.length" class="today-list">
+      <div v-for="s in todayList" :key="s.id" class="lesson" :class="{ ended: ended(s) }" :style="kindStyle(s.kind)">
+        <b v-if="!ended(s) && Date.parse(s.startAt) <= now">{{ t('service.text.inClass') }}</b>
+        <b v-else-if="next?.id === s.id">{{ t('service.text.homeNextLesson') }}</b>
         <b class="time">{{ timeRange(s) }}</b>
         <span class="title">{{ s.title }}</span>
         <span class="meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
@@ -81,15 +98,22 @@ const nextLabel = (s: TimetableItem) => {
           <el-tag v-if="checkins.get(s.id)!.mine?.checkedInAt" size="small" type="success" round class="ck">
             {{ t('learning.portal.done', { time: fmtTime(checkins.get(s.id)!.mine!.checkedInAt) }) }}
           </el-tag>
-          <el-tag v-else-if="checkins.get(s.id)!.mine" size="small" type="info" round class="ck">{{ t('learning.portal.byTeacher') }}</el-tag>
+          <span v-else-if="checkins.get(s.id)!.mine" class="meta ck">{{ t('learning.portal.byTeacher') }} · {{ dict.label('attendanceStatuses', checkins.get(s.id)!.mine!.status) }}</span>
           <router-link v-else-if="checkins.get(s.id)!.open" :to="`/portal/checkin?s=${s.id}`" class="ck">
-            <el-button size="small" type="primary" round icon="Iphone">{{ t('learning.portal.goCheckin') }}</el-button>
+            <el-button type="primary" round icon="Iphone">{{ t('learning.portal.goCheckin') }}</el-button>
           </router-link>
+          <span v-else-if="inWindow(s) && !ended(s)" class="meta ck">{{ t('learning.portal.waiting') }}</span>
         </template>
       </div>
     </div>
-    <p v-else-if="loaded" class="meta empty">{{ t('service.text.homeNoLessonToday') }}</p>
-    <p v-if="loaded && next" class="meta next">
+    <p v-else-if="!unmatched.length" class="meta empty">{{ t('service.text.homeNoLessonToday') }}</p>
+    <template v-if="!loading">
+      <router-link v-for="s in unmatched" :key="s.id" class="list-link" :to="`/portal/checkin?s=${s.id}`">
+        {{ fmtTime(s.startAt) }} · {{ s.title }} · {{ t('learning.portal.goCheckin') }}
+      </router-link>
+    </template>
+    <el-button v-if="checkFailed" type="primary" link @click="loadCheckins">{{ t('learning.menu.checkin') }} · {{ t('service.text.sectionRetry') }}</el-button>
+    <p v-if="next && dateOf(next.startAt) !== day" class="meta next">
       {{ t('service.text.homeNextLesson') }}：<b>{{ nextLabel(next) }}</b> {{ next.title }}<template v-if="where(next)"> · {{ where(next) }}</template>
     </p>
   </section>
@@ -101,7 +125,9 @@ const nextLabel = (s: TimetableItem) => {
 .time { font-variant-numeric: tabular-nums; color: var(--c); }
 .title { font-weight: 600; }
 .empty { margin: 4px 0; }
-.links { display: inline-flex; gap: 14px; }
+.lesson.ended { background: transparent; color: var(--xh-text-2); border-color: var(--xh-border); }
+.ended .time { color: inherit; }
+.ck .el-button { min-height: 44px; white-space: normal; height: auto; }
 .ck { margin-left: auto; }
 .next { margin: 12px 0 0; }
 </style>

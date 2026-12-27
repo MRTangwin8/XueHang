@@ -9,17 +9,20 @@ const { t } = useI18n()
 const items = ref<PortalRow[]>([])
 const total = ref(0)
 const loaded = ref(false)
-onMounted(async () => {
+const failed = ref(false)
+async function load() {
+  loaded.value = failed.value = false
   try {
     const r = await homeworkApi.portalDue()
     items.value = r.items
     total.value = r.total
   } catch {
-    items.value = []
+    failed.value = true
   } finally {
     loaded.value = true
   }
-})
+}
+onMounted(load)
 </script>
 
 <template>
@@ -30,10 +33,12 @@ onMounted(async () => {
     </div>
     <router-link v-for="r in items" :key="r.id" :to="`/portal/homework/${r.id}`" class="list-link">
       <b>{{ r.title }}</b>
-      <el-tag v-if="r.state === 'RETURNED'" size="small" type="danger">{{ t('homework.portal.state.RETURNED') }}</el-tag>
+      <div v-if="r.classGroupName" class="meta">{{ r.classGroupName }}</div>
+      <div v-if="r.state === 'RETURNED'" class="text-danger">{{ t('homework.portal.returnedTitle') }}</div>
       <div class="meta"><DueText :due="r.dueAt" :returned="r.state === 'RETURNED'" /></div>
     </router-link>
-    <p v-if="loaded && !items.length" class="meta empty">{{ t('homework.portal.homeEmpty') }}</p>
+    <p v-if="failed">{{ t('homework.loadFailed') }} <el-button link type="primary" @click="load">{{ t('common.refresh') }}</el-button></p>
+    <p v-else-if="loaded && !items.length" class="meta empty">{{ t('homework.portal.homeEmpty') }}</p>
   </section>
 </template>
 
