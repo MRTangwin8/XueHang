@@ -102,6 +102,7 @@ export async function saveSmtp(input: unknown) {
 }
 
 async function getTransporter(): Promise<{ t: Transporter; from: string } | null> {
+  if (process.env.DEMO_SANDBOX === '1') return null
   const s = await getSmtp()
   if (!s.enabled || !s.host || !s.fromAddress) return null
   if (!transporter) {
@@ -133,6 +134,7 @@ export async function sendMail(to: string, subject: string, text: string): Promi
 
 /** 测试 SMTP：先校验连接与认证，再发送一封测试邮件 */
 export async function testSmtp(to: string) {
+  if (process.env.DEMO_SANDBOX === '1') throw badRequest('体验站不发送邮件')
   const tr = await getTransporter()
   if (!tr) throw badRequest('请先启用并保存 SMTP 配置')
   try {

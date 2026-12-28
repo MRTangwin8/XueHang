@@ -1,6 +1,6 @@
 import { useDict } from '@/stores/dict'
 import { onBeforeUnmount, onMounted, ref, computed } from 'vue'
-import { getToken } from '@/api/http'
+import { fetchApi, getToken } from '@/api/http'
 
 /** 金额显示：money(580000, 'JPY') → ¥580,000 / money(100,'CNY') → ￥100 */
 /**
@@ -49,7 +49,7 @@ export function useDialogWidth(desktop = '600px') {
  * downloadFile('/api/attendance/export?classGroupId=1', '出勤表.xlsx')
  */
 export async function downloadFile(url: string, filename: string) {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${getToken() ?? ''}` } })
+  const res = await fetchApi(url, { headers: { Authorization: `Bearer ${getToken() ?? ''}` } })
   if (!res.ok) throw new Error(`下载失败 ${res.status}`)
   const blob = await res.blob()
   const a = document.createElement('a')

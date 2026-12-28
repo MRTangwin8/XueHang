@@ -1,15 +1,53 @@
 import { PRINT_TYPE_EXTS, RULES } from '../dict'
 import type { FastifyRequest } from 'fastify'
-import { createWriteStream, mkdirSync } from 'node:fs'
+import { createWriteStream, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { open, stat, unlink } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { badRequest } from './errors'
+import { AppError, badRequest } from './errors'
+import { Transform } from 'node:stream'
 import { dayjs } from './time'
 import { UPLOAD_DIR } from './paths'
 
 export const UPLOAD_ROOT = UPLOAD_DIR
+const MB = 1024 * 1024
+// 「恢复原状」失败时会从原目录重启，已上传的量要接着算
+let written = process.env.DEMO_SANDBOX === '1' ? used() : 0
+function used() {
+  try {
+    return readdirSync(UPLOAD_ROOT, { recursive: true, withFileTypes: true }).filter(f => f.isFile())
+      .reduce((sum, f) => sum + statSync(path.join(f.parentPath, f.name)).size, 0)
+  } catch { return 0 }
+}
+function countUpload(size: number) {
+  if (written + size > 50 * MB) throw new AppError(413, '体验站累计上传不能超过 50 MB', 'DEMO_UPLOAD')
+  written += size
+}
+
+// 招生附件和 Excel 导入直接调用 toBuffer；与流式上传共用单文件限制和写入额度。
+export function limitDemoUpload(req: FastifyRequest) {
+  const file = req.file.bind(req)
+  req.file = async options => {
+    const fileSize = Math.min(options?.limits?.fileSize ?? Infinity, 5 * MB + 1)
+    const part = await file({ ...options, limits: { ...options?.limits, fileSize } })
+    if (!part) return
+    const read = part.toBuffer.bind(part)
+    part.toBuffer = async () => {
+      try {
+        const data = await read()
+        if (data.length > 5 * MB) throw tooLarge()
+        if (req.routeOptions.url?.startsWith('/api/intake')) countUpload(data.length)
+        return data
+      } catch (err) {
+        if (part.file.truncated && fileSize > 5 * MB) throw tooLarge()
+        throw err
+      }
+    }
+    return part
+  }
+}
+const tooLarge = () => new AppError(413, '体验站单个文件不能超过 5 MB', 'DEMO_UPLOAD')
 /** 唯一可匿名访问的子目录（只放站点 Logo） */
 export const PUBLIC_DIR = 'public'
 
@@ -50,7 +88,8 @@ export async function saveUpload(req: FastifyRequest, kind: string): Promise<Sav
   // 资料打印允许的格式来自「业务规则 → 资料打印」
   const allow = kind === 'print' ? printExts() : UPLOAD_KINDS[kind]
   if (!allow) throw badRequest(`未知上传类型 ${kind}`)
-  const file = await req.file({ limits: { fileSize: RULES.uploadMaxMB * 1024 * 1024 } })
+  const demo = process.env.DEMO_SANDBOX === '1'
+  const file = await req.file({ limits: { fileSize: RULES.uploadMaxMB * MB + (demo ? 1 : 0) } })
   if (!file) throw badRequest('没有收到文件')
   const ext = path.extname(file.filename).toLowerCase()
   if (!allow.includes(ext)) {
@@ -64,7 +103,21 @@ export async function saveUpload(req: FastifyRequest, kind: string): Promise<Sav
   // 128 位随机文件名，不可猜测；原始文件名只存在数据库里
   const stored = `${randomBytes(16).toString('hex')}${ext}`
   const full = path.join(dir, stored)
-  await pipeline(file.file, createWriteStream(full))
+  if (demo) {
+    let bytes = 0
+    const meter = new Transform({ transform(chunk, _, done) {
+      try {
+        bytes += chunk.length
+        if (bytes > 5 * MB) throw tooLarge()
+        countUpload(chunk.length)
+        done(null, chunk)
+      } catch (err) { done(err as Error) }
+    } })
+    try { await pipeline(file.file, meter, createWriteStream(full)) } catch (err) {
+      await unlink(full).catch(() => undefined)
+      throw err
+    }
+  } else await pipeline(file.file, createWriteStream(full))
   if (file.file.truncated) {
     await unlink(full).catch(() => undefined)
     throw badRequest(`文件过大（上限 ${RULES.uploadMaxMB}MB）`)

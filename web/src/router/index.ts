@@ -4,6 +4,7 @@ import { useDict } from '@/stores/dict'
 import { portalOn, ruleOn } from '@/utils/portal'
 import { updateTitle } from '@/utils/title'
 import { http } from '@/api/http'
+import { isDemo } from '@/utils/demo'
 
 /**
  * 模块路由自动收集（新增模块无需改本文件）：
@@ -49,6 +50,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', component: () => import('@/views/NotFound.vue'), meta: { public: true, title: 'page.notFoundDesc' } },
 ]
 
+if (isDemo) routes.unshift({ path: '/demo', component: () => import('@/modules/demo/Demo.vue'), meta: { public: true, title: 'demo.title' } })
+
 export const router = createRouter({ history: createWebHistory(), routes })
 
 let installStatus: Promise<boolean> | null = null
@@ -68,7 +71,9 @@ router.beforeEach(async (to) => {
   if (!installed && to.path !== '/install') return '/install'
   if (installed && to.path === '/install') return '/login'
   const auth = useAuth()
+  if (isDemo && ['/login', '/portal/login', '/forgot-password', '/reset-password'].includes(to.path.toLowerCase().replace(/\/$/, ''))) return '/demo'
   if (to.meta.public) return true
+  if (isDemo && !auth.token) return '/demo'
   const isPortal = to.path.startsWith('/portal')
   const loginPath = isPortal ? '/portal/login' : '/login'
   if (!auth.token) return { path: loginPath, query: { redirect: to.fullPath } }
@@ -76,6 +81,7 @@ router.beforeEach(async (to) => {
     try {
       await auth.fetchMe()
     } catch {
+      if (isDemo) return '/demo'
       return { path: loginPath, query: { redirect: to.fullPath } }
     }
   }

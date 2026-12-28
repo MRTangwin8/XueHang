@@ -2,163 +2,170 @@
 
 # XueHang · Plateforme de gestion pédagogique
 
-Importez la liste Excel de votre école en conservant les matricules. Les enseignants font l’appel sur leur téléphone. En fin de mois, le secrétariat ne vérifie que les oublis et les cas particuliers. Si un élève passe en classe B en juin, le relevé validé de mai indique toujours ses présences et absences en classe A, cours par cours.
+XueHang est un logiciel libre de gestion des admissions et de la scolarité. Il convient aux centres de soutien scolaire, aux écoles de langues et aux organismes qui préparent les élèves aux études supérieures ou à un départ à l’étranger. Les écoles de japonais, les universités et les écoles professionnelles peuvent aussi l’utiliser. Les conseillers enregistrent les demandes de renseignements et les cours d’essai. À l’inscription, ils peuvent convertir la fiche du client en dossier d’élève. La scolarité, les enseignants et la comptabilité y consultent ensuite les informations auxquelles leur fonction leur donne accès. Version actuelle : v1.8.1.
 
-XueHang v1.8.0 associe un CRM pour les admissions à des outils de gestion pédagogique. Il s’adresse aux écoles de japonais, aux établissements qui préparent à l’entrée dans le supérieur, aux universités et aux écoles professionnelles. Du premier renseignement au règlement des frais, en passant par l’inscription et les cours, conseillers, personnel de scolarité et enseignants travaillent sur le même dossier.
+- **Pas de frais de licence** : l’établissement ne paie pas de licence pour son propre usage.
+- **Des réglages adaptés à votre établissement** : à l’installation, choisissez l’un des 10 modèles proposés. Les types d’examens, les modèles de notes et les champs des fiches sont déjà définis. Vous pourrez les modifier par la suite.
+- **Sur téléphone et ordinateur** : l’interface est disponible en 8 langues.
+- **Conservez les matricules existants** : utilisez « [Importer les élèves inscrits](docs/快速上手.en.md#existing-student-rosters) » pour reprendre votre liste Excel sans changer les matricules (guide en anglais).
 
-**Logiciel libre hébergé par l’établissement** · **Interface en 8 langues** · **Sur téléphone et ordinateur**
-
-L’établissement ne paie pas de licence pour son propre usage. Il prend en charge le serveur et la maintenance courante. Les données restent dans l’environnement qu’il a mis en place. Avec les données de démonstration, vous pouvez consulter l’emploi du temps et les pièces comptables dès la première connexion. Pour passer en production, importez par lots vos [listes d’élèves existantes](docs/快速上手.en.md#existing-student-rosters) au format Excel. Dans les captures d’écran, les noms des personnes et des classes proviennent des données de démonstration en chinois.
-
-[Essayer XueHang](#essayer-xuehang) · [Guide de prise en main par métier (en anglais)](docs/快速上手.en.md)
+[Essayer XueHang](#essayer-xuehang) · [Trouver votre type d’établissement](#utilisation-par-type-détablissement) · [Guide de prise en main par métier (en anglais)](docs/快速上手.en.md)
 
 ![Le Centre d’information regroupe les impayés, les alertes concernant les élèves, les notes à valider et les demandes de rémunération](docs/screenshots/en/start-office.png)
 
-## Des situations qui vous sont familières
+## Avec ou sans système de gestion
 
-**« On en a déjà parlé la semaine dernière. » Le conseiller cherche encore dans WeChat et Excel.** Dans « Mes clients », cliquez sur le nom de la personne pour retrouver les échanges précédents et la date du prochain rappel. Si elle souhaite s’inscrire, cliquez sur « Inscrire comme élève ». Les renseignements déjà saisis sont repris dans le formulaire.
+Beaucoup d’établissements s’organisent avec des groupes de messagerie, Excel et des listes papier. Voici ce qui change pour les mêmes tâches :
 
-**Il faut changer de salle pour mercredi prochain.** Dans « Semaine », cliquez sur le cours, puis sur « Modifier la séance ». Pour un cours récurrent, choisissez « Cette séance uniquement » et changez de salle. Si l’établissement a activé « Notifications de changement de planning », cochez « Prévenir les élèves et les enseignants » avant d’enregistrer. Les personnes concernées recevront une notification dans XueHang.
+| | Sans système de gestion | Avec XueHang |
+|---|---|---|
+| **Suivre une demande** | Les échanges restent dans la messagerie de chaque conseiller. Si un collègue prend le relais, il repart de zéro. | Les échanges sont enregistrés dans la fiche du client. Le collègue qui prend le relais y a accès. |
+| **Modifier un cours** | Il faut vérifier si la salle et l’enseignant sont libres, corriger le planning Excel, puis prévenir chaque personne. | XueHang signale si la salle, l’enseignant ou un étudiant est déjà pris. Le planning de chacun est ensuite mis à jour. Vous pouvez aussi envoyer une notification dans l’application. |
+| **Heures de cours individuels** | On coche chaque cours dans un tableau. Pour connaître le solde, il faut chercher dans les relevés. On oublie facilement qu’il est presque épuisé. | Les heures sont réservées avec le cours, puis déduites après confirmation. L’étudiant voit son solde sur son téléphone. Les soldes faibles apparaissent dans une liste. |
+| **Présence aux cours collectifs** | L’appel se fait sur papier, puis est reporté dans Excel en fin de mois. Les oublis passent inaperçus. | L’enseignant fait l’appel sur son téléphone. Le taux de présence est calculé automatiquement. Les cours sans appel complet sont listés. |
+| **Récupérer les devoirs** | Les devoirs se perdent dans un groupe de messagerie. Pour savoir qui n’a rien rendu, il faut remonter la conversation. | Les étudiants rendent leurs devoirs depuis leur téléphone. L’enseignant les corrige au même endroit et voit qui n’a rien rendu. Un rappel est envoyé avant la date limite. |
+| **Repérer les étudiants en difficulté** | Des absences ou des devoirs manquants passent souvent inaperçus jusqu’à la fin du mois, ou jusqu’à la question d’un parent. | L’enseignant responsable est averti en cas d’absences consécutives, de devoirs non rendus ou de faible assiduité. |
+| **Relancer les paiements** | On compare les relevés bancaires et les tableaux pour trouver les impayés, puis on écrit à chacun. | Une fois les échéances définies, on voit qui doit quelle somme et le nombre de jours de retard. Si les factures et reçus sont activés et visibles par les étudiants, ceux-ci reçoivent un rappel avant l’échéance. |
+| **Calculer la paie des enseignants** | On compte les cours un par un en fin de mois. | Définissez les règles de paie et activez la création automatique des demandes. Chaque cours confirmé en génère une. Il reste à les vérifier en fin de mois. |
 
 ![Vue hebdomadaire des cours collectifs et individuels par créneau, avec filtres par enseignant, cours collectif ou salle](docs/screenshots/en/start-week.png)
 
-**Un élève travaille dans deux commerces. Pris séparément, aucun des deux emplois ne dépasse la limite horaire.** Dans « Heures de travail à temps partiel », vérifiez la 資格外活動許可, l’autorisation qui permet aux élèves étrangers de travailler dans les limites prévues, et consultez le total déclaré pour tous les employeurs. Pour les titulaires du statut de séjour « élève » (留学) au Japon, le système vérifie par défaut si le cumul dépasse 28 heures sur toute période de 7 jours consécutifs en période de cours. Une fois les longues périodes de vacances prévues par le règlement de l’établissement saisies dans « Grandes vacances », les heures sont aussi contrôlées par jour pour ces périodes.
+## Utilisation par type d’établissement
 
-**La date de dépôt approche. À qui manque-t-il encore des pièces ?** Avant de demander le certificat d’éligibilité au séjour au Japon (COE), ouvrez « Candidats » et sélectionnez la rentrée pour examiner les demandes d’admission (出願). Les pièces « À fournir » et « À corriger » sont distinctes. Cliquez sur un nom pour les vérifier une à une. C’est à l’établissement de déposer les dossiers auprès des services de l’immigration, puis d’en consigner l’avancement dans XueHang.
+Les rubriques ci-dessous reprennent les modèles proposés à l’installation. Consultez celle qui correspond à votre établissement.
 
-**En fin de mois, il faut recompter les heures de chaque enseignant.** Si vous activez « Créer automatiquement les demandes de paiement après les cours », la confirmation d’une séance génère une demande pour l’enseignant selon les règles de rémunération. Si l’enseignant a déjà déclaré la séance, le système ne crée pas de doublon. En cas de modification d’heures déjà approuvées, seul l’écart fait l’objet d’une nouvelle demande de validation.
+### Centre de soutien scolaire (Chine)
 
-## Une journée selon votre métier
+- La fiche de l’élève comporte des champs pour la classe, l’établissement, le responsable légal et le numéro de téléphone des parents. Vous pouvez préciser le type de soutien : toutes matières, une seule matière, approfondissement ou préparation aux concours.
+- Les enseignants saisissent les notes des contrôles mensuels et des examens de mi-semestre et de fin de semestre. XueHang calcule la moyenne, le taux de réussite et le classement. L’établissement décide si les élèves peuvent voir leur rang.
+- Les résultats du Zhongkao et du Gaokao sont enregistrés par matière dans le même dossier que les notes de l’année.
 
-Dépliez la rubrique qui vous concerne pour voir les écrans de démonstration. Pour suivre les étapes, consultez le [guide de prise en main (en anglais)](docs/快速上手.en.md).
+### Centre de soutien scolaire (Japon)
+
+- Le modèle inclut les examens d’entrée au collège et au lycée ainsi que le test commun d’entrée à l’université. Vous pouvez aussi enregistrer les résultats de l’EIKEN, du Kanji Kentei et du Suken.
+- Des grilles de notes sont prêtes à l’emploi pour les 4 matières du primaire, les 5 matières du collège et les examens blancs du lycée.
+- Activez « Bulletin aux responsables », renseignez l’adresse e-mail des parents et cliquez sur « Envoyer le lien ». Sans créer de compte, les parents peuvent consulter les données de présence et les résultats publiés des examens internes que l’élève est autorisé à partager avec eux.
+
+### École de langues
+
+- Le modèle inclut l’IELTS, le TOEFL, le TOEIC, le CET-4, le CET-6 et le JLPT. Vous pouvez aussi proposer des cours de coréen, de français, d’allemand, d’espagnol ou d’autres langues.
+- Le dossier conserve tous les résultats, du test de niveau à l’entrée aux examens blancs en conditions réelles. Pour l’IELTS blanc, vous notez séparément la compréhension orale, l’expression orale, la compréhension écrite et l’expression écrite. XueHang calcule la moyenne.
+- Les enseignants peuvent rédiger leurs questions et composer leurs épreuves. Les élèves répondent sur leur téléphone. XueHang corrige automatiquement les questions à réponse prédéfinie.
+
+### Études en Europe et en Amérique du Nord
+
+- Le modèle inclut le SAT, l’ACT, les A-levels, l’IB, les AP, le GRE et le GMAT. Il comprend aussi des tests de langue comme l’IELTS et le TOEFL.
+- Les élèves déposent en ligne leur lettre de motivation et les textes complémentaires demandés. Les enseignants leur renvoient les versions corrigées avec leurs commentaires.
+- Vous pouvez suivre au même endroit les établissements visés, les pièces à fournir et les dates limites.
+
+### École préparatoire pour le Japon
+
+- Des grilles de notes sont prévues pour les examens blancs de l’EJU en lettres et en sciences. Par défaut, vous pouvez enregistrer les résultats par matière de trois sessions officielles de l’EJU au maximum par élève.
+- Les vœux, les dates limites de candidature et les décisions d’admission figurent dans le même dossier.
+- Les enseignants peuvent corriger les lettres de motivation en ligne. Les élèves peuvent aussi prendre rendez-vous en ligne pour un entretien blanc.
+
+### École de japonais
+
+- Pour chaque rentrée, vous pouvez suivre les pièces des dossiers et l’avancement des demandes de certificat d’éligibilité au séjour au Japon (COE). La liste des candidats indique pour chacun les pièces « À fournir » ou « À corriger ».
+- XueHang additionne les heures de travail de l’élève chez tous ses employeurs. Une alerte signale tout dépassement du plafond. Une autre prévient de l’expiration prochaine du droit au séjour.
+- Une fois validés, les taux de présence du mois restent fixes, même si un élève change de classe.
+- XueHang sert uniquement à suivre les démarches. **XueHang ne peut pas faire les déclarations auprès des services de l’immigration à la place de l’établissement.**
+
+### Université / école professionnelle
+
+- Les places sont attribuées par ordre d’inscription, par tirage au sort ou par le service de scolarité. Dans le premier cas, une liste d’attente peut être ouverte dès que le cours est complet. En cas de désistement, la place revient à la première personne de la liste d’attente qui remplit toujours les conditions d’inscription.
+- Une fois les notes de chaque matière validées par le service de scolarité, XueHang totalise les crédits et calcule la moyenne générale (GPA). Ces données servent à établir les relevés de notes et à vérifier les conditions d’obtention du diplôme.
+- Le dossier garde la trace des interruptions, des reprises et des abandons d’études. Vous pouvez délivrer des certificats de scolarité et des attestations de réussite au diplôme.
+
+### École d’art et de musique
+
+- Vous pouvez enregistrer les épreuves pratiques, les examens de niveau en musique, les concours et les expositions.
+- Les portfolios sont notés selon plusieurs critères : créativité, technique, degré de finition et expression. Vous pouvez modifier ces critères.
+
+### Formation et certifications professionnelles
+
+- Vous pouvez enregistrer les résultats de l’examen de comptabilité Nissho Bookkeeping et des examens d’informatique IT Passport et Fundamental Information Technology Engineer (FE). Vous pouvez aussi saisir les résultats des tests de compétences pour travailleurs qualifiés (SSW).
+- Pour les évaluations internes, vous pouvez noter séparément la théorie et la pratique.
+
+Si aucun modèle ne convient, choisissez « Centre de formation général (simplifié) ». Commencez avec quelques champs et ajoutez les vôtres. Toutes les fonctionnalités décrites ici sont accessibles à chaque type d’établissement. Après l’installation, vous pouvez les activer dans « Paramètres système ».
+
+## Aperçu des fonctionnalités
+
+| Activité | Fonctionnalités |
+|---|---|
+| Recrutement et inscriptions | Détection des fiches clients en double, rappels de suivi, réservation de cours d’essai, transfert de dossiers entre conseillers, forfaits, paiements échelonnés, renouvellements |
+| Planning et cours | Cours collectifs, réservation de cours individuels, détection des conflits d’horaires, appel, devoirs, tests, envoi de supports de rattrapage aux absents |
+| Orientation et examens | Vœux, correction des écrits de candidature, rendez-vous pour les entretiens, examens internes, résultats aux examens externes |
+| Secrétariat des écoles de japonais | Pièces des dossiers d’admission, suivi du COE, dates de fin de séjour autorisé, heures de travail à temps partiel, validation des taux de présence |
+| Scolarité et crédits | Choix des cours, listes d’attente, tirage au sort, relevés de notes, vérification des conditions d’obtention du diplôme, attestations |
+| Comptabilité et personnel | Enregistrement des paiements et remboursements, demandes de paiement et reçus, règles de rémunération, contrôle des demandes de rémunération |
+| Notifications et relations avec les parents | Notifications dans XueHang, rappels par e-mail, bilans pédagogiques, résumés des présences et des notes pour les parents |
+
+Pour en savoir plus, consultez la [présentation des fonctionnalités (en chinois)](docs/功能介绍.md).
+
+## Aperçu de l’interface
+
+Dépliez une rubrique pour voir les captures d’écran. Les écrans présentent des données de démonstration. Dans les captures d’écran, les noms des personnes et des classes proviennent des données de démonstration en chinois.
 
 <details>
-<summary>Conseiller commercial · Qui rappeler en premier ? À qui proposer un cours d’essai ?</summary>
+<summary>Scolarité : trouver une salle libre et planifier un cours</summary>
 
-Dans « Clients → Suivi des inscriptions », commencez par les rappels en retard, signalés en rouge.<br>
-Pour un élève qui hésite encore, cliquez sur « Réserver un cours d’essai », puis, après le cours, sur « Saisir le résultat de l’essai ».<br>
-Une fois l’inscription effectuée, vous retrouverez le dossier de l’élève depuis sa fiche client.
-
-![Suivi des inscriptions : étape, conseiller, prochain rappel et actions pour le cours d’essai](docs/screenshots/en/start-pipeline.png)
-
-</details>
-
-<details>
-<summary>Scolarité · Intégrer les nouveaux élèves et préparer les cours de la semaine prochaine</summary>
-
-Dans « Gestion des cours collectifs », cliquez sur « Élève » et vérifiez que les nouveaux élèves figurent sur la liste.<br>
-Dans « Emploi du temps », passez à « Par salle ». Vérifiez les capacités et les disponibilités, puis cliquez sur un créneau libre pour y placer un cours.<br>
-Après un changement de dernière minute, revenez à « Semaine » pour vérifier l’heure et la salle.
+Consultez l’occupation de chaque salle pour la journée. Cliquez sur un créneau libre pour y placer un cours.
 
 ![Créneaux libres et occupés pour une journée, avec la capacité de chaque salle à gauche](docs/screenshots/en/start-rooms.png)
 
 </details>
 
 <details>
-<summary>Enseignant · Retrouver la séance sur son téléphone avant d’entrer en classe</summary>
+<summary>Enseignants et élèves : utiliser XueHang sur téléphone</summary>
 
-Dans « Mes cours du jour », touchez « Voir la séance ». Pour un cours collectif, vous pouvez y faire l’appel.<br>
-Après le cours, renseignez le compte rendu puis, si vous en avez le droit, touchez « Confirmer que le cours a eu lieu ».<br>
-Reprenez ensuite vos corrections depuis « Devoirs à corriger » sur la page d’accueil.
+Les enseignants peuvent consulter leur planning, faire l’appel et corriger les devoirs. Les élèves peuvent vérifier la salle, signaler leur présence et rendre leurs devoirs.
 
-<img src="docs/screenshots/en/start-teacher.png" alt="Accueil de l’enseignant sur téléphone : prochain cours, nombre d’élèves pour lesquels l’appel a été fait et devoirs à corriger" width="300">
+<img src="docs/screenshots/en/start-teacher.png" alt="Accueil de l’enseignant sur téléphone : cours en cours, nombre d’élèves dont la présence a été enregistrée au cours précédent et devoirs à corriger" width="300"> <img src="docs/screenshots/en/start-student.png" alt="Accueil de l’élève : cours du jour, devoirs à rendre prochainement et tâches en attente" width="300">
 
 </details>
 
 <details>
-<summary>Comptabilité · À quelle échéance correspond ce virement ?</summary>
+<summary>Scolarité à l’université : consulter les inscriptions aux cours et les listes d’attente</summary>
 
-Dans « Documents de facturation des frais de scolarité → Registre des pièces », recherchez la demande de paiement (請求書) adressée par l’établissement à l’élève.<br>
-Dans cet exemple, la deuxième échéance est de 9 000 CNY. Cliquez sur « Enregistrer un paiement » pour reprendre le solde dû à cette échéance. Le paiement couvre d’abord les échéances antérieures impayées, dans l’ordre des dates d’échéance.<br>
-Après vérification du relevé bancaire, cliquez sur « Enregistrer et émettre un reçu ». Vérifiez le nom du destinataire, puis cliquez sur « Confirmer l’émission ». C’est à cette étape que le reçu (領収書), qui atteste le paiement, est généré.
+Pour chaque cours, vous voyez le nombre d’inscrits, le nombre de places et le nombre de personnes sur liste d’attente.
 
-![Le registre contient une demande de paiement de 9 000 CNY pour la deuxième échéance et des pièces en yens](docs/screenshots/en/start-ledger.png)
+![Cours de présentation du projet de recherche : 2 inscrits pour 2 places et 1 personne sur liste d’attente](docs/screenshots/en/start-registration.png)
 
 </details>
 
 <details>
-<summary>Admissions et séjour · Relancer les candidats, puis surveiller les dates d’expiration</summary>
+<summary>Secrétariat d’une école de japonais : suivre les pièces des dossiers d’admission</summary>
 
-Dans « Procédure d’admission », choisissez la rentrée et activez « À traiter uniquement » pour voir qui relancer.<br>
-Si une pièce ne convient pas, précisez les corrections à apporter. Le candidat peut renvoyer la pièce via le lien de dépôt.<br>
-Après l’inscription, vérifiez dans « Statuts et dates de fin de séjour » le statut de séjour au Japon, sa date d’expiration et le taux de présence de l’élève.
+Pour chaque candidat, la liste indique l’état des pièces, la prochaine étape et la date limite.
 
 ![Liste des candidats avec état des pièces, prochaine étape, prochaine échéance et personne chargée du dossier](docs/screenshots/en/start-intake.png)
 
 </details>
 
 <details>
-<summary>Scolarité universitaire · Le cours est complet. À quel rang l’élève est-il sur la liste d’attente ?</summary>
+<summary>Secrétariat d’une école de japonais : valider les taux de présence du mois</summary>
 
-Dans « Gestion des inscriptions », consultez « Inscrits / capacité » et le nombre de personnes en attente.<br>
-Ouvrez « Liste des inscriptions » pour retrouver un élève, puis « Historique des inscriptions » pour vérifier les changements.<br>
-En fin de semestre, les résultats de chaque matière ne sont visibles dans « Mes notes » qu’après validation.
+Le haut de la page indique le nombre de séances où l’appel est incomplet. Les élèves dont le taux de présence est le plus bas figurent en tête de liste.
 
-![Les deux places du cours de présentation des projets de recherche sont prises et une personne est sur liste d’attente](docs/screenshots/en/start-registration.png)
+![Confirmation mensuelle : 122 étudiants, 4 séances où l’appel est incomplet et les taux de présence les plus bas en premier (interface en anglais)](docs/screenshots/en/attendance-month.png)
 
 </details>
 
 <details>
-<summary>Direction · Quels points vérifier aujourd’hui avec les responsables ?</summary>
+<summary>Comptabilité : enregistrer un paiement et émettre un reçu</summary>
 
-Dans le « Centre d’information », cliquez sur « Commandes en retard » pour repérer les paiements manquants.<br>
-Après avoir consulté « Suivi du statut de séjour », ouvrez « Heures de travail à temps partiel » pour voir les alertes à traiter.<br>
-Dans l’exemple, un élève a déclaré 30 heures sur 7 jours consécutifs. Vous pouvez demander à son enseignant référent de vérifier les horaires déclarés.
+Retrouvez la demande de paiement (請求書) de l’élève. Vérifiez le versement sur le relevé bancaire, puis enregistrez-le. Vous pouvez ensuite émettre le reçu (領収書).
 
-![État des autorisations, maximum d’heures sur sept jours consécutifs et alertes à traiter](docs/screenshots/en/start-hours.png)
+![Le registre contient une demande de paiement de 9 000 CNY pour la deuxième échéance et des pièces en yens](docs/screenshots/en/start-ledger.png)
 
 </details>
 
-<details>
-<summary>Scolarité｜L’assiduité du mois est-elle prête pour la direction ?</summary>
-
-Le bandeau indique le nombre de cours où il manque des présences. Complétez-les d’abord.<br>
-Les étudiants les moins assidus apparaissent en premier ; ouvrez une ligne pour voir chaque cours.<br>
-Une fois le mois confirmé, les saisies tardives et les changements de classe ne modifient plus les chiffres. Pour corriger, indiquez un motif et créez une nouvelle version.
-
-![Confirmation mensuelle avec 122 étudiants, 4 cours incomplets et les taux les plus bas en premier (interface en anglais)](docs/screenshots/en/attendance-month.png)
-
-</details>
-
-<details>
-<summary>Élève · Dans quelle salle aller et que rendre après le cours ?</summary>
-
-Sur la page d’accueil de votre téléphone, vérifiez la salle, le nom de l’enseignant et l’heure du prochain cours.<br>
-Quand l’enseignant ouvre l’émargement, saisissez le code du cours ou scannez le code QR. L’heure de votre pointage s’affiche sur la page d’accueil.<br>
-Touchez « Devoirs » en bas de l’écran pour déposer un fichier. Revenez-y ensuite pour consulter la correction.
-
-<img src="docs/screenshots/en/start-student.png" alt="Accueil de l’élève : cours du jour, devoirs à rendre prochainement et tâches en attente" width="300">
-
-</details>
-
-<details>
-<summary>Parent ou responsable légal · Suivre la scolarité de son enfant sans utiliser son compte</summary>
-
-Ouvrez le lien envoyé par l’établissement par e-mail. Il donne un accès temporaire en lecture seule.<br>
-Selon les informations partagées, vous pouvez consulter le taux de présence mensuel, les résultats publiés et le résumé du bilan pédagogique.<br>
-L’écran ci-dessous montre les réglages côté élève. Désactiver le partage des présences ou des résultats d’examen masque également l’intégralité du bilan.
-
-<img src="docs/screenshots/en/start-sharing.png" alt="Réglages de partage avec les responsables légaux : présences, résultats d’examen, bilan pédagogique et informations sur le séjour" width="300">
-
-</details>
-
-## Quel modèle choisir pour votre établissement ?
-
-À l’installation, choisissez l’un des 10 modèles et vérifiez les « Fonctionnalités recommandées » selon vos besoins. Vous retrouverez les types d’examens, les modèles de notes et les champs des fiches dans « Paramètres système → Paramètres des notes et des fiches ».
-
-| Établissement | Modèle à choisir | Pour commencer |
-|---|---|---|
-| École de japonais | École de japonais | Candidatures, séjour, heures de travail à temps partiel, documents de scolarité, vérification des oublis d’appel, validation et correction des relevés mensuels de présence |
-| Préparation à l’entrée dans le supérieur | École préparatoire pour le Japon | Examens blancs de l’EJU, vœux, écrits de candidature, entretiens, heures de cours VIP |
-| Université ou école professionnelle | Université / école professionnelle | Scolarité par semestre, séjour, documents de scolarité |
-
-Autres modèles : Centre de soutien scolaire (Japon), Centre de soutien scolaire (Chine), École de langues, Études en Europe et en Amérique du Nord, École d’art et de musique, Formation et certifications professionnelles et Centre de formation général (simplifié).
-
-Par défaut, les admissions, le suivi du séjour, le suivi des heures de travail, la scolarité par semestre, les demandes de paiement et reçus ainsi que le bulletin aux responsables sont désactivés. **L’assistant d’installation présélectionne les fonctionnalités recommandées par le modèle.** Vous pouvez les décocher. Les données de démonstration activent les six fonctionnalités. Pour les modifier ensuite, ouvrez « Paramètres système → Règles métier ». Activez le suivi du séjour avant celui des heures de travail. Les modèles se gèrent dans « Paramètres des notes et des fiches → Modèles sectoriels ».
+Le [guide de prise en main (en anglais)](docs/快速上手.en.md) présente les écrans et les étapes à suivre pour les autres métiers.
 
 ## Essayer XueHang
 
-Demandez à la personne chargée du déploiement d’installer Git, Docker et Docker Compose, puis de démarrer Docker. Dans un terminal Bash (Git Bash sous Windows), exécutez :
+Confiez cette étape à un collègue qui sait utiliser la ligne de commande. Installez Git, Docker et Docker Compose, puis démarrez Docker. Exécutez ces commandes dans un terminal Bash (Git Bash sous Windows) :
 
 ```bash
 git clone https://github.com/MRTangwin8/XueHang.git
@@ -166,65 +173,52 @@ cd XueHang
 ./deploy.sh
 ```
 
-1. Notez le code d’installation affiché dans le terminal. Sur le même ordinateur, ouvrez `http://localhost:8080`. Pour retrouver le code, exécutez `./deploy.sh token`.
-2. Saisissez le code et cliquez sur « OK » une fois les vérifications de l’environnement réussies. Pour l’essai, choisissez SQLite et cliquez sur « Tester la connexion ». Attendez que la connexion soit établie avant de cliquer sur « Suivant ». Si des tables existent déjà, choisissez une base vide. Vider les tables supprimerait les données existantes.
-3. Renseignez « Site et campus », choisissez un modèle et vérifiez les « Fonctionnalités recommandées ». À l’étape suivante, créez le compte administrateur, cochez « Importer les données de démonstration » et cliquez sur « Lancer l’installation ». La base de démonstration utilise 4 campus prédéfinis à la place du campus saisi et contient déjà 10 enseignants et 20 élèves.
-4. Connectez-vous avec le compte administrateur que vous venez de créer. Cliquez sur « Voir le planning » pour consulter un cours collectif. Ouvrez ensuite « Gestion des élèves → Commandes et paiements → Documents de facturation des frais de scolarité → Registre des pièces ». Recherchez le matricule `S2026016` pour retrouver la demande de paiement de 9 000 CNY correspondant à la deuxième échéance.
+1. Sur le même ordinateur, ouvrez `http://localhost:8080`. Saisissez le code d’installation affiché dans le terminal.
+2. Choisissez SQLite comme base de données. Cliquez sur « Tester la connexion », puis sur « Suivant ».
+3. Renseignez le campus et choisissez un modèle d’établissement. Si vous importez les données de démonstration, les 4 campus prédéfinis remplaceront le campus saisi.
+4. Créez un compte administrateur. Cochez « Importer les données de démonstration », puis cliquez sur « Lancer l’installation ».
+5. Connectez-vous avec le compte administrateur que vous venez de créer.
 
-**Essayer un autre rôle.** L’assistant remplace le compte de démonstration `admin` par le compte administrateur que vous avez créé. Les autres comptes de démonstration restent actifs et reçoivent par défaut des mots de passe aléatoires. L’option « Conserver les mots de passe publics de démonstration », réservée aux sites de démonstration publics, est décochée par défaut. Si vous la cochez, les comptes en lecture seule pourront aussi essayer de planifier des cours et les cours collectifs seront automatiquement reconduits chaque semaine.
+Si l’assistant signale que la base contient déjà des tables, choisissez une autre base vide. Ne videz pas les tables. Vous perdriez définitivement les données existantes.
 
-| Accès | Comptes de démonstration | Obtenir un mot de passe |
+**Essayez un autre rôle.** Les comptes de démonstration ci-dessous ont des mots de passe aléatoires. Utilisez le compte administrateur pour les réinitialiser avant de vous connecter.
+
+| Où se connecter | Comptes | Où réinitialiser le mot de passe |
 |---|---|---|
-| Accueil du personnel | Scolarité (教务) `jw01` à `jw02`, conseillers (市场销售) `sales01` à `sales02` | Sur ordinateur, ouvrez « Paramètres système → Comptes et rôles → Comptes du personnel », puis « Plus → Réinitialiser le mot de passe » et définissez un nouveau mot de passe. |
-| Accueil du personnel | Enseignants (教师) `t01` à `t10`, secrétariat (事务) `sw01`, administrateur en lecture seule (只读管理员) `demo` | Même procédure. |
-| Portail des élèves `/portal` | `S2026001` à `S2026020` | Dans la fiche de l’élève, cliquez sur « Plus → Réinitialiser le mot de passe du portail » et conservez le mot de passe généré. |
+| Page d’accueil | Scolarité `jw01`, conseiller `sales01`, enseignant `t01`, secrétariat `sw01` | Dans « Paramètres système → Comptes et rôles → Comptes du personnel », cliquez sur « Plus → Réinitialiser le mot de passe » |
+| Portail des élèves `/portal` | `S2026001` à `S2026020` | Dans la fiche de l’élève, cliquez sur « Plus → Réinitialiser le mot de passe du portail » |
 
-Par défaut, le service n’est accessible que depuis la machine locale. Si la page d’accueil ne s’ouvre pas, demandez à la personne chargée du déploiement de consulter les journaux de démarrage avec `./deploy.sh logs`. Pour un essai sur téléphone, configurez un proxy inverse et HTTPS en suivant le [guide de déploiement (en chinois)](docs/部署指南.md). Pour la production, faites une installation distincte sur une base vide, sans données de démonstration, puis suivez la [liste de contrôle du premier jour (en anglais)](docs/快速上手.en.md#first-day-checklist).
+Par défaut, XueHang n’est accessible que sur l’ordinateur où il est installé. Pour y accéder depuis un téléphone ou un autre ordinateur, suivez le [guide de déploiement (en chinois)](docs/部署指南.md). Avant d’utiliser les données de votre établissement, réinstallez XueHang avec une base vide. Laissez la case des données de démonstration décochée. Suivez ensuite la [liste de contrôle du premier jour (en anglais)](docs/快速上手.en.md#first-day-checklist).
 
-## Fonctionnalités
+## Données et droits d’accès
 
-| Domaine | Ce que vous pouvez faire dans XueHang |
-|---|---|
-| Recrutement et inscriptions | Détecter les doublons, organiser les rappels et les essais, transférer des dossiers clients, gérer les forfaits, les échéances et les renouvellements |
-| Scolarité et enseignement | Gérer les cours collectifs, réserver des cours VIP, repérer les conflits, faire l’appel, gérer les devoirs, les tests et les rattrapages |
-| Orientation et admissions | Suivre les vœux, corriger les écrits de candidature, réserver des entretiens, demander des corrections et suivre les dossiers de COE |
-| Parcours et crédits | Gérer les inscriptions aux cours, les listes d’attente et les tirages au sort, éditer les relevés de notes, vérifier les conditions d’obtention du diplôme et délivrer des attestations |
-| Comptabilité et personnel | Enregistrer les encaissements et remboursements, émettre les pièces comptables, définir les règles de rémunération et valider les demandes |
-| Relations avec les familles | Envoyer des notifications internes et des rappels par e-mail, préparer les bilans pédagogiques et les bulletins aux responsables |
+- **Où sont stockées les données ?** Les données de l’établissement sont dans sa propre base de données. Les fichiers déposés sont sur son serveur.
+- **Qui peut voir quoi ?** Les droits dépendent du poste. Chaque personne peut avoir accès uniquement à ses propres données, à celles de son campus ou à toutes les données.
+- **Qui a modifié quoi ?** L’administrateur peut consulter le journal des opérations.
+- **Comment faire une sauvegarde ?** Si vous utilisez Docker, exécutez `./deploy.sh backup` en dehors des heures de cours. Le service s’arrête brièvement pendant la sauvegarde. Si vous utilisez une base externe MySQL, MariaDB ou PostgreSQL, sauvegardez-la séparément.
 
-L’interface est disponible en chinois simplifié, japonais, anglais, français, espagnol, russe, portugais du Brésil et allemand. Le texte des annonces rédigées par l’établissement n’est pas traduit automatiquement.
+Avant d’envoyer des e-mails, renseignez le serveur de messagerie (SMTP) de l’établissement dans « Paramètres système ».
 
-## Données et sécurité
-
-L’établissement héberge XueHang. Les données sont conservées dans la base qu’il configure et les fichiers déposés sont stockés sur le serveur de déploiement. Les droits sont attribués par fonction. L’accès peut se limiter aux données de l’utilisateur, à celles de son campus ou s’étendre à toutes les données. Pour les personnes qui travaillent sur plusieurs campus, vous pouvez préciser lesquels elles gèrent. Les administrateurs peuvent consulter le « Journal d’activité ».
-
-Avec Docker, exécutez `./deploy.sh backup` en dehors des cours. Le service s’interrompt brièvement pendant la sauvegarde. Copiez sur un autre appareil l’archive créée dans `backups/`. Elle contient la configuration, les fichiers déposés et la base SQLite locale. Les bases externes MySQL, MariaDB ou PostgreSQL doivent être sauvegardées séparément.
-
-XueHang permet de suivre les démarches **sans connexion au système de dépôt des services de l’immigration**. Les alertes sur le temps de travail reposent sur les horaires déclarés. Le personnel vérifie puis enregistre les paiements et les remboursements. **XueHang ne propose ni paiement en ligne ni remboursement automatique.** Les rappels par e-mail nécessitent une configuration SMTP. Avant de créer un lien de dépôt ou un lien pour les responsables légaux, enregistrez « Adresse du système » dans « Paramètres e-mail (SMTP) ».
-
-## Documentation
+## Documentation et aide
 
 - Prise en main : [Guide de démarrage (en anglais)](docs/快速上手.en.md) · [Guide d’utilisation (en chinois)](docs/使用指南.md) · [Présentation des fonctionnalités (en chinois)](docs/功能介绍.md)
 - Installation et maintenance : [Déploiement (en chinois)](docs/部署指南.md) · [Mise à niveau (en chinois)](docs/升级说明.md) · [Sécurité (en chinois)](docs/安全说明.md)
-- Contributions : [Conventions de développement (en chinois)](docs/开发约定.md) · [Conventions i18n (en chinois)](docs/i18n约定.md) · [Licences tierces (en chinois)](docs/第三方许可.md)
+- Problème ou suggestion : [ouvrez un ticket](https://github.com/MRTangwin8/XueHang/issues). Indiquez la version, votre rôle, les étapes suivies et le résultat obtenu.
+- Aide au déploiement : écrivez à [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com).
 
-## Technologies et contributions
+## Technologies et exécution en local
 
 | Composant | Technologies |
 |---|---|
-| Environnement | Node.js 22.x à partir de 22.12, ou version 24 ou ultérieure. Workspaces npm, TypeScript |
-| Serveur `server/` | Fastify 5, Prisma 7 (schéma réparti sur plusieurs fichiers et adaptateurs de pilotes), Zod 4, JWT, bcrypt, Nodemailer |
+| Environnement | Node.js 24 (recommandé) ou une version de la série 22 à partir de 22.12 ; npm workspaces, TypeScript |
+| Serveur `server/` | Fastify 5, Prisma 7, Zod 4 |
+| Interface `web/` | Vue 3, Vite 8, Element Plus, Pinia, vue-i18n 11 |
 | Base de données | SQLite (par défaut), MySQL / MariaDB, PostgreSQL |
-| Interface `web/` | Vue 3, Vite 8, Element Plus, Pinia, Vue Router, vue-i18n 11 |
-| Export | ExcelJS |
-| Droits et vérifications | 70 autorisations, 41 scripts de vérification (`scripts/check-*.mts`) |
 
-À la racine du dépôt, exécutez `npm install`, puis lancez `npm run dev:server` et `npm run dev:web` dans deux terminaux distincts. Si la base de données n’est pas encore configurée, ouvrez `http://localhost:5173` et suivez l’assistant d’installation. Le portail des élèves se trouve à l’adresse `/portal`.
+À la racine du dépôt, exécutez `npm install`. Ouvrez deux terminaux. Exécutez `npm run dev:server` dans l’un et `npm run dev:web` dans l’autre. Ouvrez `http://localhost:5173` et suivez les instructions de l’assistant d’installation.
 
-Vous pouvez [signaler un problème ou proposer une fonctionnalité](https://github.com/MRTangwin8/XueHang/issues). Pour un problème, précisez la version, votre rôle, les étapes suivies et le résultat obtenu.
-
-Pour de l’aide au déploiement, écrivez à [mrtangwin8@gmail.com](mailto:mrtangwin8@gmail.com).
+Avant de proposer du code, consultez les [conventions de développement (en chinois)](docs/开发约定.md) et les [conventions i18n (en chinois)](docs/i18n约定.md).
 
 ## Licence
 
-XueHang est distribué sous [licence Apache 2.0](LICENSE). Les mentions de droits d’auteur et les informations relatives aux tiers figurent dans [NOTICE](NOTICE).
+XueHang est un logiciel libre distribué sous [Apache License 2.0](LICENSE). Les mentions de droits d’auteur figurent dans [NOTICE](NOTICE). Pour les composants tiers, consultez les [licences tierces (en chinois)](docs/第三方许可.md).

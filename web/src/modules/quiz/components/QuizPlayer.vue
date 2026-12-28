@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useIsMobile } from '@/utils/format'
+import { staleDemo } from '@/utils/demo'
 import AudioBox from './AudioBox.vue'
 import { richText, type AttemptItem, type AttemptView, type CheckResult, type SaveAnswer, type SaveResult } from '../api'
 import { restoreAnswer, type Cache, type LocalAnswers } from '../pending'
@@ -74,7 +75,7 @@ function readLocal(): Cache {
 }
 const pendingAnswers = () => Object.fromEntries([...dirty].map(id => [id, answers[id] ?? null]))
 function writeLocal() {
-  if (disposed) return
+  if (disposed || staleDemo()) return
   try {
     // 只恢复尚未同步的修改，避免旧缓存覆盖其他设备已保存的答案。
     const pending = pendingAnswers()
@@ -84,7 +85,7 @@ function writeLocal() {
   }
 }
 function clearLocal() {
-  if (disposed) return
+  if (disposed || staleDemo()) return
   try {
     localStorage.removeItem(props.storageKey)
   } catch {

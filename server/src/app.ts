@@ -16,12 +16,14 @@ import { canReadCourseFile, COURSE_URL } from './modules/course/service'
 import { APP_URL, canReadApplicationFile } from './modules/application/files'
 import { canRead as canReadIntake } from './modules/intake/files'
 import { AppError, notFound } from './lib/errors'
-import { UPLOAD_ROOT } from './lib/upload'
+import { limitDemoUpload, UPLOAD_ROOT } from './lib/upload'
 import { loadSettings } from './lib/rules'
 import { VERSION_INFO } from './lib/version'
 import { pickLang, translate } from './i18n'
 import { registerCompression } from './lib/compress'
 import { registerWebStatic } from './lib/webstatic'
+import { trustedProxies } from './lib/trusted-proxies'
+export { trustedProxies }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -33,6 +35,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 async function registerModules(app: FastifyInstance, startJobs: boolean) {
   const dir = path.join(here, 'modules')
   for (const name of readdirSync(dir).sort()) {
+    if (name === 'demo' && process.env.DEMO_SANDBOX !== '1') continue
     for (const ext of ['.ts', '.js']) {
       const routes = path.join(dir, name, `routes${ext}`)
       if (existsSync(routes)) {
@@ -53,19 +56,8 @@ async function registerModules(app: FastifyInstance, startJobs: boolean) {
   }
 }
 
-export function trustedProxies(value = '') {
-  const config = value.trim()
-  if (!config || config === '0') return false
-  if (/^\d+$/.test(config)) {
-    const hops = Number(config)
-    if (!Number.isSafeInteger(hops) || hops < 1) throw new Error('Invalid TRUST_PROXY')
-    // Fastify 从直连端（索引 0）向左遍历代理链，遇到首个不可信地址即停止。
-    return (_address: string, index: number) => index < hops
-  }
-  return config.split(',').map(item => item.trim())
-}
-
 export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) {
+  const sandbox = process.env.DEMO_SANDBOX === '1'
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: trustedProxies(process.env.TRUST_PROXY), bodyLimit: 1024 * 1024 })
 
   // 前端经同源代理访问 API，默认不开放跨域；确需跨域时用 CORS_ORIGIN=https://a.com,https://b.com
@@ -73,6 +65,14 @@ export async function buildApp(opts: { logger?: boolean; jobs?: boolean } = {}) 
   if (origins?.length) await app.register(cors, { origin: origins })
   // 单文件大小上限由「业务规则」uploadMaxMB 决定（lib/upload.ts 每次上传时读取），这里设硬上限 100MB
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 10 } })
+  if (sandbox) app.addHook('preHandler', async (req, reply) => {
+    if (req.isMultipart()) limitDemoUpload(req)
+    const url = req.routeOptions.url
+    if (url === '/api/auth/forgot/available') return reply.send({ enabled: false })
+    if (url === '/api/auth/forgot' || url === '/api/guardian/:id/:contactId/send' || url === '/api/rollcall/cases/:id/resend' ||
+      (url === '/api/intake/applicants/:id/link' && (req.body as { email?: boolean })?.email)) throw new AppError(403, '体验站不发送邮件')
+    if (url === '/api/line/check' || url === '/api/line/test' || url === '/api/line/webhook') throw new AppError(403, '体验站不连接 LINE')
+  })
   await app.register(authPlugin)
   registerCompression(app)
 

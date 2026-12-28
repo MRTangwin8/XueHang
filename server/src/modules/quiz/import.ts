@@ -12,6 +12,7 @@
 import { z } from 'zod'
 import ExcelJS from 'exceljs'
 import { badRequest } from '../../lib/errors'
+import { validateZip } from '../../lib/excel'
 import { questionInput, type QuestionInput } from './service'
 
 export interface ImportGroup { key: string; title: string; content: string | null; subject: string | null; level: string | null }
@@ -201,6 +202,7 @@ const cell = (v: ExcelJS.CellValue): string => {
 
 /** 把 Excel 第一张表转成本系统 JSON 格式（{ questions }），再走同样的校验 */
 export async function excelToQuestions(buf: Buffer): Promise<{ questions: Record<string, unknown>[] }> {
+  validateZip(buf, 2000) // 只防解压炸弹；带图片、多工作表的文件条目会比较多
   const wb = new ExcelJS.Workbook()
   try {
     await wb.xlsx.load(buf as unknown as ArrayBuffer)

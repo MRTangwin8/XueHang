@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import {ref,onBeforeUnmount} from 'vue'
 import {useI18n} from 'vue-i18n'
+import { fetchApi } from '@/api/http'
 import LangSwitcher from '@/components/LangSwitcher.vue'
 const {t}=useI18n(),data=ref<any>(),failed=ref(false)
 const tags=['referrer','robots'].map((name,i)=>{const tag=document.createElement('meta');tag.name=name;tag.content=i?'noindex, nofollow':'no-referrer';document.head.append(tag);return tag})
@@ -9,7 +10,7 @@ async function verify(){
   const token=new URLSearchParams(location.hash.slice(1)).get('c')
   history.replaceState({...history.state,current:location.pathname},'',location.pathname)
   try{
-    const res=await fetch('/api/registrar/verify',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
+    const res=await fetchApi('/api/registrar/verify',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})})
     if(!res.ok){failed.value=true;return}
     data.value=await res.json()
   }catch{failed.value=true}

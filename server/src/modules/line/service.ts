@@ -33,6 +33,7 @@ export const tokenOf = (s: Settings) => openSecret('line.token', s.tokenEnc ?? '
 export const secretOf = (s: Settings) => openSecret('line.secret', s.secretEnc ?? '')
 export const transport = { fetch: (url: string, init: RequestInit) => fetch(url, init) }
 export async function request(s: Settings, path: string, body?: object, retryKey?: string) {
+  if (process.env.DEMO_SANDBOX === '1') return { status: 403, data: {}, monthly: false }
   const token = tokenOf(s)
   if (!token) return { status: 401, data: {}, monthly: false }
   try {

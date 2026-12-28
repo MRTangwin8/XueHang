@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { portalChildren } from '@/router'
 import { useAuth } from '@/stores/auth'
@@ -13,6 +13,9 @@ import { tt } from '@/i18n'
 import { useDict } from '@/stores/dict'
 import { portalOn, ruleOn } from '@/utils/portal'
 import { useIsMobile } from '@/utils/format'
+import { isDemo, logoutDemo } from '@/utils/demo'
+
+const DemoBar = defineAsyncComponent(() => import('@/modules/demo/DemoBar.vue'))
 
 const { t } = useI18n()
 
@@ -74,6 +77,7 @@ onBeforeUnmount(() => ro?.disconnect())
 watch([() => nav.value.map((n) => n.title).join('|'), mobile], () => nextTick(relayout))
 
 function logout() {
+  if (isDemo) return logoutDemo()
   auth.logout()
   router.push('/portal/login')
 }
@@ -119,8 +123,9 @@ function logout() {
         </template>
       </el-dropdown>
     </header>
+    <DemoBar v-if="isDemo" />
     <main class="body">
-      <el-alert v-if="auth.weakPassword && route.path !== '/portal/password'" type="warning" :closable="false">
+      <el-alert v-if="!isDemo && auth.weakPassword && route.path !== '/portal/password'" type="warning" :closable="false">
         {{ t('layout.weakPassword') }} <router-link to="/portal/password">{{ t('profile.changePassword') }}</router-link>
       </el-alert>
       <router-view />

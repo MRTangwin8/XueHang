@@ -16,7 +16,7 @@ function setup(file: string, props: object, emit: Function, expose: string, mock
   const modules: Record<string, any> = {
     vue: { ...vue, onMounted: noop, onBeforeUnmount: noop }, 'vue-i18n': { useI18n: () => ({ t: String }) },
     'element-plus': { ElMessage: { success: noop, info: noop, error: noop }, ElMessageBox: { confirm: noop } },
-    '@/utils/format': { useIsMobile: () => false }, '../pending': { restoreAnswer }, ...mocks,
+    '@/utils/format': { useIsMobile: () => false }, '@/utils/demo': { staleDemo: () => false }, '../pending': { restoreAnswer }, ...mocks,
   }
   const { outputText } = ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
   return new Function('require', 'exports', 'defineProps', 'defineEmits', 'defineExpose', 'localStorage', 'setTimeout', 'window',

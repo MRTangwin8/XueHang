@@ -108,7 +108,8 @@ export function signToken(app: FastifyInstance, type: 'staff' | 'student', id: n
 // <img>/<a> 无法携带 Authorization 头，所以登录后另发一个仅作用于 /uploads 的 HttpOnly Cookie，
 // 未登录者即使拿到文件地址也无法下载。
 
-export const FILE_COOKIE = 'xh_file'
+// 体验站换个名字：Cookie 不分端口，同一域名下会盖掉正式站的
+export const FILE_COOKIE = process.env.DEMO_SANDBOX === '1' ? 'xh_demo_file' : 'xh_file'
 
 /** 在响应上设置（或刷新）文件访问 Cookie */
 export function setFileCookie(req: FastifyRequest, reply: FastifyReply, token: string) {

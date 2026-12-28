@@ -23,6 +23,9 @@ docs/tasks/
 
 # Docker 部署的数据目录与本机配置
 /data/
+/demo-data/
+/.env.demo
+/server/.demo/
 /.env
 /docker-compose.override.yml
 

@@ -15,6 +15,10 @@ fi
 
 cd /app/server
 
+if [ "$DEMO_MODE" = "1" ]; then
+  exec node --import tsx src/demo/index.ts
+fi
+
 installed=0
 [ -n "$DATABASE_URL" ] && installed=1
 [ -f "$DATA_DIR/.env" ] && grep -q '^DATABASE_URL=' "$DATA_DIR/.env" && installed=1

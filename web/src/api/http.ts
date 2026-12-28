@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 import { currentLocale } from '@/i18n'
+import { isDemo, leaveDemo, staleDemo } from '@/utils/demo'
 
 export const TOKEN_KEY = 'yh_token'
 
@@ -20,6 +21,15 @@ export function setToken(t: string | null) {
   }
 }
 
+// 公开链接在普通站不带凭证；体验站需要 Cookie 才能找到访客的数据。
+export async function fetchApi(url: string, init: RequestInit) {
+  if (!isDemo) return fetch(url, init)
+  if (staleDemo()) throw new axios.CanceledError()
+  const res = await fetch(url, { ...init, credentials: 'same-origin' })
+  if (res.status === 401) leaveDemo((await res.clone().json().catch(() => null))?.code === 'DEMO_EXPIRED')
+  return res
+}
+
 /**
  * axios 实例：baseURL=/api，自动带 token；响应直接返回 data。
  * 错误时自动 ElMessage.error(message)；如需自行处理，传 { silent: true }：
@@ -30,6 +40,7 @@ export const http = axios.create({ baseURL: '/api', timeout: 30000 })
 
 http.interceptors.request.use((cfg) => {
   const t = getToken()
+  if (staleDemo()) throw new axios.CanceledError()
   if (t) cfg.headers.Authorization = `Bearer ${t}`
   // 让后端按界面语言返回提示信息
   cfg.headers['Accept-Language'] = currentLocale()
@@ -43,14 +54,20 @@ export interface ApiError {
 }
 
 http.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    if (staleDemo()) throw new axios.CanceledError()
+    return res
+  },
   (err: AxiosError<ApiError>) => {
     const status = err.response?.status
     const msg = err.response?.data?.message || err.message || '请求失败'
     const silent = (err.config as { silent?: boolean } | undefined)?.silent
     // 登录 / 找回密码等认证接口返回 401 时是「账号或密码错误」之类的业务提示，直接显示，不当作登录过期
     const authCall = /\/auth\/(login|student-login|forgot|reset|change-password)$/.test(err.config?.url ?? '')
-    if (status === 401 && authCall) {
+    if (staleDemo()) return Promise.reject(err)
+    if (status === 401 && isDemo) {
+      leaveDemo(err.response?.data?.code === 'DEMO_EXPIRED')
+    } else if (status === 401 && authCall) {
       if (!silent) ElMessage.error(msg)
     } else if (status === 401) {
       setToken(null)

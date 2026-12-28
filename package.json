@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "name": "yinghe-crm",
   "private": true,
   "license": "Apache-2.0",
@@ -8,6 +8,7 @@
     "web"
   ],
   "scripts": {
+    "demo": "npm run demo -w server",
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
     "db:push": "npm run db:push -w server",

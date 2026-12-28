@@ -2,7 +2,7 @@
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api, getToken } from '@/api/http'
+import { api, fetchApi, getToken } from '@/api/http'
 import { downloadFile, useDialogWidth } from '@/utils/format'
 import { fmtDateTime } from '@/utils/time'
 import { useAuth } from '@/stores/auth'
@@ -30,7 +30,7 @@ function closePreview() {
 onBeforeUnmount(closePreview)
 async function show(url: string, d: any) {
   const key = ++revision
-  const result = await fetch(url, { headers: { Authorization: `Bearer ${getToken()}` } })
+  const result = await fetchApi(url, { headers: { Authorization: `Bearer ${getToken()}` } })
   if (!result.ok) return ElMessage.error(tr('fileError'))
   const blob = await result.blob()
   if (key !== revision) return

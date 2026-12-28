@@ -1,0 +1,27 @@
+# docker compose -f docker-compose.demo.yml up -d --build
+# 单独的项目名：和正式站放在同一目录时，deploy.sh 的 --remove-orphans 不会误删体验站
+name: xuehang-demo
+services:
+  demo:
+    build: .
+    image: ${DEMO_IMAGE:-xuehang-demo:latest}
+    container_name: xuehang-demo
+    init: true
+    restart: unless-stopped
+    # 容器内存上限；默认留 512 MB，余下每 300 MB 分配一个名额（含预热）。
+    mem_limit: ${DEMO_MEMORY:-2g}
+    ports:
+      - "${DEMO_BIND:-127.0.0.1}:${DEMO_PORT:-8081}:3001"
+    volumes:
+      - ./demo-data:/data
+    environment:
+      DEMO_MODE: '1'
+      DEMO_DIR: /data/demo # 独占目录，勿由多个网关共用
+      TRUST_PROXY: ${DEMO_TRUST_PROXY:-1} # 前置一层反代；直接对外时改为 0
+      DEMO_MAX: ${DEMO_MAX:-} # 留空按内存计算（1～20）
+      DEMO_WARM: ${DEMO_WARM:-1} # 预热数，0 关闭
+      DEMO_IDLE_MINUTES: ${DEMO_IDLE_MINUTES:-15} # 闲置回收
+      DEMO_MAX_MINUTES: ${DEMO_MAX_MINUTES:-120} # 最长使用时间
+      DEMO_PER_IP: ${DEMO_PER_IP:-3} # 同一出口同时使用的份数
+      DEMO_PER_IP_HOUR: ${DEMO_PER_IP_HOUR:-20} # 每小时新建次数，含恢复原状
+      DEMO_FALLBACK_URL: ${DEMO_FALLBACK_URL:-} # 满员时的备用 http(s) 地址

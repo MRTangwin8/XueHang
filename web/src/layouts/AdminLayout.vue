@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch, watchPostEffect } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch, watchPostEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
@@ -13,6 +13,9 @@ import LangSwitcher from '@/components/LangSwitcher.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
 import { useI18n } from 'vue-i18n'
 import { tt } from '@/i18n'
+import { isDemo, logoutDemo } from '@/utils/demo'
+
+const DemoBar = defineAsyncComponent(() => import('@/modules/demo/DemoBar.vue'))
 
 const { t } = useI18n()
 
@@ -58,6 +61,7 @@ const initial = computed(() => auth.me?.name?.slice(-1) ?? '')
 watch(() => route.fullPath, () => (drawer.value = false))
 
 function logout() {
+  if (isDemo) return logoutDemo()
   auth.logout()
   router.push('/login')
 }
@@ -135,7 +139,8 @@ function logout() {
           </template>
         </el-dropdown>
       </header>
-      <div v-if="auth.me?.readOnly" class="weak-pw read-only">
+      <DemoBar v-if="isDemo" />
+      <div v-else-if="auth.me?.readOnly" class="weak-pw read-only">
         <el-icon><View /></el-icon>
         <span>{{ t(dict.rules?.readOnlyCanSchedule && auth.can(['schedule.edit', 'schedule.own']) ? 'layout.readOnlyScheduleBanner' : 'layout.readOnlyBanner') }}</span>
       </div>

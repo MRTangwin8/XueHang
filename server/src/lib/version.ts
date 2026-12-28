@@ -31,6 +31,6 @@ const clean = (v: string | undefined, re: RegExp) => (v && re.test(v.trim()) ? v
 
 export const VERSION_INFO = {
   version: baseVersion() || '0.0.0',
-  commit: clean(process.env.APP_COMMIT, /^[0-9a-f]{4,40}$/i).slice(0, 7) || gitCommit(),
+  commit: clean(process.env.APP_COMMIT, /^[0-9a-f]{4,40}$/i).slice(0, 7) || (process.env.DEMO_SANDBOX === '1' ? '' : gitCommit()),
   builtAt: clean(process.env.APP_BUILD_TIME, /^[0-9T:.\-+Z ]{8,40}$/),
 }

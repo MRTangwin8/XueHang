@@ -2,6 +2,7 @@
 import { computed, ref, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
+import { fetchApi } from '@/api/http'
 import { sortDocs } from './model'
 import LangSwitcher from '@/components/LangSwitcher.vue'
 const { t } = useI18n(), data = ref<any>(), failed = ref(false), busy = ref<number>(), error = ref(false)
@@ -17,7 +18,7 @@ const tags = ['referrer', 'robots'].map((name, i) => { const tag = document.crea
 onBeforeUnmount(() => tags.forEach(tag => tag.remove()))
 
 async function post(path: string, body?: FormData) {
-  const r = await fetch('/api/intake-public/' + path, { method: 'POST', headers: { 'X-Intake-Token': token }, body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  const r = await fetchApi('/api/intake-public/' + path, { method: 'POST', headers: { 'X-Intake-Token': token }, body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
   if (!r.ok)
     throw Error()
   return r.json()

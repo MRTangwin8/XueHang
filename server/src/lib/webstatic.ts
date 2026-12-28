@@ -5,7 +5,7 @@
  */
 import type { FastifyInstance } from 'fastify'
 import fastifyStatic from '@fastify/static'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { WEB_DIST } from './paths'
 
@@ -31,7 +31,7 @@ const CSP = [
  * @param decorateReply 该实例上是否还没有注册过 @fastify/static（注册过则必须为 false）
  * @returns 是否启用
  */
-export async function registerWebStatic(app: FastifyInstance, decorateReply: boolean): Promise<boolean> {
+export async function registerWebStatic(app: FastifyInstance, decorateReply: boolean, demo = false): Promise<boolean> {
   const index = path.join(WEB_DIST, 'index.html')
   if (!existsSync(index)) return false
 
@@ -55,10 +55,14 @@ export async function registerWebStatic(app: FastifyInstance, decorateReply: boo
     },
   })
 
-  const sendIndex = (reply: import('fastify').FastifyReply) =>
-    reply.header('Cache-Control', 'no-cache').header('Content-Security-Policy', CSP).type('text/html; charset=utf-8').sendFile('index.html', WEB_DIST)
+  const html = demo ? readFileSync(index, 'utf8').replace(/<head\b[^>]*>/i, '$&<meta name="xh-demo" content="1">') : null
+  const sendIndex = (reply: import('fastify').FastifyReply) => {
+    reply.header('Cache-Control', demo ? 'no-store' : 'no-cache').header('Content-Security-Policy', CSP).type('text/html; charset=utf-8')
+    return html === null ? reply.sendFile('index.html', WEB_DIST) : reply.send(html)
+  }
 
   app.get('/', (_req, reply) => sendIndex(reply))
+  if (demo) app.get('/index.html', (_req, reply) => sendIndex(reply))
 
   // 单页应用：非接口、非上传文件、非静态资源的 GET 请求都返回 index.html，由前端路由处理
   app.setNotFoundHandler((req, reply) => {
