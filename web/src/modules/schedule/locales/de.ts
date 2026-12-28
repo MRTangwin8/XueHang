@@ -31,7 +31,7 @@ export default {
     forceOne: "Trotz Konflikt einplanen",
     undoForce: "Trotz Konflikt eingeplant · Rückgängig",
     forcedCount: "Trotz Konflikt eingeplant: {n}",
-    timelineHint: "Zum Ändern der Uhrzeit auf eine freie Stelle klicken",
+    timelineHint: "Klicken zum Verschieben, ziehen zum Auswählen. Blauen Block verschieben oder an den Rändern ziehen.",
     dragHint: "Freie Stelle anklicken und für die Dauer ziehen",
     noMatchingSessions: "Keine passenden Termine",
     filteredHint: "Nur passende Termine werden angezeigt. Räume können dennoch belegt sein.",

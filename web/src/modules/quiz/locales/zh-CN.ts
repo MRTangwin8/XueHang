@@ -76,7 +76,7 @@ export default {
     },
     import: {
       title: '导入题目',
-      intro: '粘贴或选择 JSON 文件。支持本系统格式（{ "questions": [...] }）和「EJU 单词工具」的试卷 JSON（阅读文章会导入为共用材料）。先点「检查」，确认无误后再导入。',
+      intro: '粘贴或选择 JSON 文件。支持本系统格式（{\'{\'} "questions": [...] {\'}\'}）和「EJU 单词工具」的试卷 JSON（阅读文章会导入为共用材料）。先点「检查」，确认无误后再导入。',
       pastePh: '在这里粘贴 JSON',
       createPapers: '同时为每份试卷生成一个测验草稿',
       check: '检查',

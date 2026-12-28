@@ -8,7 +8,7 @@ import RoomSelect from '@/components/RoomSelect.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import { useAuth } from '@/stores/auth'
 import { useDict } from '@/stores/dict'
-import { useDialogWidth, useIsMobile } from '@/utils/format'
+import { useDialogWidth } from '@/utils/format'
 import { dayjs, fmtDay, TZ, today } from '@/utils/time'
 import { scheduleApi, type SessionPreset, type ClassGroup, type Plan, type PlanInput, type PlanItem, type Repeat, type EditScope, type SessionDetail, type SessionItem, type SessionKind,
   type VipPackage } from '../api'
@@ -28,9 +28,7 @@ const emit = defineEmits<{ saved: [] }>()
 
 const auth = useAuth()
 const readOnly = computed(() => !!auth.me?.readOnly)
-/** 业务规则「排课必须选择教室」（默认开启） */
-const isMobile = useIsMobile()
-const width = useDialogWidth('min(860px, 96vw)')
+const width = useDialogWidth('min(920px, 96vw)')
 const canEditAll = computed(() => auth.can('schedule.edit'))
 const ownOnly = computed(() => !canEditAll.value && auth.can('schedule.own'))
 /** 班课由教务排；教师需要「为本人任课的班级排班课」权限 */
@@ -58,6 +56,13 @@ const hoursTouched = ref(false)
 const pkg = ref<VipPackage | null>(null)
 const saving = ref(false)
 const result = ref<Plan>()
+const timezone = ref(TZ)
+const timeDisabled = computed(() => saving.value || confirmed.value)
+function pickTime(start: string, end: string) {
+  if (timeDisabled.value) return
+  form.startTime = start
+  form.endTime = end
+}
 const error = ref('')
 const checking = ref(false)
 const focus = ref('')
@@ -73,7 +78,8 @@ const canRepeat = computed(() => (!readOnly.value || !editing.value) && (form.ki
 const repeating = computed(() => canRepeat.value && (isSeries.value ? form.scope === 'following' : repeat.value))
 const timeInvalid = computed(() => !form.startTime || !form.endTime || form.endTime <= form.startTime)
 const conflicts = computed(() => result.value?.items.flatMap(i => i.conflicts) ?? [])
-const timeOpts = { start: '00:00', end: '23:45', step: '00:15' }
+const latestEnd = 23 * 60 + 45
+const timeOpts = { start: '00:00', end: hm(latestEnd), step: '00:15' }
 function defaults() {
   if (endTouched) return
   rule.mode = form.kind === 'VIP' ? 'HOURS' : 'UNTIL'
@@ -85,10 +91,10 @@ function resetDates() {
   rule.forceDates = []
 }
 function changeStart(time: string) {
-  const duration = Math.round(diffHours(form.startTime, form.endTime) * 60) || 60
+  const duration = Math.min(latestEnd, Math.max(15, Math.round(diffHours(form.startTime, form.endTime) * 60) || 60))
   const start = Math.round(diffHours('00:00', time) * 60)
-  form.startTime = hm(Math.min(start, 1439 - duration))
-  form.endTime = hm(Math.min(1439, start + duration))
+  const end = Math.min(latestEnd, start + duration)
+  pickTime(hm(end - duration), hm(end))
 }
 let initializing = false
 /** 是否通知学员和老师：规则关闭、补录已结束的课、没有老师的占用都不会发通知，不显示 */
@@ -110,6 +116,7 @@ watch(visible, (v) => v && init(), { immediate: true })
 async function init() {
   initializing = true
   notify.value = true
+  timezone.value = props.session && 'campus' in props.session ? props.session.campus.timezone : TZ
   result.value = undefined
   classEnd.value = props.preset?.classEnd ?? ''
   hoursTouched.value = false
@@ -267,7 +274,10 @@ watch([visible, input, refresh], ([open, body], _, invalidate) => {
   const timer = setTimeout(async () => {
     try {
       const data = await scheduleApi.plan(body)
-      if (!stale) result.value = data
+      if (!stale) {
+        result.value = data
+        timezone.value = data.timezone
+      }
     } catch (e) {
       if (!stale) { error.value = errorMessage(e); result.value = undefined }
     } finally { if (!stale) checking.value = false }
@@ -343,11 +353,11 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
     </el-alert>
     <div class="layout">
     <main>
-    <el-form :label-width="isMobile ? '' : 'auto'" :disabled="saving">
-      <div v-if="editing && session" class="mb">{{ session.kind === 'CLASS' ? t('schedule.groupClass') : session.kind === 'VIP' ? 'VIP' : t('schedule.otherBooking') }} · {{ 'campus' in session ? session.campus.name : '' }} {{ session.classGroup?.name || session.vipPackage?.name }}</div>
+    <el-form label-position="top" :disabled="saving">
+      <div v-if="editing && session" class="mb identity">{{ session.kind === 'CLASS' ? t('schedule.groupClass') : session.kind === 'VIP' ? 'VIP' : t('schedule.otherBooking') }} · {{ 'campus' in session ? session.campus.name : '' }} {{ session.classGroup?.name || session.vipPackage?.name }}</div>
       <div v-else class="pair">
       <el-form-item :label="t('schedule.type')">
-        <el-radio-group v-model="form.kind" :disabled="editing">
+        <el-radio-group class="kinds" v-model="form.kind" :disabled="editing">
           <el-radio-button v-if="canClass || form.kind === 'CLASS'" value="CLASS" :disabled="!canClass">{{ t('schedule.groupClass') }}</el-radio-button>
           <el-radio-button v-if="!readOnly" value="VIP">VIP</el-radio-button>
           <el-radio-button value="OTHER">{{ t('schedule.otherBooking') }}</el-radio-button>
@@ -390,20 +400,22 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
       </el-form-item>
       </div>
       <el-form-item v-if="isSeries && !readOnly" :label="t('schedule.applyTo')">
-        <el-radio-group v-model="form.scope">
+        <el-radio-group class="scopes" v-model="form.scope">
           <el-radio value="one">{{ t('schedule.thisSessionOnly') }}</el-radio>
           <el-radio value="following">{{ t('schedule.thisAndFollowingSessions') }}</el-radio>
           <el-radio value="all">{{ t('schedule.allSessionsInThisSeries') }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <div class="when">
-        <el-date-picker v-model="form.date" value-format="YYYY-MM-DD" :clearable="false" :disabled="confirmed || form.scope !== 'one'" :aria-label="t('schedule.date')" />
-        <small v-if="result && result.timezone !== TZ">{{ result.timezone }}</small>
-        <el-time-select :model-value="form.startTime" v-bind="timeOpts" :disabled="confirmed" :clearable="false" :placeholder="t('schedule.start')" @update:model-value="changeStart" />
-        –
-        <el-time-select v-model="form.endTime" v-bind="timeOpts" :min-time="form.startTime" :disabled="confirmed" :clearable="false" :placeholder="t('schedule.end')" />
-        <el-button v-if="canRepeat && (!session || (session.status === 'SCHEDULED' && !session.seriesId && session.termSlot == null))" icon="Refresh" :type="repeat ? 'primary' : 'default'" :plain="repeat" :aria-pressed="repeat" @click="repeat = !repeat">{{ t('schedule.repeat') }}</el-button>
-      </div>
+      <el-form-item :label="t('schedule.time')">
+        <div class="when">
+          <el-date-picker v-model="form.date" value-format="YYYY-MM-DD" :clearable="false" :disabled="confirmed || form.scope !== 'one'" :aria-label="t('schedule.date')" />
+          <el-time-select :model-value="form.startTime" v-bind="timeOpts" :disabled="timeDisabled" :clearable="false" :placeholder="t('schedule.start')" @update:model-value="changeStart" />
+          –
+          <el-time-select v-model="form.endTime" v-bind="timeOpts" :min-time="form.startTime" :disabled="timeDisabled" :clearable="false" :placeholder="t('schedule.end')" />
+          <el-button v-if="canRepeat && (!session || (session.status === 'SCHEDULED' && !session.seriesId && session.termSlot == null))" icon="Refresh" :type="repeat ? 'primary' : 'default'" :plain="repeat" :aria-pressed="repeat" @click="repeat = !repeat">{{ t('schedule.repeat') }}</el-button>
+        </div>
+        <small v-if="timezone !== TZ" class="muted pkg-line">{{ timezone }}</small>
+      </el-form-item>
       <section v-if="repeating" class="rule" :lang="locale">
         <i18n-t keypath="schedule.interval" scope="global" tag="label">
           <template #n><el-input-number v-model="rule.interval" size="small" :min="1" :max="8" controls-position="right" /></template>
@@ -421,9 +433,9 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
           <el-input-number v-else-if="rule.mode === 'COUNT'" v-model="rule.count" :min="1" :max="200" size="small" controls-position="right" @change="endTouched = true" />
         </label>
         <el-checkbox v-model="rule.skipHolidays" size="small">{{ t('schedule.skipHolidays') }}</el-checkbox>
-        <div v-if="rebuild && summary && !checking" class="summary">{{ summary }}</div>
+        <div v-if="rebuild && summary" class="summary" :class="{ checking }">{{ summary }}</div>
       </section>
-      <el-form-item v-if="!readOnly && form.kind !== 'OTHER'" :label="form.kind === 'VIP' ? t('schedule.hoursToDeduct') : t('schedule.lessonHours')">
+      <el-form-item class="hours-row" v-if="!readOnly && form.kind !== 'OTHER'" :label="form.kind === 'VIP' ? t('schedule.hoursToDeduct') : t('schedule.lessonHours')">
         <el-input-number
           v-model="form.hours"
           :min="0"
@@ -433,7 +445,7 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
           :disabled="confirmed && !canFixConfirmedHours"
           @change="hoursTouched = true"
         />
-        <span v-if="form.kind === 'VIP' && !confirmed" class="muted" style="margin-left: 8px">{{ t('schedule.vipDurationHint') }}</span>
+        <span v-if="form.kind === 'VIP' && !confirmed" class="muted duration">{{ t('schedule.vipDurationHint') }}</span>
       </el-form-item>
       <el-form-item :label="t('common.remark')">
         <el-input v-model="form.note" type="textarea" :rows="2" maxlength="1000" />
@@ -442,7 +454,7 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
 
     <el-alert v-if="error" type="error" :closable="false" :title="error" />
     <div v-else-if="result" :class="{ checking }">
-      <el-alert v-if="!checking && result.expiryWarning" type="warning" show-icon :closable="false"
+      <el-alert v-if="result.expiryWarning" type="warning" show-icon :closable="false"
         :title="t('schedule.afterExpiry', { until: result.expiryWarning.until, n: result.expiryWarning.dates.length,
           dates: result.expiryWarning.dates.slice(0, 3).join(t('schedule.listSeparator')) + (result.expiryWarning.dates.length > 3 ? '…' : '') })" />
       <template v-if="rebuild">
@@ -466,7 +478,7 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
         </div>
       </template>
       <div v-else-if="result.remaining != null && result.remaining < 0" class="text-danger">{{ t('schedule.insufficientHoursHAvailable', { p0: Math.round((result.remaining + result.hours) * 100) / 100 }) }}</div>
-      <div v-else-if="!checking && !conflicts.length && checkChanged && (form.roomId || form.teacherId || form.vipPackageId)" class="ok">{{ t('schedule.roomTeacherStudentAreAllAvailableIn') }}</div>
+      <div v-else-if="!conflicts.length && checkChanged && (form.roomId || form.teacherId || form.vipPackageId)" class="ok">{{ t('schedule.roomTeacherStudentAreAllAvailableIn') }}</div>
       <div v-if="!rebuild && hasChanges && form.scope !== 'one'">{{ t('schedule.changes', result.changes!) }}</div>
       <details v-if="result.retained?.length">
         <summary>{{ t('schedule.retained', { n: result.retained.length }) }}</summary>
@@ -475,7 +487,8 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
       <div v-if="conflicts.length && !(rebuild && focusedConflict)" class="clashes"><ConflictList :items="conflicts" :timezone="result.timezone" compact /></div>
     </div>
     </main>
-    <DayTimeline v-if="result && !confirmed" :plan="result" :start="form.startTime" :end="form.endTime" @pick="changeStart" />
+    <DayTimeline :date="focus" :timezone="timezone" :busy="result?.day.date === focus ? result.day.busy : undefined"
+      :start="form.startTime" :end="form.endTime" :checking="checking" :disabled="timeDisabled || !visible" @pick="pickTime" />
     </div>
     <template #footer>
       <el-checkbox v-if="canNotify" v-model="notify" class="notify">{{ t(form.kind === 'OTHER' ? 'schedule.notifyTeacher' : 'schedule.notifyPeople') }}</el-checkbox>
@@ -490,18 +503,29 @@ const title = computed(() => (editing.value ? (confirmed.value ? t('schedule.ses
 .notify { float:left }
 .layout { display:flex; gap:18px; align-items:flex-start }
 main { flex:1; min-width:0 }
-.pair,.when,.rule,.rule label,.days { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
-.pair > * { flex:1 1 230px; min-width:0 }
-.pair:first-child > :first-child { flex:auto }
-.mb,.when,.rule,.el-form-item { margin-bottom:12px }
+.identity { overflow-wrap:anywhere }
+.pair { display:grid; grid-template-columns:3fr 2fr; gap:0 16px }
+.pair > * { min-width:0 }
+.mb,.rule,.el-form-item { margin-bottom:12px }
+.el-form-item :deep(.el-form-item__label) { margin-bottom:4px; line-height:20px }
+.kinds { align-items:stretch; flex-wrap:nowrap; width:100% }
+.kinds :deep(.el-radio-button) { flex:auto; min-width:0 }
+.kinds :deep(.el-radio-button__inner) { display:flex; align-items:center; justify-content:center; height:100%; width:100%; padding-inline:6px; white-space:normal; overflow-wrap:anywhere; line-height:16px; padding-block:7px }
+.scopes { gap:4px 16px }
+.scopes :deep(.el-radio) { margin:0; height:auto; min-height:28px; white-space:normal }
+.scopes :deep(.el-radio__label) { line-height:1.4 }
 .pkg-line { width:100%; line-height:1.6 }
+.hours-row :deep(.el-form-item__content) { gap:4px 8px }
+.duration { flex:1 1 140px; line-height:1.5 }
+.when,.rule,.rule label,.days { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.when { width:100% }
 .when :deep(.el-date-editor) { width:150px; flex:1.5 0 140px }
 .when .el-select { flex:1 0 104px; min-width:0 }
 .rule { padding:6px 4px; gap:4px; background:var(--el-fill-color-light); border-radius:8px; font-size:13px }
 .rule .el-select { width:108px }
 .rule:lang(zh-CN) .el-select:not(.hours) { width:78px }
 .rule .el-select.hours { width:155px }
-.rule label { gap:3px }
+.rule label { gap:3px; min-width:0 }
 .rule .el-input-number { width:56px }
 .rule :deep(.el-date-editor) { width:128px }
 .days { gap:2px }
@@ -522,7 +546,7 @@ button { font:inherit; border-radius:5px; cursor:pointer; border:1px solid trans
 .grid .focused { outline:2px solid var(--el-color-primary) }
 .ok { padding:8px; border-radius:6px }
 .clashes { margin-top:6px; max-height:108px; overflow:auto }
-.checking { opacity:.6 }
-@media(max-width:767px) { .when,.rule { gap:8px } .rule { padding:10px } .days { width:100%; justify-content:space-between } .days button { width:38px; height:38px } .rule label { flex-wrap:wrap } }
-@media(max-width:600px) { .when :deep(.el-date-editor) { flex-basis:100% } .pair > * { flex-basis:100% } }
+.checking { opacity:.75; transition:opacity .15s }
+@media(max-width:767px) { .when,.rule { gap:8px } .rule { padding:10px } .days { width:100%; justify-content:space-between } .days button { flex:1; min-width:0; height:38px } .rule label { flex-wrap:wrap } }
+@media(max-width:600px) { .when :deep(.el-date-editor) { flex-basis:100%; height:auto } .pair { grid-template-columns:1fr } }
 </style>

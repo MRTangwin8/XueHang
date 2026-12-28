@@ -2,12 +2,14 @@
 
 # Xuehang · School management platform
 
-Xuehang is an open source system for admissions and school management. It supports tutoring, language courses and advising for students applying to schools at home or abroad. It also serves Japanese language schools, universities and vocational colleges. Advisors record inquiries and trial lessons. At enrollment, they can convert a customer into a student. Academic staff, teachers and finance staff then use the same student record, with access based on their roles. The current version is v1.8.1.
+Xuehang is an open source system for admissions and school management. It supports tutoring, language courses and advising for students applying to schools at home or abroad. It also serves Japanese language schools, universities and vocational colleges. Advisors record inquiries and trial lessons. At enrollment, they can convert a customer into a student. Academic staff, teachers and finance staff then use the same student record, with access based on their roles. The current version is v1.8.2.
 
 - **No license fees:** Schools pay no software license fees for their own use.
 - **Presets for different schools:** Choose one of 10 industry presets during installation. Each preset includes exam types, grade templates and student profile fields. You can change them later.
 - **Phones and computers:** The interface is available in 8 languages.
 - **Keep existing student IDs:** Use [Import current students](docs/快速上手.en.md#existing-student-rosters) to bring in your Excel roster without changing student IDs.
+
+**[Open the live demo](https://xuehangcrm-test.amiya.fun/)**. Pick a role, such as student, teacher or academic staff, and you’re in. There’s nothing to sign up for. You get your own copy of the data, so feel free to change anything. It’s deleted after 15 minutes of inactivity, or 2 hours at most. The demo data is in Chinese, but you can switch the interface to any of the 8 languages. Please don’t enter real personal information.
 
 [Try it out](#try-it-out) · [Find your school type](#how-different-schools-use-xuehang) · [Get started by role](docs/快速上手.en.md)
 
@@ -166,6 +168,8 @@ Find the student’s invoice. Check the payment against the bank statement, then
 See the [quick start guide](docs/快速上手.en.md) for screenshots and instructions for other roles.
 
 ## Try it out
+
+Just want a look around? Use the [live demo](https://xuehangcrm-test.amiya.fun/). To run Xuehang on your own computer or server, follow the steps below.
 
 Ask a colleague who knows how to use the command line to handle setup. Install Git, Docker and Docker Compose. Start Docker. Then run these commands in Bash (Git Bash on Windows):
 

@@ -2,12 +2,14 @@
 
 # XueHang · Plataforma de gestão educacional
 
-O XueHang é um sistema de código aberto para captação de alunos e gestão acadêmica. Pode ser usado por centros de reforço escolar, escolas de idiomas, assessorias de estudos no exterior e cursinhos pré-vestibulares. Também atende a escolas de japonês, universidades e escolas profissionalizantes. Os consultores registram os contatos e as aulas experimentais. Na matrícula, podem converter o cadastro do cliente em cadastro de aluno. A secretaria acadêmica, os professores e a equipe financeira passam a consultar nesse cadastro as informações permitidas para cada função. A versão atual é a v1.8.1.
+O XueHang é um sistema de código aberto para captação de alunos e gestão acadêmica. Pode ser usado por centros de reforço escolar, escolas de idiomas, assessorias de estudos no exterior e cursinhos pré-vestibulares. Também atende a escolas de japonês, universidades e escolas profissionalizantes. Os consultores registram os contatos e as aulas experimentais. Na matrícula, podem converter o cadastro do cliente em cadastro de aluno. A secretaria acadêmica, os professores e a equipe financeira passam a consultar nesse cadastro as informações permitidas para cada função. A versão atual é a v1.8.2.
 
 - **Sem custo de licença**: a instituição não paga licença de software para uso próprio.
 - **Configuração por tipo de instituição**: na instalação, escolha um dos 10 modelos. Cada modelo já traz os tipos de prova, os modelos de notas e os campos de cadastro. Você pode alterar essas opções depois.
 - **No celular e no computador**: a interface está disponível em 8 idiomas.
 - **Mantenha os números de matrícula**: use “[Importar alunos matriculados](docs/快速上手.en.md#existing-student-rosters)” para trazer a lista do Excel sem alterar os números atuais (guia em inglês).
+
+**[Abrir a demonstração on-line](https://xuehangcrm-test.amiya.fun/)**. Escolha um perfil, como aluno, professor ou secretaria acadêmica, e entre sem se cadastrar. Você recebe sua própria cópia dos dados e pode alterar o que quiser. Ela é apagada após 15 minutos sem uso ou, no máximo, em 2 horas. Os dados de demonstração estão em chinês, mas a interface está disponível em 8 idiomas. Não informe dados pessoais reais.
 
 [Experimentar o XueHang](#experimentar-o-xuehang) · [Uso por tipo de instituição](#uso-por-tipo-de-instituição) · [Guia de primeiros passos por função (em inglês)](docs/快速上手.en.md)
 
@@ -164,6 +166,8 @@ Localize o aviso de cobrança do aluno. Confira o extrato bancário e registre o
 O [guia de primeiros passos (em inglês)](docs/快速上手.en.md) traz telas e instruções para as demais funções.
 
 ## Experimentar o XueHang
+
+Se quiser só dar uma olhada, use a [demonstração on-line](https://xuehangcrm-test.amiya.fun/). Para instalar o XueHang no seu computador ou servidor, siga os passos abaixo.
 
 Peça ajuda a alguém que saiba usar a linha de comando. Primeiro, instale o Git, o Docker e o Docker Compose. Inicie o Docker. Depois, execute os comandos abaixo em um terminal Bash. No Windows, você pode usar o Git Bash:
 

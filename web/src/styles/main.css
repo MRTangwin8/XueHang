@@ -143,6 +143,8 @@ body {
   .el-input-number .el-input__wrapper { min-height: 40px; font-size: 16px; }
   .el-textarea__inner { font-size: 16px; }
   .el-button { min-height: 40px; }
+  .toolbar > .el-button { margin-left: 0; }
+  .toolbar .el-button, .actions .el-button { max-width: 100%; height: auto; white-space: normal; }
   .el-radio-group, .el-checkbox-group { flex-wrap: wrap; }
   .el-radio-button { margin-bottom: 4px; }
   .el-radio-button__inner { min-height: 40px; display: inline-flex; align-items: center; }
@@ -156,4 +158,12 @@ body {
 @media print {
   .no-print { display: none !important; }
   .page { padding: 0; }
+}
+
+/* 表单标签列按中文定宽：其他语言加宽，仍放不下就换行，不伸出弹窗，也不压到下一行 */
+@media (min-width: 768px) {
+  .el-form-item--label-right > .el-form-item__label { height: auto; min-height: 32px; padding-block: 7px; line-height: 18px; overflow-wrap: anywhere; hyphens: auto; }
+  .el-form-item--label-right.el-form-item--small > .el-form-item__label { min-height: 24px; padding-block: 3px; }
+  html:not(:lang(zh)):not(:lang(ja)) .el-form-item--label-right > .el-form-item__label[style*="px"] { width: 156px !important; }
+  html:not(:lang(zh)):not(:lang(ja)) .el-form-item--label-right > .el-form-item__content[style*="margin-left"]:not([style*="margin-left: 0"]) { margin-left: 156px !important; }
 }

@@ -2,12 +2,14 @@
 
 # XueHang · Plattform für die Unterrichtsverwaltung
 
-XueHang ist eine Open-Source-Software für die Schüleraufnahme und die Unterrichtsverwaltung. Sie eignet sich für Nachhilfe, Sprachkurse und die Vorbereitung auf ein Studium im In- oder Ausland. Auch Japanisch-Sprachschulen, Universitäten und Fachschulen können sie nutzen. Die Beratung erfasst Anfragen und Probestunden. Bei der Anmeldung kann sie aus dem Kundeneintrag eine Schülerakte anlegen. Schulbüro, Lehrkräfte und Buchhaltung sehen darin anschließend die für ihre Aufgaben freigegebenen Angaben. Die aktuelle Version ist v1.8.1.
+XueHang ist eine Open-Source-Software für die Schüleraufnahme und die Unterrichtsverwaltung. Sie eignet sich für Nachhilfe, Sprachkurse und die Vorbereitung auf ein Studium im In- oder Ausland. Auch Japanisch-Sprachschulen, Universitäten und Fachschulen können sie nutzen. Die Beratung erfasst Anfragen und Probestunden. Bei der Anmeldung kann sie aus dem Kundeneintrag eine Schülerakte anlegen. Schulbüro, Lehrkräfte und Buchhaltung sehen darin anschließend die für ihre Aufgaben freigegebenen Angaben. Die aktuelle Version ist v1.8.2.
 
 - **Keine Lizenzgebühren:** Für die Nutzung an der eigenen Schule fallen keine Lizenzgebühren an.
 - **Vorlagen für verschiedene Schularten:** Bei der Installation wählen Sie eine von 10 Branchenvorlagen. Damit sind Prüfungsarten, Notenvorlagen und Profilfelder bereits eingerichtet. Sie können diese später ändern.
 - **Auf dem Smartphone und am Computer:** Die Oberfläche steht in 8 Sprachen zur Verfügung.
 - **Bisherige Schülernummern behalten:** Mit „[Eingeschriebene Schüler importieren](docs/快速上手.en.md#existing-student-rosters)“ übernehmen Sie Ihre Excel-Liste samt Schülernummern (Anleitung auf Englisch).
+
+**[Online-Demo öffnen](https://xuehangcrm-test.amiya.fun/)**. Wählen Sie eine Rolle, zum Beispiel Schüler, Lehrkraft oder Schulbüro, und legen Sie ohne Registrierung los. Sie erhalten eine eigene Kopie der Daten und können alles ändern. Nach 15 Minuten ohne Aktivität, spätestens nach 2 Stunden, wird sie gelöscht. Die Demodaten sind auf Chinesisch, die Oberfläche lässt sich auf 8 Sprachen umstellen. Bitte geben Sie keine echten personenbezogenen Daten ein.
 
 [Ausprobieren](#ausprobieren) · [Zur passenden Schulart](#so-nutzen-verschiedene-schulen-xuehang) · [Einstieg nach Aufgabenbereich (Englisch)](docs/快速上手.en.md)
 
@@ -166,6 +168,8 @@ Suchen Sie die Rechnung des Schülers. Prüfen Sie den Zahlungseingang auf dem K
 Screenshots und Anleitungen für weitere Aufgabenbereiche finden Sie im [Schnelleinstieg (Englisch)](docs/快速上手.en.md).
 
 ## Ausprobieren
+
+Nur mal umsehen? Dann nutzen Sie die [Online-Demo](https://xuehangcrm-test.amiya.fun/). Wenn Sie XueHang auf Ihrem Computer oder Server installieren möchten, folgen Sie den Schritten unten.
 
 Für diesen Schritt brauchen Sie jemanden, der mit der Befehlszeile vertraut ist. Installieren Sie Git, Docker und Docker Compose. Starten Sie Docker. Führen Sie dann die folgenden Befehle in Bash aus (unter Windows z. B. in Git Bash):
 

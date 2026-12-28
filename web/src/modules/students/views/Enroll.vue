@@ -12,7 +12,7 @@ import { http } from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import BatchImport from '@/components/BatchImport.vue'
 import { useDict } from '@/stores/dict'
-import { money, useIsMobile } from '@/utils/format'
+import { money } from '@/utils/format'
 import DictTag from '@/components/DictTag.vue'
 import OrderForm from '@/modules/orders/components/OrderForm.vue'
 import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
@@ -27,7 +27,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const dict = useDict()
-const isMobile = useIsMobile()
 
 const quotes = ref<Quote[]>([])
 const quoteId = ref<number>()
@@ -211,7 +210,7 @@ async function copyAccount() {
     </div>
     <template v-else-if="!pending">
     <div class="page-card steps-card">
-      <el-steps :active="step" finish-status="success" align-center :simple="isMobile">
+      <el-steps :active="step" finish-status="success" align-center>
         <el-step :title="t('students.messages.studentRecord')" />
         <el-step :title="t('students.messages.coursePayment')" />
         <el-step :title="t('students.messages.complete')" />
@@ -333,6 +332,7 @@ async function copyAccount() {
 .acc .pw { color: var(--xh-primary); font-family: ui-monospace, Consolas, monospace; }
 .order-line { text-align: center; }
 @media (max-width: 767px) {
+  .steps-card :deep(.el-step__title) { padding: 0 4px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
   .receipt { flex-direction: column; align-items: flex-start; }
   .enroll .el-button { min-height: 44px; margin: 3px; }
   .enroll :deep(.el-result__extra .el-button:first-child) { width: 100%; }

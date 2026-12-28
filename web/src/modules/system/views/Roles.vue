@@ -254,7 +254,7 @@ const permLabel = (code: string, name: string) => {
 </template>
 
 <style scoped>
-.roles-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
+.roles-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
 .role-list { padding: 14px; }
 .list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .list-head .spacer, .ri-top .spacer { flex: 1; }
@@ -278,11 +278,11 @@ const permLabel = (code: string, name: string) => {
 
 }
 .pg-items { display: flex; flex-direction: column; }
-.pg-items .el-checkbox { margin-right: 0; height: 28px; }
+.pg-items .el-checkbox { margin-right: 0; height: auto; min-height: 28px; }
+.perm-group :deep(.el-checkbox__label) { white-space: normal; line-height: 1.4; overflow-wrap: anywhere; }
 .perm-groups.disabled { opacity: 0.75; }
 @media (max-width: 767px) {
   .list-head .el-button, .pg-items .el-checkbox { min-height: 44px; height: auto; }
-  .role-edit :deep(.el-checkbox__label) { white-space: normal; }
   .roles-layout { grid-template-columns: 1fr; gap: 0; }
   .perm-groups { grid-template-columns: 1fr; }
 }

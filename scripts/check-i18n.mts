@@ -1,6 +1,7 @@
 /**
  * i18n 检查：npx tsx scripts/check-i18n.mts [模块名...]
  *  1. 每组语言文件（公共 + 各模块）8 种语言的 key 是否与 zh-CN 完全一致
+ *     每条文案能否通过 vue-i18n 编译（花括号、@ 等没转义时页面会显示不出来）
  *  2. 字典翻译（web/src/i18n/dicts）是否覆盖 server/src/dict.ts 的全部字典值；行业模板名称（i18n/names）与模板选项是否都有译文
  *  3. 页面代码里残留的中文（排除 locales、注释、console）
  * 退出码：有问题时为 1
@@ -8,6 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { baseCompile } from '@intlify/message-compiler'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const WEB = path.join(ROOT, 'web/src')
@@ -25,6 +27,12 @@ function flatten(obj: unknown, prefix = ''): string[] {
   return [prefix]
 }
 
+function compile(name: string, obj: unknown, key = '') {
+  if (obj && typeof obj === 'object') for (const [k, v] of Object.entries(obj)) compile(name, v, key ? `${key}.${k}` : k)
+  if (typeof obj !== 'string') return
+  baseCompile(obj, { onError: e => report(`${name}: ${key} 文案语法错误：${e.message}`) })
+}
+
 async function load(file: string) {
   return (await import(pathToFileURL(file).href)).default
 }
@@ -36,14 +44,18 @@ async function checkGroup(name: string, dir: string) {
   }
   const base = path.join(dir, 'zh-CN.ts')
   if (!existsSync(base)) return report(`${name}: 缺少 zh-CN.ts`)
-  const baseKeys = new Set(flatten(await load(base)))
+  const source = await load(base)
+  compile(`${name}/zh-CN`, source)
+  const baseKeys = new Set(flatten(source))
   for (const code of CODES.slice(1)) {
     const f = path.join(dir, `${code}.ts`)
     if (!existsSync(f)) {
       report(`${name}: 缺少 ${code}.ts`)
       continue
     }
-    const keys = new Set(flatten(await load(f)))
+    const messages = await load(f)
+    compile(`${name}/${code}`, messages)
+    const keys = new Set(flatten(messages))
     const missing = [...baseKeys].filter((k) => !keys.has(k))
     const extra = [...keys].filter((k) => !baseKeys.has(k))
     if (missing.length) report(`${name}/${code}: 缺少 ${missing.length} 个 key，如 ${missing.slice(0, 5).join(', ')}`)

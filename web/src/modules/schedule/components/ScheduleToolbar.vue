@@ -102,18 +102,14 @@ defineExpose({ open })
   .filter-wrap { flex-basis:calc(100% - 180px) }
 }
 @media (max-width:767px) {
-  .schedule-tools { display:grid; grid-template-columns:1fr auto auto }
-  .nav { grid-column:1 / -1; justify-content:space-between }
-  .filter { grid-column:2 }
-  .schedule-tools > :deep(.el-radio-group) { justify-self:start }
+  .schedule-tools { flex-wrap:wrap }
+  .nav { flex:1 1 100%; min-width:0; justify-content:space-between }
+  .schedule-tools > :deep(.el-button + .el-button) { margin-left:0 }
   .nav :deep(.el-date-editor) { flex:1; min-width:0 }
   .filters { flex-direction:column; gap:16px; align-items:stretch }
   .filters :deep(.el-select) { flex:auto }
   .filter { margin-left:auto; padding-inline:8px }
   .schedule-tools :deep(.el-radio-button__inner) { padding-inline:6px }
   .schedule-tools :deep(.el-dropdown .el-button) { padding-inline:8px }
-}
-@media (max-width:365px) {
-  .schedule-tools > :deep(.el-radio-group) { grid-column:1 / -1 }
 }
 </style>
