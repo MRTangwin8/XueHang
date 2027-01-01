@@ -4,10 +4,13 @@ import { useDict } from '@/stores/dict'
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuth } from '@/stores/auth'
-import { fmtDateTime, fmtTime, tz } from '@/utils/time'
+import { fmtDateTime, fmtMonthDay, fmtTime, tz } from '@/utils/time'
 import { printMoney } from '@/utils/format'
 import DictTag from '@/components/DictTag.vue'
 import { portalApi } from '../api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { portalApi as lessons, type PortalSession, type TimetableItem } from '@/modules/schedule/api'
+import { timeRange } from '@/modules/schedule/utils'
 import PortalSurface from './components/PortalSurface.vue'
 import HomeToday from './components/HomeToday.vue'
 import HomeTasks from './components/HomeTasks.vue'
@@ -22,6 +25,22 @@ const auth = useAuth()
 const data = ref<Awaited<ReturnType<typeof portalApi.home>>>()
 const loading = ref(false)
 const failed = ref(false)
+const confirming = ref<number>()
+const lessonRevision = ref(0)
+async function confirmLesson(s: PortalSession | TimetableItem) {
+  if (confirming.value || !s.canConfirm) return
+  confirming.value = s.id
+  try {
+    try {
+      await ElMessageBox.confirm(tr('schedule.confirmTheLessonOnHasBeenCompleted', { p0: fmtMonthDay(s.startAt), p1: timeRange(s), p2: s.hours }),
+        tr('schedule.confirmHours'), { type: 'info', confirmButtonText: tr('common.confirmTitle') })
+    } catch { return }
+    await lessons.confirm(s.id, s.updatedAt).then(() => {
+      ElMessage.success(tr('schedule.confirmedThankYou'))
+    }).catch(() => { /* 接口已提示原因，重新获取两张卡片 */ })
+    lessonRevision.value++
+  } finally { confirming.value = undefined }
+}
 async function load() {
   loading.value = true
   failed.value = false
@@ -78,13 +97,13 @@ const sections = computed(() => {
       </el-alert>
       <div class="home-grid">
         <template v-for="key in sections" :key="key">
-          <HomeToday v-if="key === 'today'" :now="now" class="wide" />
+          <HomeToday v-if="key === 'today'" :key="lessonRevision" :now="now" :confirming="confirming" class="wide" @confirm="confirmLesson" />
           <HomeDue v-else-if="key === 'homework'" class="wide" />
           <HomeTasks v-else-if="key === 'tasks'" class="wide" />
           <HomeMakeup v-else-if="key === 'makeup'" class="half" />
           <SurveyList v-else-if="key === 'surveys'" class="half" home />
           <HomeGrade v-else-if="key === 'grade'" class="half" />
-          <HomeVip v-else-if="key === 'vip'" class="half" />
+          <HomeVip v-else-if="key === 'vip'" :key="lessonRevision" :now="now" :confirming="confirming" class="half" @confirm="confirmLesson" />
         <section v-else-if="key === 'notices'" v-loading="loading" class="page-card wide">
           <div class="section-head">
             <h3 class="page-title">{{ tr('service.text.latestNotices') }}</h3>

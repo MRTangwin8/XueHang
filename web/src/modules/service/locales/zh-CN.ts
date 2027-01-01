@@ -378,7 +378,7 @@ export default {
       pendingPrinting: "待打印",
       printed: "已打印",
       collected: "已领取",
-      studentFileKeyword: "学生/文件关键字",
+      studentFileKeyword: "姓名、学号或文件名",
       totalAmount: "金额合计",
       mode: "模式",
       pagesCopies: "页×份",

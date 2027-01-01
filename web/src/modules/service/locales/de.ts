@@ -419,7 +419,7 @@ export default {
       pendingPrinting: "Druck ausstehend",
       printed: "Gedruckt",
       collected: "Abgeholt",
-      studentFileKeyword: "Suchwort für Schüler / Datei",
+      studentFileKeyword: "Name, Schülernummer oder Dateiname",
       totalAmount: "Gesamtbetrag",
       mode: "Modus",
       pagesCopies: "Seiten × Exemplare",

@@ -80,7 +80,7 @@ export default async function (app: FastifyInstance) {
     })
   })
 
-  app.get('/rooms', { preHandler: anyUser }, async (req) => {
+  app.get('/rooms', { preHandler: staffOnly }, async (req) => {
     const q = parse(z.object({ campusId: z.coerce.number().optional() }), req.query)
     return prisma.room.findMany({
       where: { active: true, ...(q.campusId ? { campusId: q.campusId } : {}) },

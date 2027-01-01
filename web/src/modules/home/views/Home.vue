@@ -8,7 +8,7 @@ import { useDict } from '@/stores/dict'
 import { useSite } from '@/stores/site'
 import { useIsMobile } from '@/utils/format'
 import { fmtDate, fmtTime, tz } from '@/utils/time'
-import { dashboardApi, fileSize, type Dashboard, type DashTodo } from '@/modules/service/api'
+import { dashboardApi, fileSize, type Dashboard, type DashTodo, type ExceptionColumn } from '@/modules/service/api'
 
 const { t: tr, locale } = useI18n()
 
@@ -84,6 +84,23 @@ const todoGroups = computed(() => [todos.value.filter(t => t.count), todos.value
 const TONE: Record<string, string> = { warning: '#d97706', danger: '#dc2626', success: '#059669', info: '#0891b2' }
 const toneColor = (t: string) => TONE[t] ?? site.config.primaryColor
 const todoLabel = (todo: DashTodo) => todo.key === 'rollcall' ? tr('rollcall.todo') : todo.key === 'residence' ? tr('res.cases') : tr(`home.todos.${todo.key}`, todo.label)
+
+const exceptions = computed(() => failed.value ? undefined : data.value?.campusExceptions)
+const exceptionRows = computed(() => {
+  const group = exceptions.value
+  if (!group) return []
+  const totals = Object.fromEntries(group.columns.map(key => [key, data.value?.todos.find(t => t.key === key)?.count ?? 0]))
+  return [
+    ...group.items.map(row => ({ id: row.campusId, name: row.campusName, counts: row })),
+    ...(group.remainder ? [{ id: null, name: tr('home.outsideCampus'), counts: group.remainder }] : []),
+    { id: 0, name: tr('home.campusTotal'), counts: totals },
+  ]
+})
+function exceptionLink(key: ExceptionColumn, id: number) {
+  const campusId = id || undefined
+  if (key === 'rollcall') return { path: '/service/attendance/review', query: { campusId } }
+  return { path: key === 'lateOrders' ? '/orders/debts' : '/orders/renewals', query: { due: '1', campusId } }
+}
 
 let requestId = 0
 async function load() {
@@ -223,6 +240,21 @@ const fileIcon = (name: string) => {
         </span>
       </button>
     </div>
+    <section v-if="exceptions" class="page-card exceptions">
+      <h3 class="page-title">{{ tr('home.campusExceptions') }}</h3>
+      <div class="exception-row headings">
+        <strong>{{ tr('common.campus') }}</strong>
+        <span v-for="key in exceptions.columns" :key="key">{{ tr('home.byCampus.' + key) }}</span>
+      </div>
+      <div v-for="row in exceptionRows" :key="row.id ?? 'other'" class="exception-row" :class="{ total: row.id === 0 }">
+        <strong>{{ row.name }}</strong>
+        <div v-for="key in exceptions.columns" :key="key">
+          <span v-if="mobile">{{ tr('home.byCampus.' + key) }}</span>
+          <router-link v-if="row.id !== null" :to="exceptionLink(key, row.id)" :class="{ zero: !row.counts[key] }" :aria-label="row.name + ' · ' + tr('home.byCampus.' + key) + ': ' + row.counts[key]">{{ row.counts[key] }}</router-link>
+          <b v-else>{{ row.counts[key] }}</b>
+        </div>
+      </div>
+    </section>
     <div v-if="data && !sessions.length && auth.can('schedule.own')" class="card-head">
       <span class="muted">{{ tr('home.text.noClassesScheduledToday') }}</span>
       <router-link to="/teacher/schedule" class="more">{{ tr('schedule.menu.mySchedule') }}<el-icon><ArrowRight /></el-icon></router-link>
@@ -332,6 +364,23 @@ const fileIcon = (name: string) => {
 .quick-card:first-child { background: white; color: var(--xh-primary); font-weight: 600; }
 .quick-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.15); }
 
+.exceptions { margin-bottom: 16px; overflow-wrap: anywhere; }
+.exception-row { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--xh-border); padding: 5px 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.exception-row > * { flex: 1; min-width: 0; }
+.exception-row strong { text-align: left; }
+.exception-row a { display: inline-block; min-width: 44px; line-height: 44px; color: var(--xh-primary); font-weight: 600; }
+.exception-row a { text-decoration: none; }
+.exception-row a.zero { color: var(--xh-text-2); font-weight: 400; }
+.exception-row a:hover { text-decoration: underline; }
+.headings { color: var(--xh-text-2); border: 0; }
+.exception-row.total { background: var(--el-fill-color-light); }
+@media (max-width: 767px) {
+  .exception-row { display: block; padding: 12px 8px 4px; }
+  .exception-row > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
+  .exception-row, .exception-row span { text-align: left; }
+  .exception-row a { text-align: right; }
+  .headings { display: none; }
+}
 .todo-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .todo { display: flex; align-items: center; gap: 14px; cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
 .todo:hover { border-color: var(--el-color-primary-light-5); transform: translateY(-1px); }

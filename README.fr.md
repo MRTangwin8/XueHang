@@ -2,7 +2,7 @@
 
 # XueHang · Plateforme de gestion pédagogique
 
-XueHang est un logiciel libre de gestion des admissions et de la scolarité. Il convient aux centres de soutien scolaire, aux écoles de langues et aux organismes qui préparent les élèves aux études supérieures ou à un départ à l’étranger. Les écoles de japonais, les universités et les écoles professionnelles peuvent aussi l’utiliser. Les conseillers enregistrent les demandes de renseignements et les cours d’essai. À l’inscription, ils peuvent convertir la fiche du client en dossier d’élève. La scolarité, les enseignants et la comptabilité y consultent ensuite les informations auxquelles leur fonction leur donne accès. Version actuelle : v1.8.2.
+XueHang est un logiciel libre de gestion des admissions et de la scolarité. Il convient aux centres de soutien scolaire, aux écoles de langues et aux organismes qui préparent les élèves aux études supérieures ou à un départ à l’étranger. Les écoles de japonais, les universités et les écoles professionnelles peuvent aussi l’utiliser. Les conseillers enregistrent les demandes de renseignements et les cours d’essai. À l’inscription, ils peuvent convertir la fiche du client en dossier d’élève. La scolarité, les enseignants et la comptabilité y consultent ensuite les informations auxquelles leur fonction leur donne accès. Version actuelle : v1.8.3.
 
 - **Pas de frais de licence** : l’établissement ne paie pas de licence pour son propre usage.
 - **Des réglages adaptés à votre établissement** : à l’installation, choisissez l’un des 10 modèles proposés. Les types d’examens, les modèles de notes et les champs des fiches sont déjà définis. Vous pourrez les modifier par la suite.

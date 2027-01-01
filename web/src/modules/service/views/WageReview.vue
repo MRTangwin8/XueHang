@@ -4,6 +4,7 @@ import { computed, h, onMounted, reactive, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import WageCard from './WageCard.vue'
+import MonthCheck from '@/modules/wage/MonthCheck.vue'
 import UserSelect from '@/components/UserSelect.vue'
 import CampusSelect from '@/components/CampusSelect.vue'
 import DictTag from '@/components/DictTag.vue'
@@ -26,7 +27,22 @@ const q = reactive<any>({
   page: Number(route.query.page) || 1,
   pageSize: 20
 })
-const tab = ref('detail')
+const tab = ref(route.query.tab === 'check' ? 'check' : 'detail')
+const toCheck = ref(0)
+const checkMonth = computed(() => q.month || tz().format('YYYY-MM'))
+/** 标签上的数字：切筛选或审核后跟着变 */
+let countRequest = 0
+async function countCheck() {
+  const id = ++countRequest
+  const r = await wageApi.check({ month: checkMonth.value, campusId: q.campusId || undefined, userId: q.userId || undefined, pageSize: 1 }).catch(() => null)
+  if (id === countRequest) toCheck.value = r ? r.counts.failed + r.counts.unsettled + r.counts.claim : 0
+}
+/** 从核对页跳到某位老师当月的申报明细 */
+function showClaims(userId: number) {
+  Object.assign(q, { userId, month: checkMonth.value, status: '', source: '' })
+  tab.value = 'detail'
+  sync()
+}
 const items = ref<WageClaim[]>([])
 const summary = ref<WageSummaryRow[]>([])
 const total = ref(0)
@@ -60,6 +76,11 @@ function toggle(row: WageClaim) {
   selected.value = selected.value.includes(row) ? selected.value.filter(item => item !== row) : [...selected.value, row]
 }
 const sync = () => changePage(1)
+/** 核对按月进行，没选月份时用本月 */
+function switchTab() {
+  if (tab.value === 'check') q.month = checkMonth.value
+  sync()
+}
 function changePage(page: number) {
   q.page = page
   router.replace({
@@ -70,6 +91,7 @@ function changePage(page: number) {
       month: q.month || 'all',
       campusId: q.campusId || undefined,
       source: q.source || undefined,
+      tab: tab.value === 'check' ? 'check' : undefined,
       page: q.page > 1 ? q.page : undefined
     }
   })
@@ -87,6 +109,8 @@ let request = 0
 const snapshot = ref<{ filter: ReturnType<typeof filters>; asOf: string; digest: string }>()
 async function load() {
   const id = ++request
+  if (tab.value === 'check') return void (loading.value = false)
+  void countCheck()
   const filter = filters()
   snapshot.value = undefined
   selected.value = []
@@ -173,6 +197,7 @@ const scopeText = computed(() => {
   return text + (!s.canReviewOwn ? tr('service.text.excludingYourOwnClaims') : '')
 })
 onMounted(async () => {
+  if (tab.value === 'check') q.month = checkMonth.value
   load()
   reviewScope.value = await wageScopeApi.mine().catch(() => null)
 })
@@ -182,27 +207,29 @@ onMounted(async () => {
   <div class="page">
     <div v-if="scopeText" class="muted scope-hint">{{ tr('service.text.myReviewScope') }}{{ scopeText }}</div>
     <div class="page-card">
-      <el-tabs v-model="tab" @tab-change="load">
+      <el-tabs v-model="tab" @tab-change="switchTab">
         <el-tab-pane :label="tr('service.text.details')" name="detail" />
         <el-tab-pane :label="tr('service.text.byStaffMember')" name="summary" />
+        <el-tab-pane :label="tr('wage.check.title') + (toCheck ? ` (${toCheck})` : '')" name="check" />
       </el-tabs>
       <div class="toolbar">
-        <el-date-picker v-model="q.month" type="month" value-format="YYYY-MM" :placeholder="tr('wage.allMonths')" @change="sync" />
-        <el-select v-model="q.status" clearable :placeholder="tr('common.status')" @change="sync">
+        <el-date-picker v-model="q.month" type="month" value-format="YYYY-MM" :placeholder="tr('wage.allMonths')" :clearable="tab !== 'check'" @change="sync" />
+        <el-select v-if="tab !== 'check'" v-model="q.status" clearable :placeholder="tr('common.status')" @change="sync">
           <el-option :label="tr('service.text.pendingReview')" value="PENDING" />
           <el-option :label="tr('service.text.approved')" value="APPROVED" />
           <el-option :label="tr('service.text.rejected')" value="REJECTED" />
         </el-select>
         <UserSelect v-model="q.userId" @update:model-value="sync" />
         <CampusSelect v-model="q.campusId" @update:model-value="sync" />
-        <el-select v-model="q.source" clearable :placeholder="tr('service.text.wageSource')" style="width: 140px" @change="sync">
+        <el-select v-if="tab !== 'check'" v-model="q.source" clearable :placeholder="tr('service.text.wageSource')" style="width: 140px" @change="sync">
           <el-option :label="tr('service.text.wageSourceManual')" value="MANUAL" />
           <el-option :label="tr('service.text.wageAuto')" value="AUTO" />
           <el-option :label="tr('service.text.wageAdjust')" value="ADJUST" />
         </el-select>
-        <el-button class="export" :disabled="loading || failed || busy" @click="exportX">{{ exportLabel }}</el-button>
+        <el-button v-if="tab !== 'check'" class="export" :disabled="loading || failed || busy" @click="exportX">{{ exportLabel }}</el-button>
       </div>
-      <div v-if="loading" v-loading="true" style="min-height: 120px" />
+      <MonthCheck v-if="tab === 'check'" :month="checkMonth" :campus-id="q.campusId" :user-id="q.userId" @claim="showClaims" @counted="toCheck = $event" />
+      <div v-else-if="loading" v-loading="true" style="min-height: 120px" />
       <el-empty v-else-if="failed" :description="tr('wage.loadFailed')">
         <el-button @click="load">{{ tr('service.text.retry') }}</el-button>
       </el-empty>

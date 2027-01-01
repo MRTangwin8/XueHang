@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "校区异常", outsideCampus: "未归入以上校区", campusTotal: "合计",
+    byCampus: { rollcall: "漏点课次", lateOrders: "逾期订单", renewDue: "续费待跟进" },
     text: {
       itSLate: "夜深了",
       goodMorning: "早上好",

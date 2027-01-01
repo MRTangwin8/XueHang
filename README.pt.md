@@ -2,7 +2,7 @@
 
 # XueHang · Plataforma de gestão educacional
 
-O XueHang é um sistema de código aberto para captação de alunos e gestão acadêmica. Pode ser usado por centros de reforço escolar, escolas de idiomas, assessorias de estudos no exterior e cursinhos pré-vestibulares. Também atende a escolas de japonês, universidades e escolas profissionalizantes. Os consultores registram os contatos e as aulas experimentais. Na matrícula, podem converter o cadastro do cliente em cadastro de aluno. A secretaria acadêmica, os professores e a equipe financeira passam a consultar nesse cadastro as informações permitidas para cada função. A versão atual é a v1.8.2.
+O XueHang é um sistema de código aberto para captação de alunos e gestão acadêmica. Pode ser usado por centros de reforço escolar, escolas de idiomas, assessorias de estudos no exterior e cursinhos pré-vestibulares. Também atende a escolas de japonês, universidades e escolas profissionalizantes. Os consultores registram os contatos e as aulas experimentais. Na matrícula, podem converter o cadastro do cliente em cadastro de aluno. A secretaria acadêmica, os professores e a equipe financeira passam a consultar nesse cadastro as informações permitidas para cada função. A versão atual é a v1.8.3.
 
 - **Sem custo de licença**: a instituição não paga licença de software para uso próprio.
 - **Configuração por tipo de instituição**: na instalação, escolha um dos 10 modelos. Cada modelo já traz os tipos de prova, os modelos de notas e os campos de cadastro. Você pode alterar essas opções depois.

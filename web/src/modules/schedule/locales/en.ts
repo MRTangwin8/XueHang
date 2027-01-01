@@ -32,7 +32,7 @@ export default {
     undoForce: "Scheduled despite conflict · Undo",
     forcedCount: "Scheduled despite conflicts: {n}",
     timelineHint: "Click to move, drag to select. Drag the blue block to move it or its edges to resize.",
-    dragHint: "Click a blank slot to schedule, or drag to set the duration",
+    dragHint: "Click a blank slot to schedule, or drag to set the duration · Release to create, Esc to cancel",
     noMatchingSessions: "No matching sessions",
     filteredHint: "Only matching sessions are shown. Rooms may still be occupied.",
     clearFilters: "Clear filters",

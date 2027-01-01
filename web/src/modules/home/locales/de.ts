@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Offene Punkte nach Standort", outsideCampus: "Keinem dieser Standorte zugeordnet", campusTotal: "Gesamt",
+    byCampus: { rollcall: "Stunden mit offenen Anwesenheitseinträgen", lateOrders: "Überfällige Bestellungen", renewDue: "Ausstehende Rückfragen zur Verlängerung" },
     text: {
       itSLate: "Es ist spät",
       goodMorning: "Guten Morgen",

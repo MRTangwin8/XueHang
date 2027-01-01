@@ -32,7 +32,7 @@ export default {
     undoForce: "已强制排入 · 撤销",
     forcedCount: "强制排入 {n} 节",
     timelineHint: "点击定位，拖动选时段。拖蓝块移动，拖上下边缘调整时长。",
-    dragHint: "点击空白排课，拖动选择时长",
+    dragHint: "点击空白排课，拖动选择时长 · 松开新建，Esc 取消",
     noMatchingSessions: "无匹配课程",
     filteredHint: "仅显示符合筛选条件的课次，不代表教室空闲。",
     clearFilters: "清除筛选",

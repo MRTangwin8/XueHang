@@ -187,6 +187,20 @@ model WageClaim {
   @@index([sessionId])
 }
 
+/// 等待重算工资的课次。课次变化时在同一事务里只追加，算完删除；不更新已有行，避免和正在重算的事务互相覆盖
+model WageSyncTask {
+  id        Int       @id @default(autoincrement())
+  sessionId Int
+  /// 已失败的次数
+  attempts  Int       @default(0)
+  /// 下次处理时间；null = 多次失败，等人工处理
+  nextAt    DateTime? @default(now())
+  createdAt DateTime  @default(now())
+
+  @@index([sessionId])
+  @@index([nextAt])
+}
+
 /// 薪资审核范围：按审核人单独配置。未配置时按其角色的数据范围（ALL=全部，其他=本校区）
 model WageReviewScope {
   reviewerId Int                @id

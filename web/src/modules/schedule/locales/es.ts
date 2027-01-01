@@ -32,7 +32,7 @@ export default {
     undoForce: "Conflicto ignorado · Deshacer",
     forcedCount: "Sesiones con conflicto incluidas: {n}",
     timelineHint: "Haz clic para mover o arrastra para seleccionar. Ajusta el horario arrastrando el bloque azul o sus bordes.",
-    dragHint: "Haz clic en un espacio libre y arrastra para elegir la duración",
+    dragHint: "Haz clic en un espacio libre y arrastra para elegir la duración · Suelta para crear, Esc para cancelar",
     noMatchingSessions: "Sin clases coincidentes",
     filteredHint: "Solo se muestran las clases filtradas. Las aulas pueden estar ocupadas.",
     clearFilters: "Quitar filtros",

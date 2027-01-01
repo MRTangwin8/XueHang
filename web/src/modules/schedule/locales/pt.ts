@@ -32,7 +32,7 @@ export default {
     undoForce: "Conflito ignorado · Desfazer",
     forcedCount: "Aulas agendadas com conflito: {n}",
     timelineHint: "Clique para mover ou arraste para selecionar. Ajuste o horário arrastando o bloco azul ou as bordas.",
-    dragHint: "Clique no espaço livre para agendar e arraste para definir a duração",
+    dragHint: "Clique no espaço livre para agendar e arraste para definir a duração · Solte para criar, Esc para cancelar",
     noMatchingSessions: "Nenhuma aula encontrada",
     filteredHint: "Só aparecem as aulas filtradas. As salas podem estar ocupadas.",
     clearFilters: "Limpar filtros",

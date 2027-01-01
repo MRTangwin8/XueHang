@@ -401,7 +401,7 @@ export default {
       pendingPrinting: "印刷待ち",
       printed: "印刷済み",
       collected: "受取済み",
-      studentFileKeyword: "学生名・ファイル名で検索",
+      studentFileKeyword: "氏名・学籍番号・ファイル名",
       totalAmount: "合計金額",
       mode: "モード",
       pagesCopies: "ページ数×部数",

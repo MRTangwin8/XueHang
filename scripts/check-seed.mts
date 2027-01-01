@@ -1,9 +1,10 @@
-﻿/** 项目根目录：node --import tsx scripts/check-seed.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
+/** 项目根目录：node --import tsx scripts/check-seed.mts。仅使用全新的临时 SQLite 库，不读取站点配置。 */
 import assert from 'node:assert/strict'
 import { mock } from 'node:test'
 
 import { createRequire } from 'node:module'
-import { readdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, readdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -49,6 +50,25 @@ const { printUnitPrice, countPdfPages } = await import('../server/src/modules/se
 const { fmtZoned } = await import('../server/src/lib/time.ts')
 let app: Awaited<ReturnType<typeof buildApp>> | undefined
 try {
+  const { verifyPassword } = await import('../server/src/lib/password.ts')
+  for (const [demoData, keepDemoPasswords] of [[false, false], [true, false], [true, true]]) {
+    const target = join(dir, `install-${demoData}-${keepDemoPasswords}.db`)
+    copyFileSync(file, target)
+    const payload = { demoData, keepDemoPasswords, campus: { name: 'East', code: 'E', timezone: 'Asia/Tokyo' },
+      admin: { name: 'Admin', staffNo: 'admin', password: randomUUID() } }
+    execFileSync(process.execPath, [...process.execArgv, join(server, 'scripts/bootstrap.ts')], {
+      env: { ...process.env, DATABASE_URL: 'file:' + target.replaceAll('\\', '/'), INSTALL_PAYLOAD: JSON.stringify(payload) },
+      stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true,
+    })
+    const installed = new (require('better-sqlite3'))(target, { readonly: true })
+    try {
+      const rules = JSON.parse(installed.prepare("SELECT value FROM Setting WHERE key='rules'").get().value)
+      assert.deepEqual([rules.readOnlyCanSchedule, rules.classAutoExtendWeeks], [false, 0])
+      const demo = installed.prepare("SELECT passwordHash FROM User WHERE staffNo='demo'").get()
+      assert.equal(!!demo, demoData)
+      if (demo) assert.equal(await verifyPassword('demo123456', demo.passwordHash), keepDemoPasswords)
+    } finally { installed.close() }
+  }
   // 东京周日月末，生成和查询共用同一个时刻，避免运行途中跨月。
   mock.timers.enable({ apis: ['Date'], now: new Date('2027-02-28T23:50:00+09:00') })
   const today = fmtZoned(new Date(), 'YYYY-MM-DD', 'Asia/Tokyo')

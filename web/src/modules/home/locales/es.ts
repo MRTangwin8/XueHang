@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Pendientes por sede", outsideCampus: "Sin asignar a las sedes anteriores", campusTotal: "Total",
+    byCampus: { rollcall: "Clases con asistencia incompleta", lateOrders: "Pedidos con pago vencido", renewDue: "Renovaciones por contactar" },
     text: {
       itSLate: "Ya es tarde",
       goodMorning: "Buenos días",

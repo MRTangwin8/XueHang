@@ -32,7 +32,7 @@ export default {
     undoForce: "Trotz Konflikt eingeplant · Rückgängig",
     forcedCount: "Trotz Konflikt eingeplant: {n}",
     timelineHint: "Klicken zum Verschieben, ziehen zum Auswählen. Blauen Block verschieben oder an den Rändern ziehen.",
-    dragHint: "Freie Stelle anklicken und für die Dauer ziehen",
+    dragHint: "Freie Stelle anklicken und für die Dauer ziehen · Zum Anlegen loslassen, mit Esc abbrechen",
     noMatchingSessions: "Keine passenden Termine",
     filteredHint: "Nur passende Termine werden angezeigt. Räume können dennoch belegt sein.",
     clearFilters: "Filter zurücksetzen",

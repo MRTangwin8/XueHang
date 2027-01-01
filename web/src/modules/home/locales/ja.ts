@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "校舎別の要対応事項", outsideCampus: "上記の校舎に含まれない分", campusTotal: "合計",
+    byCampus: { rollcall: "出欠未入力の授業", lateOrders: "支払期限超過の注文", renewDue: "更新の連絡が必要な契約" },
     text: {
       itSLate: "夜も更けました",
       goodMorning: "おはようございます",

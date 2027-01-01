@@ -4,19 +4,20 @@ import { onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
 import { fetchApi } from '@/api/http'
+import { publicLink } from '@/utils/publicLink'
 import LangSwitcher from '@/components/LangSwitcher.vue'
 const { t } = useI18n(), data = ref<any>(), failed = ref('')
 const tags = ['referrer', 'robots'].map((name, i) => {
   const tag = document.createElement('meta'); tag.name = name; tag.content = i ? 'noindex, nofollow' : 'no-referrer'; document.head.append(tag); return tag
 })
 onBeforeUnmount(() => tags.forEach(tag => tag.remove()))
-const token = new URLSearchParams(location.hash.slice(1)).get('t')
-history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
+const { token, forget } = publicLink('xh.guardian')
 async function read() {
   failed.value = ''
   if (!token) { failed.value = 'invalid'; return }
   try {
     const res = await fetchApi('/api/guardian-view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' })
+    if (res.status === 404) forget()
     if (!res.ok) { failed.value = res.status === 403 ? 'disabled' : res.status === 404 ? 'invalid' : 'network'; return }
     const view = await res.json(); await setLocale(view.language); data.value = view
   } catch { failed.value = 'network' }

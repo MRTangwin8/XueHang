@@ -32,7 +32,7 @@ export default {
     undoForce: "Conflit ignoré · Annuler",
     forcedCount: "Séances maintenues malgré un conflit : {n}",
     timelineHint: "Cliquez pour déplacer, glissez pour sélectionner. Faites glisser le bloc bleu ou ses bords pour ajuster l’horaire.",
-    dragHint: "Cliquez pour planifier, faites glisser pour choisir la durée",
+    dragHint: "Cliquez pour planifier, faites glisser pour choisir la durée · Relâchez pour créer, Échap pour annuler",
     noMatchingSessions: "Aucune séance correspondante",
     filteredHint: "Seules les séances filtrées sont affichées. Les salles peuvent être occupées.",
     clearFilters: "Effacer les filtres",

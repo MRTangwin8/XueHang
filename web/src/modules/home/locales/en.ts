@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Items to review by campus", outsideCampus: "Not assigned to the campuses above", campusTotal: "Total",
+    byCampus: { rollcall: "Sessions missing attendance", lateOrders: "Overdue orders", renewDue: "Renewals to follow up" },
     text: {
       itSLate: "It’s late",
       goodMorning: "Good morning",

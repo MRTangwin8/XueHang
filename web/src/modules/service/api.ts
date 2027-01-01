@@ -263,16 +263,23 @@ export interface WageClaim {
   session?: { id: number; title: string; startAt: string; endAt: string } | null
 }
 export interface WageTotals { count: number; hours: number; amount: number; transport: number; total: number }
-export interface MySession { id: number; kind: string; title: string; startAt: string; endAt: string; duration: number; room: { name: string } | null }
 export interface WageSummaryRow extends WageTotals {
   userId: number; name: string; staffNo: string; bank: string; approved: WageTotals; pending: WageTotals; rejected: WageTotals }
 
+export interface ClaimLine { id: number; title: string; kind: string; status: string; day: string; time: string; minutes: number; amount: number; dayPaid: boolean; version: string }
+export type WageCheckType = 'failed' | 'unsettled' | 'claim' | 'missing'
+export interface WageCheckItem {
+  session: { id: number; title: string; startAt: string; endAt: string; status: string; teacher: { id: number; name: string } | null }
+  attempts?: number
+  nextAt?: string | null
+  claim?: { id: number; status: string; total: number; user: { id: number; name: string } }
+  reason?: 'cancelled' | 'teacher'
+}
 export const wageApi = {
   transport: (workDate: string) => api.get<{ transportFee: number }>('/service/wage/transport', { workDate }),
   mine: (month: string) =>
     api.get<{ month: string; items: WageClaim[]; summary: WageTotals; approved: WageTotals; pending: WageTotals; defaults: {
       hourlyRate: number | null; transportFee: number | null } }>('/service/wage/mine', { month }),
-  mySessions: (month: string) => api.get<MySession[]>('/service/wage/my-sessions', { month }),
   create: (body: object) => api.post<WageClaim>('/service/wage', body),
   fromSessions: (body: object) => api.post<{ created: number }>('/service/wage/from-sessions', body),
   update: (id: number, body: object) => api.put<WageClaim>(`/service/wage/${id}`, body),
@@ -284,6 +291,10 @@ export const wageApi = {
   reviewFilter: (filter: object, asOf: string, snapshot: string, status: 'APPROVED' | 'REJECTED', reviewNote?: string) => api.post<{ updated: number; skipped: number }>(
     '/service/wage/review', { filter, asOf, snapshot, status, reviewNote }),
   summary: (q: object) => api.get<{ month: string; items: WageSummaryRow[] }>('/service/wage/summary', q),
+  /** 按课次申报前的预览 */
+  claimPreview: (month: string) => api.get<{ hourlyRate: number | null; transportFee: number; items: ClaimLine[] }>('/service/wage/from-sessions', { month }),
+  check: (q: object) => api.get<Paged<WageCheckItem> & { counts: Record<WageCheckType, number> }>('/service/wage/check', q),
+  recalc: (sessionIds: number[]) => api.post<{ done: number; failed: number; skipped: number }>('/service/wage/recalc', { sessionIds }),
 }
 
 // ---------------- 薪资审核范围 ----------------
@@ -315,7 +326,14 @@ export const wageScopeApi = {
 
 // ---------------- 首页看板 ----------------
 export interface DashTodo { key: string; label: string; count: number; link: string; tone: string; icon: string }
+export type ExceptionColumn = 'rollcall' | 'lateOrders' | 'renewDue'
 export interface Dashboard {
+  campusExceptions?: {
+    asOf: string
+    columns: ExceptionColumn[]
+    items: ({ campusId: number; campusName: string } & Partial<Record<ExceptionColumn, number>>)[]
+    remainder?: Partial<Record<ExceptionColumn, number>>
+  }
   notices: { id: number; title: string; pinned: boolean; publishedAt: string; audience: string; author: { name: string } | null }[]
   files: { id: number; title: string; fileName: string; fileUrl: string; fileSize: number | null; createdAt: string }[]
   todos: DashTodo[]

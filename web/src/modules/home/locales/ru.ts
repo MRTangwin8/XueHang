@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Что проверить по филиалам", outsideCampus: "Не относится к указанным филиалам", campusTotal: "Итого",
+    byCampus: { rollcall: "Занятия с неполной отметкой посещаемости", lateOrders: "Просроченные заказы", renewDue: "Продления, по которым нужно связаться" },
     text: {
       itSLate: "Уже поздно",
       goodMorning: "Доброе утро",

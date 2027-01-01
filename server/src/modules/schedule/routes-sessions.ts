@@ -10,7 +10,7 @@ import { parse, zId, zIdParam } from '../../lib/http'
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors'
 import { hasPerm, perm, scopeWhere, staff, trialSession, type StaffPrincipal } from '../../plugins/auth'
 import { audit } from '../../lib/audit'
-import { syncWageLater } from '../service/wage-rules'
+import { queueWageSync, syncWageLater } from '../service/wage-rules'
 import { zScope, zPlan, zCreate, zUpdate, plan, createSession, updateSession, seriesTargets } from './recur'
 import { RULES } from '../../dict'
 import {
@@ -247,8 +247,11 @@ export default async function (app: FastifyInstance) {
     const now = new Date()
     if (now.getTime() < s.startAt.getTime() - 60 * 60_000) throw badRequest('上课前 1 小时内才能签到')
     if (now > s.endAt) throw badRequest('课程已结束，不能再签到；如需补登请联系教务')
-    const r = await prisma.session.updateMany({ where: { id, updatedAt: s.updatedAt, checkInAt: null }, data: { checkInAt: now } })
-    if (!r.count) throw conflict('已经签到过了')
+    await withLock('schedule', async tx => {
+      const r = await tx.session.updateMany({ where: { id, updatedAt: s.updatedAt, checkInAt: null }, data: { checkInAt: now } })
+      if (!r.count) throw conflict('已经签到过了')
+      if (s.status === 'CONFIRMED') await queueWageSync(tx, id)
+    })
     await audit(req, 'checkIn', 'Session', id)
     syncWageLater([id], app.log)
     return { checkInAt: now }
@@ -265,8 +268,11 @@ export default async function (app: FastifyInstance) {
     if (s.checkOutAt) throw badRequest('已经签退过了')
     const now = new Date()
     if (now.getTime() > s.endAt.getTime() + 6 * 3_600_000) throw badRequest('已超过签退时间（下课后 6 小时内）；如需补登请联系教务')
-    const r = await prisma.session.updateMany({ where: { id, updatedAt: s.updatedAt, checkOutAt: null }, data: { checkOutAt: now } })
-    if (!r.count) throw conflict('已经签退过了')
+    await withLock('schedule', async tx => {
+      const r = await tx.session.updateMany({ where: { id, updatedAt: s.updatedAt, checkOutAt: null }, data: { checkOutAt: now } })
+      if (!r.count) throw conflict('已经签退过了')
+      if (s.status === 'CONFIRMED') await queueWageSync(tx, id)
+    })
     await audit(req, 'checkOut', 'Session', id)
     syncWageLater([id], app.log)
     return { checkOutAt: now }
@@ -287,7 +293,10 @@ export default async function (app: FastifyInstance) {
     if (b.checkInAt && Math.abs(b.checkInAt.getTime() - s.startAt.getTime()) > 12 * 3_600_000) throw badRequest('签到时间与上课时间相差太远，请检查日期')
     if (s.checkInAt?.getTime() === b.checkInAt?.getTime() && s.checkOutAt?.getTime() === b.checkOutAt?.getTime()) return { ok: true, updatedAt: s.updatedAt }
     const updatedAt = new Date(Math.max(Date.now(), +s.updatedAt + 1))
-    if (!(await prisma.session.updateMany({ where: { id, updatedAt: s.updatedAt }, data: { checkInAt: b.checkInAt, checkOutAt: b.checkOutAt, updatedAt } })).count) throw stale()
+    await withLock('schedule', async tx => {
+      if (!(await tx.session.updateMany({ where: { id, updatedAt: s.updatedAt }, data: { checkInAt: b.checkInAt, checkOutAt: b.checkOutAt, updatedAt } })).count) throw stale()
+      if (s.status === 'CONFIRMED') await queueWageSync(tx, id)
+    })
     await audit(req, 'check', 'Session', id, { checkInAt: b.checkInAt, checkOutAt: b.checkOutAt })
     syncWageLater([id], app.log)
     return { ok: true, updatedAt }

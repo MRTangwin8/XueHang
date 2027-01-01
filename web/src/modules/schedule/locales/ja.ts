@@ -32,7 +32,7 @@ export default {
     undoForce: "重複ありで登録予定・取り消す",
     forcedCount: "重複を許可：{n}件",
     timelineHint: "クリックで移動、ドラッグで範囲選択。青い枠や上下の端をドラッグして時間を調整。",
-    dragHint: "空き枠をクリックして授業を追加、ドラッグで長さを指定",
+    dragHint: "空き枠をクリックして授業を追加、ドラッグで長さを指定 · 離すと新規作成、Esc でキャンセル",
     noMatchingSessions: "該当する授業なし",
     filteredHint: "絞り込み中です。表示のない教室も使用中の場合があります。",
     clearFilters: "絞り込みを解除",

@@ -147,7 +147,7 @@ export default async function (app: FastifyInstance) {
   })
 
   app.get('/renewals', finance, async req => {
-    const q = parse(search.extend({ hours: z.coerce.number().min(0).max(1000).default(lowHours),
+    const q = parse(search.extend({ campusId: zId.optional(), hours: z.coerce.number().min(0).max(1000).default(lowHours),
       packageId: zId.optional(), orderState: z.enum(['marked', 'ordered']).optional() }), req.query)
     return renewalList(staff(req), q)
   })
@@ -172,7 +172,7 @@ export default async function (app: FastifyInstance) {
     return row
   })
   app.get('/debts', finance, async req => {
-    const q = parse(search, req.query)
+    const q = parse(search.extend({ campusId: zId.optional() }), req.query)
     return debts(staff(req), q)
   })
   app.put('/debts/:id', finance, async req => {

@@ -14,7 +14,8 @@ import { learningApi, type PortalCheckinSession } from '@/modules/learning/api'
 const { t } = useI18n()
 const dict = useDict()
 const items = ref<TimetableItem[]>([])
-const props = defineProps<{ now: number }>()
+const props = defineProps<{ now: number; confirming?: number }>()
+defineEmits<{ confirm: [session: TimetableItem] }>()
 const day = computed(() => tz(props.now).format('YYYY-MM-DD'))
 const loading = ref(false)
 const failed = ref(false)
@@ -67,6 +68,7 @@ const todayList = computed(() => live.value.filter(s => dateOf(s.startAt) === da
 const next = computed(() => live.value.find(s => Date.parse(s.startAt) > props.now))
 const unmatched = computed(() => [...checkins.value.values()].filter(s => s.open && !s.mine && !todayList.value.some(row => row.id === s.id)))
 watch(() => props.now, (now, old) => {
+  if (todayList.value.some(s => s.kind === 'VIP' && old < Date.parse(s.startAt) && Date.parse(s.startAt) <= now)) void load()
   if (!checkOn.value || tz(old).format('YYYY-MM-DD') !== day.value) return
   const watching = todayList.value.some(s => s.kind === 'CLASS' && !checkins.value.get(s.id)?.mine && (inWindow(s) || checkins.value.get(s.id)?.open))
   if (now - old > 25_000 || watching || unmatched.value.length) loadCheckins()
@@ -94,6 +96,7 @@ const nextLabel = (s: TimetableItem) => {
         <b class="time">{{ timeRange(s) }}</b>
         <span class="title">{{ s.title }}</span>
         <span class="meta">{{ [where(s), s.teacher?.name].filter(Boolean).join(' · ') }}</span>
+        <el-button v-if="s.kind === 'VIP' && s.canConfirm" type="primary" class="ck" :loading="confirming === s.id" :disabled="!!confirming" @click="$emit('confirm', s)">{{ t('schedule.confirmHours') }}</el-button>
         <template v-if="checkins.get(s.id)">
           <el-tag v-if="checkins.get(s.id)!.mine?.checkedInAt" size="small" type="success" round class="ck">
             {{ t('learning.portal.done', { time: fmtTime(checkins.get(s.id)!.mine!.checkedInAt) }) }}
@@ -123,11 +126,11 @@ const nextLabel = (s: TimetableItem) => {
 .today-list { display: grid; gap: 8px; }
 .lesson { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--c); background: var(--bg); }
 .time { font-variant-numeric: tabular-nums; color: var(--c); }
-.title { font-weight: 600; }
+.title { font-weight: 600; overflow-wrap: anywhere; }
 .empty { margin: 4px 0; }
 .lesson.ended { background: transparent; color: var(--xh-text-2); border-color: var(--xh-border); }
 .ended .time { color: inherit; }
-.ck .el-button { min-height: 44px; white-space: normal; height: auto; }
+.ck .el-button, .ck.el-button { min-height: 44px; white-space: normal; height: auto; max-width: 100%; }
 .ck { margin-left: auto; }
 .next { margin: 12px 0 0; }
 </style>

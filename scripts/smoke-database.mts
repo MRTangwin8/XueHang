@@ -51,6 +51,26 @@ const switches = Object.fromEntries(Object.keys(rules).filter(k => /^(academic|r
 const saved = await call('PUT', '/api/rules', staffToken, { ...rules, ...switches })
 assert.equal(saved.statusCode, 200, saved.body)
 
+/** 一边确认 / 取消课次，一边重算工资：不能漏算、重复或互相卡住 */
+async function checkWageSync() {
+  const { retryWageSync, saveWageConfig } = await import('../server/src/modules/service/wage-rules.ts')
+  const { withLock } = await import('../server/src/lib/lock.ts')
+  const { confirmSession, cancelSession } = await import('../server/src/modules/schedule/service.ts')
+  await saveWageConfig({ autoEnabled: true, transportEnabled: true, rules: [] })
+  await prisma.user.update({ where: { id: admin.id }, data: { hourlyWage: 3000, transportFee: 600 } })
+  const lessons = await Promise.all([1, 2, 3, 4, 5, 6].map(n => {
+    const startAt = new Date(`2025-04-0${n}T09:00:00+09:00`)
+    return prisma.session.create({ data: { campusId: campus.id, teacherId: admin.id, kind: 'OTHER', title: 'Pay', startAt, endAt: new Date(+startAt + 3_000_000) } })
+  }))
+  await Promise.all(lessons.flatMap(({ id }) => [withLock('schedule', tx => confirmSession(tx, id, 'STAFF')), retryWageSync()]))
+  await Promise.all([withLock('schedule', tx => cancelSession(tx, lessons[0].id, 'CONFIRMED')), retryWageSync(), retryWageSync()])
+  await retryWageSync()
+  assert.equal(await prisma.wageSyncTask.count(), 0)
+  const rows = await prisma.wageClaim.findMany({ where: { sessionId: { in: lessons.map(s => s.id) }, deletedAt: null } })
+  assert.deepEqual(rows.map(r => r.amount), [2500, 2500, 2500, 2500, 2500])
+  assert.equal(await prisma.wageClaim.count({ where: { userId: admin.id, deletedAt: null, autoKey: { startsWith: 'transport:' }, workDate: { gte: new Date('2025-04-01'), lt: new Date('2025-04-08') } } }), 5)
+}
+
 async function checkWrites() {
   const { once } = await import('../server/src/lib/once.ts')
   const requestId = randomUUID(), campusId = campus.id, studentId = pupil.id
@@ -93,6 +113,7 @@ async function checkWrites() {
   assert.equal((await api('GET', query)).saved.rows[0].rate, 100)
 }
 await checkWrites()
+await checkWageSync()
 
 // 演示数据里没有学期，补一条，让学期制教务和入学管理的查询也能执行
 const campusId = student.campusId

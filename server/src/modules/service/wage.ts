@@ -17,7 +17,7 @@ import { canReviewOwn, reviewableUsers } from './wage-scope'
 import { DICTS } from '../../dict'
 import { currentMonth, monthRange } from './util'
 import { pickLang, translate, type Lang } from '../../i18n'
-import { backfillMonth, getWageConfig, previewSession, saveWageConfig, scheduledHours, wageAmount, wageConfigSchema } from './wage-rules'
+import { adjustmentBase, backfillMonth, getWageConfig, previewSession, saveWageConfig, scheduledHours, wageAmount, wageConfigSchema } from './wage-rules'
 
 const statusLabel = (v: string) => DICTS.wageStatuses.find((o) => o.value === v)?.label ?? v
 const zMonth = z.string().regex(/^\d{4}-\d{2}$/, '月份格式应为 YYYY-MM')
@@ -95,7 +95,6 @@ async function transportDays(tx: Tx, userId: number, from: Date, to: Date) {
     ? r.autoKey.slice(-10) : fmtZoned(r.workDate, 'YYYY-MM-DD', r.session?.campus.timezone)))
 }
 const hasTransport = async (tx: Tx, userId: number, day: Date) => (await transportDays(tx, userId, day, day)).has(fmtZoned(day, 'YYYY-MM-DD'))
-const adjustmentBase = (note: string | null) => Number(note?.match(/^针对已通过的记录 #(\d+)：/)?.[1])
 
 const reviewQuery = z.object({
   status: z.string().optional(),
@@ -121,6 +120,37 @@ export async function reviewWhere(req: Parameters<typeof staff>[0], q: z.infer<t
   }
   return where
 }
+
+/** 本人可以申报的课次：已结束、没取消、没有有效申报 */
+const claimable = (userId: number, month?: { start: Date; end: Date }): Prisma.SessionWhereInput => ({
+  teacherId: userId, status: { not: 'CANCELLED' }, endAt: { lte: new Date() },
+  startAt: month && { gte: month.start, lt: month.end }, wageClaims: { none: { ...activeClaimWhere, userId } },
+})
+
+/** 按课次算出将要申报的内容。预览和提交共用，同一天只计一次交通费 */
+async function sessionLines(tx: Tx, userId: number, month: string | undefined, sessionIds?: number[], transportFee?: number | null) {
+  const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { hourlyWage: true, transportFee: true } })
+  const sessions = await tx.session.findMany({
+    where: { AND: [claimable(userId, month ? monthRange(month) : undefined), sessionIds ? { id: { in: sessionIds } } : {}] },
+    orderBy: [{ startAt: 'asc' }, { id: 'asc' }], include: { campus: { select: { timezone: true } } },
+  })
+  const fee = transportFee ?? user.transportFee ?? 0
+  const paid = sessions.length ? await transportDays(tx, userId, sessions[0].startAt, sessions[sessions.length - 1].startAt) : new Set<string>()
+  const used = new Set(paid)
+  const lines = sessions.map(s => {
+    const day = fmtZoned(s.startAt, 'YYYY-MM-DD', s.campus.timezone)
+    const first = !used.has(day)
+    used.add(day)
+    const hours = scheduledHours(s)
+    const time = `${fmtZoned(s.startAt, 'HH:mm', s.campus.timezone)}-${fmtZoned(s.endAt, 'HH:mm', s.campus.timezone)}`
+    const amount = user.hourlyWage == null ? 0 : claimAmount(hours, user.hourlyWage, s.startAt, s.endAt)
+    return { session: s, day, time, hours, amount, transportFee: first ? fee : 0, first, dayPaid: paid.has(day) }
+  })
+  return { hourlyRate: user.hourlyWage, fee, lines }
+}
+type Line = Awaited<ReturnType<typeof sessionLines>>['lines'][number]
+/** 页面上看到的这一行；提交时不一样就要重新确认 */
+const lineVersion = (l: Line, rate: number | null) => digest([l.session.title, l.day, l.time, l.hours, rate, l.amount, l.dayPaid])
 
 export default async function (app: FastifyInstance) {
   // ---------------- 本人申报 ----------------
@@ -157,15 +187,8 @@ export default async function (app: FastifyInstance) {
   app.get('/wage/my-sessions', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
     const q = parse(z.object({ month: zMonth.optional() }), req.query)
-    const { start, end } = monthRange(q.month ?? currentMonth())
     const sessions = await prisma.session.findMany({
-      where: {
-        teacherId: me.id,
-        status: { not: 'CANCELLED' },
-        startAt: { gte: start, lt: end },
-        endAt: { lte: new Date() },
-        wageClaims: { none: { ...activeClaimWhere, userId: me.id } },
-      },
+      where: claimable(me.id, monthRange(q.month ?? currentMonth())),
       orderBy: { startAt: 'asc' },
       select: { id: true, kind: true, title: true, startAt: true, endAt: true, hours: true, room: { select: { name: true } } },
     })
@@ -213,47 +236,55 @@ export default async function (app: FastifyInstance) {
     return prisma.wageClaim.findUniqueOrThrow({ where: { id: result.id, userId: me.id } })
   })
 
-  /** 一键申报：按课次批量生成（同一天只计一次交通费） */
+  /** 按课次申报前的预览：金额和提交时用同一套计算 */
+  app.get('/wage/from-sessions', { preHandler: perm('wage.claim') }, async (req) => {
+    const { month } = parse(z.object({ month: zMonth }), req.query)
+    const { hourlyRate, fee, lines } = await sessionLines(prisma, staff(req).id, month)
+    return {
+      hourlyRate, transportFee: fee,
+      items: lines.map(l => ({ id: l.session.id, title: l.session.title, kind: l.session.kind, status: l.session.status, day: l.day, time: l.time,
+        minutes: Math.round(l.hours * 60), amount: l.amount, dayPaid: l.dayPaid, version: lineVersion(l, hourlyRate) })),
+    }
+  })
+
+  /** 按课次批量申报（同一天只计一次交通费）。带 items 和 total 时，和预览不一致就拒绝；只带 sessionIds 是旧页面 */
   app.post('/wage/from-sessions', { preHandler: perm('wage.claim') }, async (req) => {
     const me = staff(req)
-    const b = parse(z.object({ month: zMonth.optional(), sessionIds: z.array(zId).min(1, '请选择课次'), fromStation: zOptStr, toStation: zOptStr, transportFee: z.coerce.number().int().min(0).optional().nullable() }), req.body)
-    const created = await withLock('wage', async (tx) => {
-      const user = await tx.user.findUniqueOrThrow({ where: { id: me.id }, select: { hourlyWage: true, transportFee: true } })
-      if (user.hourlyWage == null) throw badRequest('未设置默认时薪，请逐条申报并填写时薪')
-      const range = b.month && monthRange(b.month)
-      const sessions = await tx.session.findMany({
-        where: { id: { in: b.sessionIds }, teacherId: me.id, status: { not: 'CANCELLED' }, endAt: { lte: new Date() },
-          startAt: range ? { gte: range.start, lt: range.end } : undefined, wageClaims: { none: { ...activeClaimWhere, userId: me.id } } },
-        orderBy: { startAt: 'asc' },
-        include: { campus: { select: { timezone: true } } },
-      })
-      if (!sessions.length) throw badRequest('所选课次均已申报或不可申报')
-      const fee = b.transportFee ?? user.transportFee ?? 0
-      const days = await transportDays(tx, me.id, sessions[0].startAt, sessions[sessions.length - 1].startAt)
-      const data = sessions.map((s) => {
-        const day = fmtZoned(s.startAt, 'YYYY-MM-DD', s.campus.timezone)
-        const first = !days.has(day)
-        days.add(day)
-        const hours = scheduledHours(s)
-        return {
-          userId: me.id,
-          workDate: s.startAt,
-          startAt: s.startAt,
-          endAt: s.endAt,
-          category: '授课',
-          hours,
-          hourlyRate: user.hourlyWage!,
-          amount: claimAmount(hours, user.hourlyWage!, s.startAt, s.endAt),
-          transportFee: first ? fee : 0,
-          fromStation: first ? (b.fromStation ?? null) : null,
-          toStation: first ? (b.toStation ?? null) : null,
-          content: `${s.title}（${fmtZoned(s.startAt, 'HH:mm', s.campus.timezone)}-${fmtZoned(s.endAt, 'HH:mm', s.campus.timezone)}）`,
-          sessionId: s.id,
-        }
-      })
-      await tx.wageClaim.createMany({ data })
-      return sessions.map((s) => s.id)
-    })
+    const b = parse(z.object({
+      month: zMonth.optional(), sessionIds: z.array(zId).min(1, '请选择课次').optional(),
+      items: z.array(z.object({ id: zId, version: z.string() })).min(1, '请选择课次').optional(), total: z.number().optional(), requestId: zRequestId,
+      fromStation: zOptStr, toStation: zOptStr, transportFee: z.coerce.number().int().min(0).optional().nullable(),
+    }).refine(b => b.sessionIds || b.items, '请选择课次'), req.body)
+    const ids = b.items?.map(i => i.id) ?? b.sessionIds!
+    let created: number[] = []
+    const saved = await withLock('wage', tx => once(tx, `wage.${me.id}`, b.requestId, b, async () => {
+      const { hourlyRate, lines } = await sessionLines(tx, me.id, b.month, ids, b.transportFee)
+      if (hourlyRate == null) throw badRequest('未设置默认时薪，请逐条申报并填写时薪')
+      if (b.items) {
+        const seen = new Map(b.items.map(i => [i.id, i.version]))
+        const total = lines.reduce((sum, l) => sum + l.amount + l.transportFee, 0)
+        if (lines.length !== seen.size || lines.some(l => seen.get(l.session.id) !== lineVersion(l, hourlyRate)) || total !== b.total) throw stale()
+      }
+      if (!lines.length) throw badRequest('所选课次均已申报或不可申报')
+      await tx.wageClaim.createMany({ data: lines.map(({ session: s, time, hours, amount, transportFee, first }) => ({
+        userId: me.id,
+        workDate: s.startAt,
+        startAt: s.startAt,
+        endAt: s.endAt,
+        category: '授课',
+        hours,
+        hourlyRate,
+        amount,
+        transportFee,
+        fromStation: first ? (b.fromStation ?? null) : null,
+        toStation: first ? (b.toStation ?? null) : null,
+        content: `${s.title}（${time}）`,
+        sessionId: s.id,
+      })) })
+      created = lines.map(l => l.session.id)
+      return created[0]
+    }))
+    if (saved.repeated) return { created: ids.length }
     await audit(req, 'create', 'WageClaim', null, { fromSessions: created })
     return { created: created.length }
   })
@@ -354,9 +385,9 @@ export default async function (app: FastifyInstance) {
     const c = await getWageConfig()
     if (!c.autoEnabled) throw badRequest('请先开启「上课后自动生成工资」')
     const { start, end } = monthRange(b.month)
-    const n = await backfillMonth(start, end)
-    await audit(req, 'backfill', 'WageClaim', null, { month: b.month, sessions: n })
-    return { sessions: n }
+    const result = await backfillMonth(start, end, app.log)
+    await audit(req, 'backfill', 'WageClaim', null, { month: b.month, ...result })
+    return result
   })
 
   // ---------------- 审核 ----------------

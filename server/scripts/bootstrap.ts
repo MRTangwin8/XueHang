@@ -53,11 +53,6 @@ if (p.demoData) {
     data: { staffNo: p.admin.staffNo, name: p.admin.name, email: p.admin.email || null, passwordHash },
   })
   if (p.keepDemoPasswords) {
-    // 公开演示站：允许只读账号 demo 试用排课（可在「业务规则 → 演示」关闭）
-    // 并开启班课按周自动续排，演示站一直有未来 8 周的课
-    const saved = await prisma.setting.findUnique({ where: { key: 'rules' } }) // 演示数据里已打开的功能开关要保留
-    const value = JSON.stringify({ ...JSON.parse(saved?.value ?? '{}'), readOnlyCanSchedule: true, classAutoExtendWeeks: 8 })
-    await prisma.setting.upsert({ where: { key: 'rules' }, create: { key: 'rules', value }, update: { value } })
     console.log('已写入演示数据，演示账号保留公开密码（jw01、t01 等 123456，只读账号 demo / demo123456）。只用于公开演示站！')
   } else {
     // 演示账号的密码是公开的（123456 等）：全部换成随机密码。账号保持启用，老师仍会出现在排课、班课等下拉里；

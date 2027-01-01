@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 /** 课程表：周视图（时间 × 星期），可按校区 / 老师 / 班课 / 教室 / 类型筛选；点课次直接确认或修改 */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useIsMobile } from '@/utils/format'
 import { useAuth } from '@/stores/auth'
@@ -75,6 +75,27 @@ async function quickConfirm(s: SessionItem) {
 const drawer = ref(false)
 const currentId = ref<number | null>(null)
 const drag = ref<{ date: string; anchor: number; start: number; end: number; pointer: number }>()
+let captureEl: HTMLElement | undefined
+function cancelDrag() {
+  const d = drag.value
+  if (!d) return
+  drag.value = undefined
+  window.removeEventListener('keydown', onEscape, true)
+  window.removeEventListener('blur', cancelDrag)
+  if (captureEl?.hasPointerCapture(d.pointer)) captureEl.releasePointerCapture(d.pointer)
+  captureEl = undefined
+}
+function onEscape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !drag.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  cancelDrag()
+}
+function pointerCancelled(e: PointerEvent) {
+  if (drag.value?.pointer === e.pointerId) cancelDrag()
+}
+watch([week, canCreate, isMobile], cancelDrag, { flush: 'sync' })
+onBeforeUnmount(cancelDrag)
 function slot(e: PointerEvent) {
   const y = e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top
   return Math.max(START_H * 60, Math.min(END_H * 60 - 30, START_H * 60 + Math.floor(y * 2 / HOUR_H) * 30))
@@ -83,7 +104,10 @@ function begin(date: string, e: PointerEvent) {
   if (!canCreate.value || e.button || drag.value) return
   const anchor = slot(e)
   drag.value = { date, anchor, start: anchor, end: Math.min(END_H * 60, anchor + 60), pointer: e.pointerId }
-  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  captureEl = e.currentTarget as HTMLElement
+  captureEl.setPointerCapture(e.pointerId)
+  window.addEventListener('keydown', onEscape, true)
+  window.addEventListener('blur', cancelDrag)
 }
 function select(e: PointerEvent) {
   const d = drag.value
@@ -96,7 +120,7 @@ function finish(e: PointerEvent) {
   const d = drag.value
   if (!d || d.pointer !== e.pointerId) return
   select(e)
-  drag.value = undefined
+  cancelDrag()
   toolbar.value?.open({ date: d.date, startTime: hm(d.start), endTime: hm(d.end) })
 }
 function open(id: number) {
@@ -172,7 +196,7 @@ function hint(e: MouseEvent) {
               :class="{ today: d === today(), creatable: canCreate }"
               :style="{ '--hh': `${HOUR_H}px` }"
               @mousemove.self="hint" @pointerdown.self="begin(d, $event)" @pointermove="select"
-              @pointerup="finish" @lostpointercapture="drag = undefined" @pointercancel="drag = undefined"
+              @pointerup="finish" @lostpointercapture="pointerCancelled" @pointercancel="pointerCancelled"
             >
               <div v-if="drag?.date === d" class="selection" :style="{ top: (drag.start / 60 - START_H) * HOUR_H + 'px', height: (drag.end - drag.start) * HOUR_H / 60 + 'px' }">
                 {{ hm(drag.start) }}–{{ hm(drag.end) }}

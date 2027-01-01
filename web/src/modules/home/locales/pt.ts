@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Pendências por unidade", outsideCampus: "Fora das unidades acima", campusTotal: "Total",
+    byCampus: { rollcall: "Aulas com chamada incompleta", lateOrders: "Pedidos com pagamento em atraso", renewDue: "Renovações que exigem contato" },
     text: {
       itSLate: "Já é tarde",
       goodMorning: "Bom dia",

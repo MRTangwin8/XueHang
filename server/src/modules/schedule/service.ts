@@ -1,3 +1,4 @@
+import { queueWageSync } from '../service/wage-rules'
 import { inPeriod } from '../../lib/membership'
 /**
  * 教务排课 · 业务核心
@@ -232,6 +233,7 @@ export async function confirmSession(tx: Tx, sessionId: number, by: 'STUDENT' | 
   if (r.count === 0) return false
   const s = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: { kind: true, vipPackageId: true, hours: true } })
   if (s.kind === 'VIP' && s.vipPackageId) await confirmHours(tx, s.vipPackageId, s.hours)
+  await queueWageSync(tx, sessionId)
   return true
 }
 
@@ -246,6 +248,7 @@ export async function cancelSession(tx: Tx, sessionId: number, expectStatus: 'SC
   if (r.count === 0) return false
   await recordChanges(tx, [{ id: sessionId, before: cur }], by)
   if (cur.kind === 'VIP' && cur.vipPackageId) await releaseHours(tx, cur.vipPackageId, cur.hours, expectStatus === 'CONFIRMED' ? 'used' : 'pending')
+  if (expectStatus === 'CONFIRMED') await queueWageSync(tx, sessionId)
   return true
 }
 

@@ -2,7 +2,7 @@
 
 # XueHang · Plattform für die Unterrichtsverwaltung
 
-XueHang ist eine Open-Source-Software für die Schüleraufnahme und die Unterrichtsverwaltung. Sie eignet sich für Nachhilfe, Sprachkurse und die Vorbereitung auf ein Studium im In- oder Ausland. Auch Japanisch-Sprachschulen, Universitäten und Fachschulen können sie nutzen. Die Beratung erfasst Anfragen und Probestunden. Bei der Anmeldung kann sie aus dem Kundeneintrag eine Schülerakte anlegen. Schulbüro, Lehrkräfte und Buchhaltung sehen darin anschließend die für ihre Aufgaben freigegebenen Angaben. Die aktuelle Version ist v1.8.2.
+XueHang ist eine Open-Source-Software für die Schüleraufnahme und die Unterrichtsverwaltung. Sie eignet sich für Nachhilfe, Sprachkurse und die Vorbereitung auf ein Studium im In- oder Ausland. Auch Japanisch-Sprachschulen, Universitäten und Fachschulen können sie nutzen. Die Beratung erfasst Anfragen und Probestunden. Bei der Anmeldung kann sie aus dem Kundeneintrag eine Schülerakte anlegen. Schulbüro, Lehrkräfte und Buchhaltung sehen darin anschließend die für ihre Aufgaben freigegebenen Angaben. Die aktuelle Version ist v1.8.3.
 
 - **Keine Lizenzgebühren:** Für die Nutzung an der eigenen Schule fallen keine Lizenzgebühren an.
 - **Vorlagen für verschiedene Schularten:** Bei der Installation wählen Sie eine von 10 Branchenvorlagen. Damit sind Prüfungsarten, Notenvorlagen und Profilfelder bereits eingerichtet. Sie können diese später ändern.

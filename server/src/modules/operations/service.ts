@@ -36,12 +36,11 @@ export function allocation(o: { payableAmount: number; paidAmount: number; insta
 
 export const lowHours = 3
 
-type Query = { page: number; pageSize: number; q?: string; due?: string; hours?: number }
+type Query = { page: number; pageSize: number; q?: string; due?: string; hours?: number; campusId?: number }
 const sql = Prisma.sql
 
 // 只在 Node 计算每个校区的本地日期，避免依赖数据库服务器时区或 MySQL 时区表。
-async function localDates() {
-  const now = new Date()
+async function localDates(now = new Date()) {
   const campuses = await prisma.campus.findMany({ where: { deletedAt: null }, select: { id: true, timezone: true } })
   if (!campuses.length) return sql`NULL`
   const days = campuses.map(c => sql`WHEN ${c.id} THEN ${fmtZoned(now, 'YYYY-MM-DD', c.timezone)}`)
@@ -76,7 +75,7 @@ function renewalOrder() {
 function renewalSource(me: StaffPrincipal, today: Prisma.Sql, q?: Query & { packageId?: number }) {
   const hours = sql`p.${col('totalHours')} - p.${col('usedHours')} - p.${col('pendingHours')}`
   const rounded = provider === 'postgresql' ? sql`ROUND(CAST(${hours} AS numeric), 4)` : sql`ROUND(${hours}, 4)`
-  return sql`SELECT p.id, ${rounded} AS hours, r.status, ${q ? renewalOrder() : Prisma.empty}
+  return sql`SELECT p.id, c.id AS campus, ${rounded} AS hours, r.status, ${q ? renewalOrder() : Prisma.empty}
     CASE WHEN (r.id IS NULL OR r.status = 'CONTACTED') AND
       (r.${col('nextDate')} <= ${today} OR (r.${col('nextDate')} IS NULL AND ${rounded} <= ${q?.hours ?? lowHours}))
       THEN 1 ELSE 0 END AS due
@@ -84,13 +83,13 @@ function renewalSource(me: StaffPrincipal, today: Prisma.Sql, q?: Query & { pack
     JOIN ${col('Campus')} c ON c.id=s.${col('campusId')}
     LEFT JOIN ${col('RenewalContact')} r ON r.id=(SELECT MAX(rc.id) FROM ${col('RenewalContact')} rc WHERE rc.${col('vipPackageId')}=p.id)
     WHERE p.${col('deletedAt')} IS NULL AND p.status='ACTIVE' AND s.${col('deletedAt')} IS NULL AND s.status='ENROLLED'
-      AND c.${col('deletedAt')} IS NULL AND ${financeScope(me,'renew')} ${keyword(q?.q, sql`p.name`)}
+      AND c.${col('deletedAt')} IS NULL AND ${financeScope(me,'renew')} ${q?.campusId ? sql`AND c.id=${q.campusId}` : Prisma.empty} ${keyword(q?.q, sql`p.name`)}
       ${q?.packageId ? sql`AND p.id=${q.packageId}` : Prisma.empty}`
 }
 function debtSource(me: StaffPrincipal, today: Prisma.Sql, q?: Query) {
   // 按到期日依次抵扣，逾期额等于已到期分期合计减已收；分期合计不符时暂停判定。
   const expired = sql`SUM(CASE WHEN i.${col('dueDate')} < ${today} THEN i.amount ELSE 0 END)`
-  return sql`SELECT o.id, o.currency, o.${col('payableAmount')}-o.${col('paidAmount')} AS balance,
+  return sql`SELECT o.id, c.id AS campus, o.currency, o.${col('payableAmount')}-o.${col('paidAmount')} AS balance,
     CASE WHEN SUM(i.amount)=o.${col('payableAmount')} AND ${expired} > o.${col('paidAmount')}
       THEN ${expired}-o.${col('paidAmount')} ELSE 0 END AS overdue
     FROM ${col('Order')} o JOIN ${col('Student')} s ON s.id=o.${col('studentId')}
@@ -98,16 +97,17 @@ function debtSource(me: StaffPrincipal, today: Prisma.Sql, q?: Query) {
     ${q && !q.due ? sql`LEFT JOIN` : sql`JOIN`} ${col('OrderInstallment')} i ON i.${col('orderId')}=o.id
     WHERE o.${col('deletedAt')} IS NULL AND s.${col('deletedAt')} IS NULL AND c.${col('deletedAt')} IS NULL
       AND o.status IN ('UNPAID','PARTIAL') AND o.${col('payableAmount')}>o.${col('paidAmount')}
-      AND ${financeScope(me,'debt')} ${keyword(q?.q, sql`o.${col('orderNo')}`)}
+      AND ${financeScope(me,'debt')} ${q?.campusId ? sql`AND c.id=${q.campusId}` : Prisma.empty} ${keyword(q?.q, sql`o.${col('orderNo')}`)}
     GROUP BY o.id, o.currency, o.${col('payableAmount')}, o.${col('paidAmount')}, c.id`
 }
 
-export async function financeCounts(me: StaffPrincipal) {
-  const today = await localDates()
-  const [row] = await prisma.$queryRaw<{due: bigint; overdue: bigint}[]>`SELECT
-    (SELECT COUNT(*) FROM (${renewalSource(me,today)}) r WHERE due=1) AS due,
-    (SELECT COUNT(*) FROM (${debtSource(me,today)}) d WHERE overdue>0) AS overdue`
-  return { due: Number(row.due), overdue: Number(row.overdue) }
+export async function financeCounts(me: StaffPrincipal, now = new Date()) {
+  const today = await localDates(now)
+  const rows = await prisma.$queryRaw<{ campus: number; due: bigint; overdue: bigint }[]>`SELECT campus, COUNT(*) AS due, 0 AS overdue
+    FROM (${renewalSource(me, today)}) r WHERE due=1 GROUP BY campus
+    UNION ALL SELECT campus, 0 AS due, COUNT(*) AS overdue
+    FROM (${debtSource(me, today)}) d WHERE overdue>0 GROUP BY campus`
+  return rows.map(r => ({ campusId: Number(r.campus), due: Number(r.due), overdue: Number(r.overdue) }))
 }
 
 export async function renewalList(me: StaffPrincipal, q: Query & { packageId?: number; orderState?: 'marked' | 'ordered' }) {

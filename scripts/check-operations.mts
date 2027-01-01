@@ -328,6 +328,25 @@ try {
   assert.equal(unassigned.link,'/service/documents?status=SUBMITTED')
   assert.equal(unassigned.count,1)
   assert.equal((await send(reviewer,'GET',unassigned.link.slice(1))).total,unassigned.count)
+  const multi = await staff('multi',campusId,['order.all'])
+  await db.user.update({where:{staffNo:'multi'},data:{manageCampuses:{create:{campusId:west.id}}}})
+  await db.vipPackage.create({data:{studentId:outside.id,name:'Local',totalHours:2}})
+  await db.order.create({data:{...order,orderNo:'West',campusId:west.id,salesId:null,installments:{create:{amount:1000,dueDate:day(-5)}}}})
+  const dashboard = await send(multi,'GET','service/dashboard')
+  const matrix = dashboard.campusExceptions
+  assert.deepEqual(matrix.columns,['lateOrders','renewDue'])
+  assert.equal(matrix.items.length,2)
+  for (const [route,key] of [[debts,'lateOrders'],[renew,'renewDue']]) {
+    const url = route+'?due=1&campusId='
+    assert.equal((await send(manage,'GET',url+west.id)).total,0)
+    assert.equal((await send(peer,'GET',url+campusId)).total,0)
+    assert.equal((await send(other,'GET',url+west.id)).total,1)
+    for (const item of matrix.items) {
+      assert.equal('rollcall' in item,false)
+      assert.equal((await send(multi,'GET',url+item.campusId)).total,item[key])
+    }
+    assert.equal(matrix.items.reduce((n,item)=>n+item[key],0),dashboard.todos.find(t=>t.key===key).count)
+  }
   console.log(`PASS: ${checks} HTTP checks — trials, scope, renewal reminders, plans and payment allocation`)
 } finally {
   mock.timers.reset()

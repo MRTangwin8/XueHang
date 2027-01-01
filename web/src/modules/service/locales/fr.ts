@@ -419,7 +419,7 @@ export default {
       pendingPrinting: "À imprimer",
       printed: "Imprimé",
       collected: "Retiré",
-      studentFileKeyword: "Mot-clé élève / fichier",
+      studentFileKeyword: "Nom, matricule ou fichier",
       totalAmount: "Montant total",
       mode: "Mode",
       pagesCopies: "Pages × exemplaires",

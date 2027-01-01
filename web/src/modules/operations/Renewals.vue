@@ -7,20 +7,22 @@ import { useAuth } from '@/stores/auth'
 import { api } from '@/api/http'
 import { hours, useIsMobile, useDialogWidth } from '@/utils/format'
 import { fmtDate, fmtDateTime } from '@/utils/time'
+import CampusSelect from '@/components/CampusSelect.vue'
 import { useList } from './list'
 import OrderCreateDialog from '@/modules/orders/components/OrderCreateDialog.vue'
 import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
 
 interface Contact { id: number; createdAt: string; status: string; nextDate: string | null; note: string }
 interface Package { id: number; name: string; student: { id: number; name: string; studentNo: string; campusId: number; canView:boolean; sales?:{name:string} }; hours:number; totalHours:number; usedHours:number; pendingHours:number; expireAt?:string; due:boolean; ordered:boolean; orderId?:number; latest?: Contact }
+const route = useRoute(), router = useRouter()
+const campusId = ref(Number(route.query.campusId) || undefined)
 const mobile = useIsMobile()
 const auth = useAuth(), { t } = useI18n(), width = useDialogWidth('570px'), threshold = ref(3)
-const route = useRoute(), router = useRouter()
 if (route.query.hours && Number(route.query.hours)>=0 && Number(route.query.hours)<=1000) threshold.value=Number(route.query.hours)
 const canCreate = computed(()=>!auth.me?.readOnly && auth.can(['student.enroll','order.pay']))
 const orderState = ref(route.query.due === '1' ? 'pending' : route.query.orderState === 'marked' || route.query.orderState === 'ordered' ? route.query.orderState : '')
 const { q, due, result, page, loading, load: fetchPage } = useList<Package,{pending:number;marked:number;ordered:number}>('renewals',
-  () => ({ hours: threshold.value, orderState: orderState.value === 'pending' ? undefined : orderState.value || undefined }))
+  () => ({ campusId: campusId.value || undefined, hours: threshold.value, orderState: orderState.value === 'pending' ? undefined : orderState.value || undefined }))
 const drawer = ref(false), orderId = ref<number|null>(null), orderOpen = ref(false), orderStudent = ref<Package['student'] | null>(null)
 function filter(state: string) {
   orderState.value = orderState.value === state ? '' : state
@@ -35,7 +37,7 @@ async function load(p=1) {
   const keyword = q.value.trim()
   await fetchPage(p)
   if (id===revision && !loading.value && result.value && route.path==='/orders/renewals') {
-    router.replace({query:{...route.query, q:keyword||undefined, page:page.value>1?page.value:undefined, due:due.value?'1':undefined,
+    router.replace({query:{...route.query, campusId:campusId.value||undefined, q:keyword||undefined, page:page.value>1?page.value:undefined, due:due.value?'1':undefined,
       hours:threshold.value===3?undefined:threshold.value, orderState:due.value?undefined:orderState.value||undefined,}})
   }
 }
@@ -75,6 +77,7 @@ async function save(renew=false) {
 <template>
   <div class="page"><div class="page-card" v-loading="loading">
     <div class="toolbar">
+      <CampusSelect v-model="campusId" style="width:180px" @change="load()" />
       <el-input v-model="q" maxlength="100" clearable style="width:220px" :placeholder="t('application.search')" @clear="load()" @keyup.enter="load()" />
       <label>{{ t('ops.threshold') }} <el-input-number v-model="threshold" :min="0" :max="1000" :step="0.5" @change="load()" /></label>
       <el-button @click="load()">{{ t('common.search') }}</el-button>
@@ -85,7 +88,7 @@ async function save(renew=false) {
     <el-alert v-if="!loading&&!result" type="error" :title="t('orders.ux.failed')" :closable="false"/>
     <el-empty v-else-if="result&&!result.items.length" :description="t(orderState==='pending'?'ops.ux.clear':'orders.ux.empty')">
       <el-button v-if="orderState==='pending'" @click="filter('marked')">{{t('ops.marked')}}</el-button>
-      <el-button v-else @click="q='';threshold=3;filter('')">{{t('common.reset')}}</el-button>
+      <el-button v-else @click="campusId=undefined;q='';threshold=3;filter('')">{{t('common.reset')}}</el-button>
     </el-empty>
     <div v-else-if="mobile">
       <div class="op-card" v-for="row in result?.items" :key="row.id">
@@ -132,7 +135,7 @@ async function save(renew=false) {
           link type="primary" @click="proceed(row,row.latest.id)">{{ t('ops.createRenewal') }}</el-button>
       </template></el-table-column>
     </el-table>
-    <el-pagination v-if="result && result.total>20" layout="total, prev, pager, next" :pager-count="5" :page-size="20" :total="result.total" :current-page="page" @current-change="load" />
+    <el-pagination v-if="result && result.total>20" :layout="mobile ? 'prev,pager,next' : 'total,prev,pager,next'" :pager-count="5" :page-size="20" :total="result.total" :current-page="page" @current-change="load" />
     <OrderCreateDialog v-model="orderOpen" :student="orderStudent" @created="load(page)" />
     <OrderDrawer v-model="drawer" :order-id="orderId" @changed="load(page)" />
     <el-dialog v-model="open" :width="width" :title="`${selected?.student.name} · ${selected?.name}`" :before-close="done => !busy && done()">
@@ -153,6 +156,7 @@ async function save(renew=false) {
 </template>
 
 <style scoped>
+.toolbar .el-check-tag { white-space: normal; overflow-wrap: anywhere; }
 .op-card{padding:12px;border:1px solid var(--xh-border);border-radius:10px;margin-bottom:10px;line-height:1.8;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .op-card :is(a,.el-button){min-height:44px;display:inline-flex;align-items:center;height:auto;white-space:normal}
 :deep(.el-table .el-button),.toolbar .el-button{white-space:normal;height:auto}

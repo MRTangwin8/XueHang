@@ -405,7 +405,7 @@ export default {
       pendingPrinting: "Ожидает печати",
       printed: "Напечатано",
       collected: "Получено",
-      studentFileKeyword: "Студент / файл",
+      studentFileKeyword: "Имя, номер учащегося или имя файла",
       totalAmount: "Общая сумма",
       mode: "Режим",
       pagesCopies: "Страницы × копии",

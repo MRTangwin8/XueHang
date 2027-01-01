@@ -408,7 +408,7 @@ export default {
       pendingPrinting: "Pending printing",
       printed: "Printed",
       collected: "Collected",
-      studentFileKeyword: "Student / file keyword",
+      studentFileKeyword: "Name, student ID or file name",
       totalAmount: "Total amount",
       mode: "Mode",
       pagesCopies: "Pages × copies",

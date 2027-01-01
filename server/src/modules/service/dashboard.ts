@@ -10,7 +10,7 @@ import { sections } from '../academic-grades/service'
 import { followDue } from '../crm/util'
 import { financeCounts } from '../operations/service'
 import { prisma } from '../../lib/prisma'
-import { staff, staffOnly, hasPerm, scopeWhere } from '../../plugins/auth'
+import { campusLimit, staff, staffOnly, hasPerm, scopeWhere } from '../../plugins/auth'
 import type { Prisma } from '../../generated/prisma/client'
 import { dayjs, DEFAULT_TZ, zonedDateTime } from '../../lib/time'
 import { documentScope } from './documents'
@@ -30,7 +30,8 @@ interface Todo {
 export default async function (app: FastifyInstance) {
   app.get('/dashboard', { preHandler: staffOnly }, async (req) => {
     const me = staff(req)
-    const day = dayjs().tz(DEFAULT_TZ)
+    const now = new Date()
+    const day = dayjs(now).tz(DEFAULT_TZ)
     const today = { start: day.startOf('day').toDate(), end: zonedDateTime(day.add(1, 'day').format('YYYY-MM-DD'), '00:00') }
     const vis = staffVisible(me)
 
@@ -74,12 +75,30 @@ export default async function (app: FastifyInstance) {
     const classGroupIds = [...new Set(todaySessions.flatMap(s => s.classGroupId ? [s.classGroupId] : []))]
     const links = classGroupIds.length ? await periods(prisma, { classGroupIds, from: today.start, excludeDeleted: true }) : []
     const todos: Todo[] = []
+    type Column = 'rollcall' | 'lateOrders' | 'renewDue'
+    const columns: Column[] = []
+    const counts = new Map<number, Partial<Record<Column, number>>>()
+    function add(id: number, key: Column, n: number) {
+      const row = counts.get(id) ?? {}
+      row[key] = (row[key] ?? 0) + n
+      counts.set(id, row)
+    }
     if (hasPerm(me, 'attendance.manage')) {
-      const count = (await review(me, {})).filter(r => r.missing).length
+      columns.push('rollcall')
+      const missing = (await review(me, {}, now)).filter(r => r.missing)
+      for (const row of missing) add(row.campusId, 'rollcall', 1)
+      const count = missing.length
       if (count) todos.push({ key: 'rollcall', label: '漏点课次', count, link: reviewPath, tone: 'warning', icon: 'Checked' })
     }
     if (hasPerm(me, 'order.view') || hasPerm(me, 'order.all')) {
-      const { due, overdue } = await financeCounts(me)
+      columns.push('lateOrders', 'renewDue')
+      let due = 0, overdue = 0
+      for (const row of await financeCounts(me, now)) {
+        add(row.campusId, 'renewDue', row.due)
+        add(row.campusId, 'lateOrders', row.overdue)
+        due += row.due
+        overdue += row.overdue
+      }
       if (due) todos.push({ key: 'renewDue', label: '续费待跟进', count: due, link: '/orders/renewals?due=1', tone: 'warning', icon: 'Phone' })
       if (overdue) todos.push({ key: 'lateOrders', label: '逾期订单', count: overdue, link: '/orders/debts?due=1', tone: 'danger', icon: 'Money' })
     }
@@ -126,7 +145,21 @@ export default async function (app: FastifyInstance) {
     if (hasPerm(me, 'interview.manage') || todayInterviews.length)
       todos.push({ key: 'todayInterviews', label: '今日我的面谈', count: todayInterviews.length, link: '#today', tone: 'info', icon: 'ChatDotRound' })
 
+    const limit = campusLimit(me)
+    const campuses = columns.length ? await prisma.campus.findMany({
+      where: { deletedAt: null, id: limit ? { in: limit } : undefined },
+      select: { id: true, name: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }],
+    }) : []
+    const empty = Object.fromEntries(columns.map(key => [key, 0]))
+    const items = campuses.map(({ id, name }) => {
+      const row = counts.get(id)
+      counts.delete(id)
+      return { campusId: id, campusName: name, ...empty, ...row }
+    })
+    // 本人负责的业务可能不在可管理校区内，只列余数，不披露其他校区。
+    const remainder = Object.fromEntries(columns.map(key => [key, [...counts.values()].reduce((n, row) => n + (row[key] ?? 0), 0)]))
     return {
+      campusExceptions: items.length >= 2 ? { asOf: now, columns, items, remainder: counts.size ? remainder : undefined } : undefined,
       notices,
       files,
       todos,

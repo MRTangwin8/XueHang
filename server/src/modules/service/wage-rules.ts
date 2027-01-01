@@ -334,6 +334,9 @@ async function countAtReview(tx: Tx, s: SessionForWage, at: Date, basis: WageCon
   return new Set(s.classGroup?.memberships.filter(p => countedMember(p, s) && (p.source === 'UPGRADE' ? p.startAt <= at : p.createdAt <= at)).map(p => p.studentId)).size
 }
 
+/** 差额记录针对的是哪一条工资 */
+export const adjustmentBase = (note: string | null) => Number(note?.match(/^针对已通过的记录 #(\d+)：/)?.[1])
+
 /** 只扣已通过净额，待审核差额始终只保留最新目标。 */
 async function adjustApproved(tx: Tx, base: Prisma.WageClaimGetPayload<{}>, target: { amount: number; hours: number; transportFee: number; note?: string }, reason: string, legacy?: { config: WageConfig; session: SessionForWage; students: number }) {
   const adjustments = await tx.wageClaim.findMany({ where: { ...ACTIVE, source: 'ADJUST', calcNote: { startsWith: `针对已通过的记录 #${base.id}：` } }, orderBy: { id: 'desc' } })
@@ -362,16 +365,49 @@ async function adjustApproved(tx: Tx, base: Prisma.WageClaimGetPayload<{}>, targ
   } else await tx.wageClaim.create({ data: { ...data, userId: base.userId, workDate: base.workDate, category: base.category, hourlyRate: base.hourlyRate, sessionId: base.sessionId, source: 'ADJUST' } })
 }
 
-/** 课次确认 / 取消 / 改课时 / 点名后调用（失败只记日志，不影响业务） */
+/** 立即重算一节课的工资；成功后清掉它的待处理记录 */
 export async function syncSessionWage(sessionId: number): Promise<void> {
-  return withLock('wage', (tx) => syncSession(tx, sessionId))
+  await processSession(sessionId, true)
 }
 
-async function syncSession(tx: Tx, sessionId: number, backfill = false) {
+/** 第 1～5 次失败后，隔多少分钟再试；再失败就等人工处理 */
+const RETRY_MINUTES = [1, 5, 15, 60, 240]
+
+/** 课次有影响工资的变化时，在同一个事务里登记。提交后调用 syncWageLater 立即处理，进程中断则由定时任务补上 */
+export const queueWageSync = (tx: Tx, sessionId: number) => tx.wageSyncTask.create({ data: { sessionId, nextAt: new Date() } })
+
+async function processSession(sessionId: number, force = false) {
+  let tasks: { id: number; attempts: number }[] = []
+  try {
+    await withLock('wage', async (tx) => {
+      // 先取待处理记录再算：处理期间新登记的不在其中，会再算一次
+      tasks = await tx.wageSyncTask.findMany({ where: { sessionId }, select: { id: true, attempts: true } })
+      if (!tasks.length && !force) return
+      await syncSession(tx, sessionId)
+      await tx.wageSyncTask.deleteMany({ where: { id: { in: tasks.map(t => t.id) } } })
+    })
+  } catch (err) {
+    const attempts = Math.max(0, ...tasks.map(t => t.attempts)) + 1
+    const delay = RETRY_MINUTES[attempts - 1]
+    await prisma.wageSyncTask.updateMany({ where: { id: { in: tasks.map(t => t.id) } }, data: { attempts, nextAt: delay ? new Date(Date.now() + delay * 60_000) : null } })
+    throw err
+  }
+}
+
+type Log = { error: (o: unknown, m: string) => void }
+
+/** 定时补处理：上次没处理完的、失败后到了重试时间的 */
+export async function retryWageSync(log?: Log) {
+  const due = await prisma.wageSyncTask.findMany({ where: { nextAt: { lte: new Date() } }, distinct: ['sessionId'], orderBy: { nextAt: 'asc' }, take: 50, select: { sessionId: true } })
+  for (const { sessionId } of due) await processSession(sessionId).catch(err => log?.error(err, `课次 ${sessionId} 自动工资同步失败`))
+}
+
+/** 返回 false 表示补生成时发现不需要处理 */
+async function syncSession(tx: Tx, sessionId: number, backfill = false): Promise<boolean> {
   const config = await getWageConfig(tx)
   const s = await tx.session.findUnique({ where: { id: sessionId }, include: sessionInclude })
-  if (!s) return
-  if (backfill && (!config.autoEnabled || s.status !== 'CONFIRMED' || !s.teacherId || await tx.wageClaim.findFirst({ where: { sessionId, deletedAt: null } }))) return
+  if (!s) return false
+  if (backfill && (!config.autoEnabled || s.status !== 'CONFIRMED' || !s.teacherId || await tx.wageClaim.findFirst({ where: { sessionId, deletedAt: null } }))) return false
   const tz = s.campus.timezone || DEFAULT_TZ
   const day = fmtZoned(s.startAt, 'YYYY-MM-DD', tz)
   // 这个课次上已有的自动记录（可能换过老师）
@@ -417,6 +453,7 @@ async function syncSession(tx: Tx, sessionId: number, backfill = false) {
 
   if (s.teacherId) touchedTeachers.add(s.teacherId)
   for (const t of touchedTeachers) await syncTransport(tx, t, day, tz, config.autoEnabled && config.transportEnabled, backfill)
+  return true
 }
 
 /** 某老师某天的交通费：当天有已确认的课（自动或本人申报）→ 一条交通费；没有了 → 作废 / 冲回 */
@@ -458,28 +495,36 @@ async function syncTransport(tx: Tx, teacherId: number, day: string, tz: string,
   }
 }
 
-/** 课次变化后同步工资（吞掉错误，不影响排课等主流程） */
-export function syncWageLater(sessionIds: number[], log?: { error: (o: unknown, m: string) => void }) {
+/** 提交后立即处理已登记的课次（失败只记日志并留待重试，不影响排课等主流程） */
+export function syncWageLater(sessionIds: number[], log?: Log) {
   void (async () => {
-    for (const id of sessionIds) {
-      try {
-        await syncSessionWage(id)
-      } catch (e) {
-        log?.error(e, `课次 ${id} 自动工资同步失败`)
-      }
-    }
+    for (const id of sessionIds) await processSession(id).catch(err => log?.error(err, `课次 ${id} 自动工资同步失败`))
   })()
 }
 
 /** 为某月已确认、还没有工资记录的课次补生成（开启自动生成之前上过的课） */
-export async function backfillMonth(start: Date, end: Date): Promise<number> {
+export async function backfillMonth(start: Date, end: Date, log?: Log) {
   const sessions = await prisma.session.findMany({
     where: { status: 'CONFIRMED', teacherId: { not: null }, startAt: { gte: start, lt: end }, wageClaims: { none: { deletedAt: null } } },
     select: { id: true },
     orderBy: { startAt: 'asc' },
   })
-  for (const s of sessions) await withLock('wage', tx => syncSession(tx, s.id, true))
-  return sessions.length
+  const result = { sessions: sessions.length, created: 0, skipped: 0, failed: 0 }
+  for (const { id } of sessions) {
+    try {
+      const done = await withLock('wage', async tx => {
+        const tasks = await tx.wageSyncTask.findMany({ where: { sessionId: id }, select: { id: true } })
+        if (!await syncSession(tx, id, true)) return false
+        await tx.wageSyncTask.deleteMany({ where: { id: { in: tasks.map(t => t.id) } } })
+        return !!await tx.wageClaim.findFirst({ where: { sessionId: id, deletedAt: null }, select: { id: true } })
+      })
+      result[done ? 'created' : 'skipped']++
+    } catch (err) {
+      result.failed++
+      log?.error(err, `课次 ${id} 补生成工资失败`)
+    }
+  }
+  return result
 }
 
 export { KIND_LABEL }

@@ -20,7 +20,7 @@ import { hasPerm, perm, staff, staffOnly, student, studentOnly, type StaffPrinci
 import { RULES } from '../../dict'
 import { loadStudentOr404 } from '../students/service'
 import { sessionScope } from '../service/attendance'
-import { syncWageLater } from '../service/wage-rules'
+import { queueWageSync, syncWageLater } from '../service/wage-rules'
 import { ALERT_KINDS, SNOOZE_DAYS, recomputeLater } from './alerts'
 import { alertDto, alertStudentWhere, canViewLearning, learningProfile } from './service'
 import { AFTER_MS, OPEN_MS, addFailure, assertNotBlocked, checkinState, codeMatches, newSecret, openWindow } from './checkin'
@@ -157,7 +157,7 @@ export default async function (app: FastifyInstance) {
       },
       orderBy: { startAt: 'asc' },
       select: {
-        id: true, title: true, startAt: true, endAt: true, room: { select: { name: true } },
+        id: true, title: true, status: true, startAt: true, endAt: true, room: { select: { name: true } },
         classGroup: { select: { name: true, memberships: { where: { studentId }, select: { startAt: true, endAt: true } } } },
         checkin: { select: { secret: true, expiresAt: true, closedAt: true } },
         attendances: { where: { studentId }, select: { status: true, source: true, checkedInAt: true } },
@@ -219,6 +219,7 @@ export default async function (app: FastifyInstance) {
         await tx.attendance.create({
           data: { sessionId: hit.id, studentId: me.id, status, source: 'SELF', checkedInAt: now, checkinIp: req.ip, checkinDevice: b.device?.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || null, recordedAt: now },
         })
+        if (current.status === 'CONFIRMED') await queueWageSync(tx, hit.id)
       })
     } catch {
       // 并发：老师同时点了名，或重复提交
@@ -227,8 +228,7 @@ export default async function (app: FastifyInstance) {
       throw badRequest('签到失败，请重试')
     }
     recomputeLater([me.id])
-    const sess = await prisma.session.findUnique({ where: { id: hit.id }, select: { status: true } })
-    if (sess?.status === 'CONFIRMED') syncWageLater([hit.id], app.log)
+    syncWageLater([hit.id], app.log)
     return { sessionId: hit.id, title, status, source: 'SELF', checkedInAt: now, already: false }
   })
 }

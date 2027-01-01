@@ -4,6 +4,7 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import WageCard from './WageCard.vue'
+import ClaimPreview from '@/modules/wage/ClaimPreview.vue'
 import DictSelect from '@/components/DictSelect.vue'
 import DictTag from '@/components/DictTag.vue'
 import { fmtDate, fmtTime, toApi, tz } from '@/utils/time'
@@ -23,7 +24,7 @@ const summary = ref<any>({})
 const defaults = ref<any>({})
 const loading = ref(false)
 const failed = ref(false)
-const claiming = ref(false)
+const preview = ref(false)
 const editable = (row: WageClaim) => ['PENDING', 'REJECTED'].includes(row.status) && (row.source ?? 'MANUAL') === 'MANUAL'
 const show = ref(false)
 const editing = ref<WageClaim | null>(null)
@@ -173,22 +174,6 @@ async function remove(c: WageClaim) {
   await wageApi.remove(c.id, c.updatedAt)
   load()
 }
-async function oneClick() {
-  if (claiming.value) return
-  const selectedMonth = month.value
-  const id = request
-  claiming.value = true
-  try {
-    const sessions = await wageApi.mySessions(selectedMonth)
-    if (id !== request || selectedMonth !== month.value) return
-    const n = sessions.length ? (await wageApi.fromSessions({ month: selectedMonth, sessionIds: sessions.map(s => s.id) })).created : 0
-    if (!n) ElMessage.info(tr('wage.noSessions'))
-    else ElMessage.success(tr('wage.created', { month: selectedMonth, n }))
-    if (sessions.length && month.value === selectedMonth) await load()
-  } finally {
-    claiming.value = false
-  }
-}
 onMounted(load)
 </script>
 
@@ -196,8 +181,8 @@ onMounted(load)
   <div class="page">
     <div class="page-card">
       <div class="toolbar">
-        <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" :disabled="claiming" @change="sync" />
-        <el-button :disabled="claiming" @click="sync">{{ tr('common.refresh') }}</el-button>
+        <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" @change="sync" />
+        <el-button @click="sync">{{ tr('common.refresh') }}</el-button>
       </div>
       <div v-if="loading" v-loading="true" style="min-height: 120px" />
       <el-empty v-else-if="failed" :description="tr('wage.loadFailed')">
@@ -219,8 +204,8 @@ onMounted(load)
           </div>
         </div>
         <div class="actions">
-          <el-button type="primary" :loading="claiming" @click="oneClick">{{ tr('wage.fromSessions') }}</el-button>
-          <el-button :disabled="claiming" @click="open()">{{ tr('wage.manual') }}</el-button>
+          <el-button type="primary" @click="preview = true">{{ tr('wage.fromSessions') }}</el-button>
+          <el-button @click="open()">{{ tr('wage.manual') }}</el-button>
         </div>
         <el-empty v-if="!items.length" :description="tr('wage.noClaims')" />
         <template v-else-if="mobile">
@@ -305,6 +290,7 @@ onMounted(load)
         <el-button type="primary" :loading="saving || feeLoading" :disabled="!form.workDate" @click="save">{{ tr(!editing && suggestedFee === undefined && !feeLoading ? 'service.text.retry' : 'common.save') }}</el-button>
       </template>
     </el-dialog>
+    <ClaimPreview v-model="preview" :month="month" @saved="load" />
   </div>
 </template>
 

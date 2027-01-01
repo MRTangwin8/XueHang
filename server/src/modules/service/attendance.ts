@@ -3,7 +3,7 @@ import { workbookBuffer } from '../../lib/excel'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { Prisma } from '../../generated/prisma/client'
 import { z } from 'zod'
-import { syncWageLater } from './wage-rules'
+import { queueWageSync, syncWageLater } from './wage-rules'
 import ExcelJS from 'exceljs'
 import { prisma } from '../../lib/prisma'
 import { withLock } from '../../lib/lock'
@@ -393,6 +393,7 @@ export default async function (app: FastifyInstance) {
           }
           touched.push(studentId)
         }
+        if (s.status === 'CONFIRMED' && changedStatus) await queueWageSync(tx, sessionId)
         return { touched, changedStatus, conflicts, confirmed: s.status === 'CONFIRMED' }
       }, { timeout: 30000 })
     }

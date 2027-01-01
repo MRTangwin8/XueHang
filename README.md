@@ -2,7 +2,7 @@
 
 # Xuehang · School management platform
 
-Xuehang is an open source system for admissions and school management. It supports tutoring, language courses and advising for students applying to schools at home or abroad. It also serves Japanese language schools, universities and vocational colleges. Advisors record inquiries and trial lessons. At enrollment, they can convert a customer into a student. Academic staff, teachers and finance staff then use the same student record, with access based on their roles. The current version is v1.8.2.
+Xuehang is an open source system for admissions and school management. It supports tutoring, language courses and advising for students applying to schools at home or abroad. It also serves Japanese language schools, universities and vocational colleges. Advisors record inquiries and trial lessons. At enrollment, they can convert a customer into a student. Academic staff, teachers and finance staff then use the same student record, with access based on their roles. The current version is v1.8.3.
 
 - **No license fees:** Schools pay no software license fees for their own use.
 - **Presets for different schools:** Choose one of 10 industry presets during installation. Each preset includes exam types, grade templates and student profile fields. You can change them later.

@@ -161,8 +161,8 @@ const month = ref(tz().format('YYYY-MM'))
 async function backfill() {
   if (dirty.value) return ElMessage.warning(t('wage.saveFirst'))
   await ElMessageBox.confirm(t('wage.backfillConfirm', { month: month.value }), t('common.confirmTitle'), { type: 'info' })
-  const r = await api.post<{ sessions: number }>('/service/wage/rules/backfill', { month: month.value })
-  ElMessage.success(t('wage.backfillDone', { n: r.sessions }))
+  const r = await api.post<{ created: number; skipped: number; failed: number }>('/service/wage/rules/backfill', { month: month.value })
+  ElMessage({ type: r.failed ? 'warning' : 'success', message: t('wage.backfillDone', r) })
 }
 
 onMounted(async () => {

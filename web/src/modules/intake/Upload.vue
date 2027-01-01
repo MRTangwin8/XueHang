@@ -3,6 +3,7 @@ import { computed, ref, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { setLocale } from '@/i18n'
 import { fetchApi } from '@/api/http'
+import { publicLink } from '@/utils/publicLink'
 import { sortDocs } from './model'
 import LangSwitcher from '@/components/LangSwitcher.vue'
 const { t } = useI18n(), data = ref<any>(), failed = ref(false), busy = ref<number>(), error = ref(false)
@@ -12,15 +13,23 @@ const summary = computed(() => {
   const review = docs.filter((d: any) => d.status === 'SUBMITTED').length
   return !docs.length ? '' : n ? t('intake.remainingDocs', { n, review }) : t(review ? 'intake.allSent' : 'intake.allChecked')
 })
-const token = new URLSearchParams(location.hash.slice(1)).get('t') || ''
-history.replaceState({ ...history.state, current: location.pathname }, '', location.pathname)
+const { token, forget } = publicLink('xh.intake')
+const unavailable = ref(false)
 const tags = ['referrer', 'robots'].map((name, i) => { const tag = document.createElement('meta'); tag.name = name; tag.content = i ? 'noindex, nofollow' : 'no-referrer'; document.head.append(tag); return tag; })
 onBeforeUnmount(() => tags.forEach(tag => tag.remove()))
 
 async function post(path: string, body?: FormData) {
   const r = await fetchApi('/api/intake-public/' + path, { method: 'POST', headers: { 'X-Intake-Token': token }, body, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
-  if (!r.ok)
-    throw Error()
+  if (r.status === 404) {
+    if (path === 'session') {
+      forget()
+      failed.value = true
+    } else {
+      // 文件不符合要求也会返回 404，单独核实链接是否有效。
+      await post('session')
+    }
+  }
+  if (!r.ok) throw Error()
   return r.json()
 }
 
@@ -46,10 +55,22 @@ async function upload(id: number, file: File) {
     busy.value = undefined
   }
 }
-post('session').then(async r => { await setLocale(r.language); data.value = r }).catch(() => { failed.value = true; })
+async function read() {
+  unavailable.value = false
+  if (!token) { failed.value = true; return }
+  try {
+    const r = await post('session')
+    await setLocale(r.language)
+    data.value = r
+  } catch { unavailable.value = !failed.value }
+}
+void read()
 </script>
 <template><main><header><h2>{{t('intake.upload')}}</h2><LangSwitcher/></header>
   <el-result v-if="failed" icon="warning" :title="t('res.invalid')" :sub-title="t('intake.latestLink')"/>
+  <el-result v-else-if="unavailable" icon="warning" :title="t('orders.ux.failed')">
+    <template #extra><el-button type="primary" @click="read">{{ t('res.retry') }}</el-button></template>
+  </el-result>
   <template v-else-if="data"><h3>{{data.name}} · {{data.term}}</h3>
     <strong>{{summary}}</strong>
     <el-alert v-if="error" type="error" :title="t('intake.uploadError')"/>

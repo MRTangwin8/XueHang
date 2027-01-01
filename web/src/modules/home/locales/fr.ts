@@ -1,5 +1,7 @@
 export default {
   home: {
+    campusExceptions: "Points à vérifier par site", outsideCampus: "Hors des sites ci-dessus", campusTotal: "Total",
+    byCampus: { rollcall: "Séances avec appel incomplet", lateOrders: "Commandes en retard de paiement", renewDue: "Renouvellements à relancer" },
     text: {
       itSLate: "Il se fait tard",
       goodMorning: "Bonjour",

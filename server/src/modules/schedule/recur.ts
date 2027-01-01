@@ -1,3 +1,4 @@
+import { queueWageSync } from '../service/wage-rules'
 import { stale, zVersion } from '../../lib/version-guard'
 import { parseLinks } from '../makeup/service'
 import { z } from 'zod'
@@ -163,6 +164,7 @@ export async function updateSession(tx: Tx, me: StaffPrincipal, id: number, b: z
       data: { note: b.note === undefined ? undefined : b.note || null, hours: hoursChanged ? round2(b.hours!) : undefined } })
     if (!saved.count) throw conflict('课次状态已变化，请刷新后重试')
     if (hoursChanged && target.vipPackageId) await adjustHours(tx, target.vipPackageId, round2(b.hours! - target.hours), 'used')
+    if (hoursChanged) await queueWageSync(tx, id)
     return { updated: 1, skipped: 0, hoursDelta: hoursChanged ? round2(b.hours! - target.hours) : 0 }
   }
 

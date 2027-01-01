@@ -29,7 +29,7 @@ export async function review(me: StaffPrincipal, q: Filter, now = new Date(), db
     OR: [{ kind: 'CLASS', classGroup: { deletedAt: null }, classGroupId: studentPeriods && { in: studentPeriods.map(p => p.classGroupId) } },
       ...(RULES.residenceEnabled && RULES.residenceIncludeVip ? [{ kind: 'VIP', ...scopeWhere(me), vipPackage: { deletedAt: null, studentId: student?.id, student: { deletedAt: null, ...scopeWhere(me) } } }] : [])],
   }, select: {
-    id: true, title: true, startAt: true, endAt: true, status: true, campus: { select: { timezone: true, name: true } },
+    id: true, title: true, campusId: true, startAt: true, endAt: true, status: true, campus: { select: { timezone: true, name: true } },
     teacher: { select: { id: true, name: true, staffNo: true } }, classGroup: { select: { id: true, name: true } },
     vipPackage: { select: { id: true, studentId: true, student: { select: { name: true } } } }, attendances: { select: { studentId: true } },
     rollCallReminder: { select: { count: true, remindedAt: true } },
@@ -55,7 +55,7 @@ export async function review(me: StaffPrincipal, q: Filter, now = new Date(), db
     if (student && (!missing.has(student.id) || (enrolled && fmtZoned(s.startAt, 'YYYY-MM-DD', student.campus.timezone) < enrolled))) return []
     const tz = s.campus.timezone, reminder = recipients.get(recipientKey(s.id)) === String(s.teacher?.id) ? s.rollCallReminder : null
     return [{ id: s.id, key: s.classGroup ? 'C' + s.classGroup.id : 'V' + s.vipPackage!.id,
-      name: s.classGroup?.name ?? s.title, campus: s.campus.name, teacher: s.teacher,
+      name: s.classGroup?.name ?? s.title, campusId: s.campusId, campus: s.campus.name, teacher: s.teacher,
       time: fmtZoned(s.startAt, 'YYYY-MM-DD HH:mm', tz), confirmed: s.status === 'CONFIRMED',
       recorded: marked.size, missing: missing.size, count: reminder?.count ?? 0,
       missingNames: [...missing].map(id => active.get(id) ?? s.vipPackage?.student.name),

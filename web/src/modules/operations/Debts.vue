@@ -9,20 +9,22 @@ import { api } from '@/api/http'
 import { financeMoney as money } from '../orders/financeMoney'
 import { useIsMobile, useDialogWidth } from '@/utils/format'
 import OrderDrawer from '@/modules/orders/components/OrderDrawer.vue'
+import CampusSelect from '@/components/CampusSelect.vue'
 import { useList } from './list'
 
 interface Part { dueDate: string; amount: number; unpaid?: number }
 interface Debt { student:{id?:number;name:string;studentNo:string}; stale:boolean; paidAmount:number; balance:number; overdue:number; today:string;  id: number; currency: string; orderNo: string; payableAmount: number; updatedAt: string; installments: Part[] }
+const route = useRoute(), router = useRouter()
+const campusId = ref(Number(route.query.campusId) || undefined)
 const mobile = useIsMobile()
 const auth = useAuth(), { t } = useI18n(), width = useDialogWidth('640px')
-const { q, due, result, page, loading, load: fetchPage } = useList<Debt, {totals:Record<string,{balance:number;overdue:number}>}>('debts', () => ({}))
+const { q, due, result, page, loading, load: fetchPage } = useList<Debt, {totals:Record<string,{balance:number;overdue:number}>}>('debts', () => ({ campusId: campusId.value || undefined }))
 const editable = computed(() => !auth.me?.readOnly && auth.can(['order.pay','order.all']))
 const payDue = ref<string>()
 const drawer = ref(false), orderId = ref<number|null>(null), selected = ref<Debt>(), open = ref(false), busy = ref(false)
 const rows = ref<Part[]>([])
 const total = computed(() => rows.value.reduce((n,r) => n + (r.amount || 0), 0))
 const valid = computed(() => rows.value.length && total.value === selected.value?.payableAmount && rows.value.every(r => r.dueDate && r.amount > 0) && new Set(rows.value.map(r => r.dueDate)).size === rows.value.length)
-const route = useRoute(), router = useRouter()
 q.value = typeof route.query.q==='string' ? route.query.q : ''
 let revision = 0
 async function load(p=1) {
@@ -30,7 +32,7 @@ async function load(p=1) {
   const keyword = q.value.trim()
   await fetchPage(p)
   if (id===revision && !loading.value && result.value && route.path==='/orders/debts') {
-    router.replace({query:{...route.query, q:keyword||undefined, page:page.value>1?page.value:undefined, due:due.value?'1':undefined,}})
+    router.replace({query:{...route.query, campusId:campusId.value||undefined, q:keyword||undefined, page:page.value>1?page.value:undefined, due:due.value?'1':undefined,}})
   }
 }
 onMounted(() => load(Number(route.query.page)||1))
@@ -56,6 +58,7 @@ async function save(clear = false) {
 <template>
   <div class="page"><div class="page-card" v-loading="loading">
     <div class="toolbar">
+      <CampusSelect v-model="campusId" style="width:180px" @change="load()" />
       <el-input v-model="q" maxlength="100" clearable :placeholder="t('orders.messages.orderNumberStudentNameStudentId')" style="width:290px" @clear="load()" @keyup.enter="load()" />
       <el-checkbox v-model="due" @change="load()">{{ t('home.todos.lateOrders') }}</el-checkbox>
       <el-button @click="load()">{{ t('common.search') }}</el-button>
@@ -63,7 +66,7 @@ async function save(clear = false) {
     <div class="toolbar"><div v-for="(v,c) in result?.totals" :key="c" class="summary">{{ t('orders.messages.outstanding') }} <b>{{ money(v.balance,String(c)) }}</b> · {{ t('ops.overdue') }} <el-text :type="v.overdue ? 'danger' : undefined">{{ money(v.overdue,String(c)) }}</el-text></div></div>
     <el-alert v-if="!loading&&!result" type="error" :title="t('orders.ux.failed')" :closable="false"/>
     <el-empty v-else-if="result&&!result.items.length" :description="t('orders.ux.empty')">
-      <el-button @click="q='';due=false;load()">{{t('common.reset')}}</el-button>
+      <el-button @click="campusId=undefined;q='';due=false;load()">{{t('common.reset')}}</el-button>
     </el-empty>
     <div v-else-if="mobile">
       <div class="op-card" v-for="row in result?.items" :key="row.id">
@@ -104,7 +107,7 @@ async function save(clear = false) {
       </template></el-table-column>
       <el-table-column v-if="editable" :label="t('common.operation')" width="90"><template #default="{ row }: any"><el-button link type="primary" @click="edit(row as Debt)">{{ t(row.installments.length ? 'ops.ux.editPlan' : 'ops.ux.setPlan') }}</el-button></template></el-table-column>
     </el-table>
-    <el-pagination v-if="result && result.total>20" :total="result.total" :current-page="page" layout="total, prev, pager, next" :pager-count="5" :page-size="20" @current-change="load" />
+    <el-pagination v-if="result && result.total>20" :total="result.total" :current-page="page" :layout="mobile ? 'prev,pager,next' : 'total,prev,pager,next'" :pager-count="5" :page-size="20" @current-change="load" />
     <OrderDrawer v-model="drawer" :order-id="orderId" :pay-due="payDue" @changed="load(page)" />
     <el-dialog v-model="open" :width="width" :title="`${t('ops.plan')} · ${selected?.orderNo}`" :before-close="done => !busy && done()">
       <el-alert :closable="false" :title="t('ops.planHint')" />

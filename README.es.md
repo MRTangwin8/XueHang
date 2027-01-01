@@ -2,7 +2,7 @@
 
 # XueHang · Plataforma de gestión educativa
 
-XueHang es un sistema de código abierto para gestionar las admisiones y la actividad académica. Lo pueden usar centros de refuerzo escolar, academias de idiomas y centros que preparan a estudiantes para la universidad o para estudiar en el extranjero. También sirve para escuelas de japonés, universidades y centros de formación profesional. Los asesores registran las consultas y las clases de prueba. Al formalizar la matrícula, pueden convertir la ficha del cliente en una ficha de estudiante. El personal de gestión académica, los docentes y el equipo de finanzas consultan después la información que les corresponde según sus permisos. La versión actual es v1.8.2.
+XueHang es un sistema de código abierto para gestionar las admisiones y la actividad académica. Lo pueden usar centros de refuerzo escolar, academias de idiomas y centros que preparan a estudiantes para la universidad o para estudiar en el extranjero. También sirve para escuelas de japonés, universidades y centros de formación profesional. Los asesores registran las consultas y las clases de prueba. Al formalizar la matrícula, pueden convertir la ficha del cliente en una ficha de estudiante. El personal de gestión académica, los docentes y el equipo de finanzas consultan después la información que les corresponde según sus permisos. La versión actual es v1.8.3.
 
 - **Sin coste de licencia**: el centro no paga licencias por el uso interno del programa.
 - **Configuración según el tipo de centro**: al instalar el sistema, elija una de las 10 plantillas. Cada una incluye tipos de examen, plantillas de calificaciones y campos para las fichas. Puede modificarlos más adelante.
